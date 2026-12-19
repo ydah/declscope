@@ -11,7 +11,7 @@ module Declscope
     def initialize(root, path, content, config, test, config_paths)
       @config_paths = config_paths
       @root, @path, @config, @test = root, path, config, test
-      @result = Prism.parse(content, filepath: path)
+      @result = Prism.parse(content, filepath: path, version: "latest")
       @content = result.source.source
       first = result.value.statements.body.first&.start_line || Float::INFINITY
       @generated = result.comments.any? do |comment|

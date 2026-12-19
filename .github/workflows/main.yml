@@ -1,32 +1,51 @@
 name: Ruby
-
-on:
-  push:
-    branches:
-      - master
-
-  pull_request:
-
+on: [push, pull_request]
 permissions:
   contents: read
 
 jobs:
-  build:
+  analyzer:
     runs-on: ubuntu-latest
-    name: Ruby ${{ matrix.ruby }}
     strategy:
+      fail-fast: false
       matrix:
-        ruby:
-          - '4.0'
-
+        ruby: ['3.3', '3.4', '4.0', head]
+        prism: [">= 2"]
+        include:
+          - ruby: '3.3'
+            prism: '~> 1.7.0'
+    env:
+      PRISM_VERSION: ${{ matrix.prism || '>= 2' }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Set up Ruby
-        uses: ruby/setup-ruby@v1
+      - uses: ruby/setup-ruby@v1
         with:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
-      - name: Run the default task
-        run: bundle exec rake
+          cache-version: ${{ startsWith(matrix.prism, '~') && '1' || '2' }}
+      - run: bundle exec rake
+      - run: bundle exec exe/declscope --config .declscope-strict.yaml lib
+      - run: gem build declscope.gemspec
+
+  companion:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        directory: [skill_embed]
+        include:
+          - os: ubuntu-latest
+            directory: rubocop-declscope
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.4'
+          working-directory: ${{ matrix.directory }}
+          bundler-cache: true
+      - run: bundle exec rake
+        working-directory: ${{ matrix.directory }}
