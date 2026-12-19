@@ -30,7 +30,7 @@ module Declscope
       @modules = {}
       @edges = []
       @sites = []
-      @possible = possible_names.to_set
+      @possible = Set.new(possible_names)
       @dynamic = Hash.new { |h, key| h[key] = Set.new }
       @blocked = Set.new
       @reserved = Set.new
@@ -63,7 +63,8 @@ module Declscope
       return false if decl.kind == :constant && @modules.key?([decl.owner, decl.name].reject(&:empty?).join("::"))
 
       @resolver.related(decl).none? do |key|
-        @definitions[key].key?(new_name) || @constants.key?([key.first, new_name])
+        prior = @definitions[key][decl.name]
+        (prior && !prior.equal?(decl)) || @definitions[key].key?(new_name) || @constants.key?([key.first, new_name])
       end
     end
 
