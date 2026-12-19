@@ -16,14 +16,16 @@ module Declscope
       raise ArgumentError, "--diff requires --fix" if @diff && !@fix
       raise ArgumentError, "inspect expects one directory" if @command == "inspect" && !(argv.one? && File.directory?(argv.first))
 
-      @project = Project.new(config: @config, tests: @tests)
+      @project = Project.new(config: @config, tests: @tests, allow_errors: @allow_errors)
       @paths = (argv.empty? ? ["."] : argv).map { |path| File.realpath(path) }
       @sources = @project.sources.select { |file| selected?(file.path) }
       baseline = @command == "baseline"
-      analysis = Analysis.new(@project, baseline: !baseline, fixes: !baseline && !@shrink, shrink: @shrink)
+      fixes = @command == "inspect" ? :preview : @command.nil?
+      analysis = Analysis.new(@project, baseline: !baseline, fixes:, shrink: @shrink)
       if measuring?
         require_relative "measure"
-        measure = Measure.new(analysis, @sources)
+        dirs = @project.packages.keys.select { |dir| selected?(dir, directory: true) }
+        measure = Measure.new(analysis, @sources, packages: dirs)
         puts @command == "survey" ? measure.survey(@format) : measure.inspect_package(@format)
         return 0
       end
@@ -50,16 +52,21 @@ module Declscope
 
     def measuring? = %w[survey inspect].include?(@command)
 
-    def selected?(path)
-      full = File.join(@project.root, path)
-      @paths.any? do |dir|
-        full == dir || (@command == "inspect" ? File.dirname(full) == dir : full.start_with?(File.join(dir, "")))
+    def selected?(path, directory: false)
+      full = File.expand_path(path, @project.root)
+      if @command == "inspect"
+        return @paths.include?(directory ? full : File.dirname(full))
       end
+
+      @paths.any? { |dir| full == dir || full.start_with?(File.join(dir, "")) }
     end
 
     def parser
       OptionParser.new do |opts|
         opts.banner = "Usage: declscope [baseline|survey|inspect|shrink|skill] [options] [paths]"
+        if @command == "survey"
+          opts.on("--allow-errors", "Skip packages containing syntax errors") { @allow_errors = true }
+        end
         opts.on("--config PATH", "Use only this YAML configuration") { |v| @config = v }
         opts.on("--[no-]test", "Include tests (default on)") { |v| @tests = v }
         if @command == "baseline"

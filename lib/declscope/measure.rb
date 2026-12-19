@@ -5,8 +5,11 @@ require_relative "measure/markdown"
 
 module Declscope
   class Measure
-    def initialize(analysis, sources)
+    def initialize(analysis, sources, packages: [])
       @files = sources.group_by { |file| File.dirname(file.path) }
+      @project = analysis.project
+      @failed = packages & @project.failures.keys
+      (packages - @failed).each { |dir| @files[dir] ||= [] }
       @sites = analysis.sites.group_by { |site| site.decl.file.path }
       @findings = analysis.findings.group_by(&:path)
     end
@@ -44,7 +47,7 @@ module Declscope
     end
 
     def checks
-      files = @files.values.map(&:first)
+      files = @files.values.filter_map(&:first)
       configs = files.group_by { |file| chain(file) }.map do |paths, group|
         rules = group.first.config["rules"]
         naming = rules["naming"]
@@ -56,7 +59,7 @@ module Declscope
       baselines = files.filter_map { |file| file.config["baseline"] }.uniq.sort.map do |path|
         { path: relative(files.first, path), entries: Baseline.load(path).size }
       end
-      { typeCheck: { packages: files.size, failed: [] }, configs:, baselines: }
+      { typeCheck: { packages: @files.size, failed: @failed }, configs:, baselines: }
     end
 
     def keyable?(rule)
@@ -84,6 +87,13 @@ module Declscope
     end
 
     def package(dir, files)
+      if files.empty?
+        config = @project.packages.fetch(dir)
+        problems = @findings.select { |path, _| File.dirname(path) == dir }.values.flatten
+        return { package: dir, config: config.paths.map { |path| relative(@project, path) }, allCore: false,
+                 findings: counts(config.settings["rules"], [], problems), namespaces: [], crossings: [], edges: [], names: [] }
+      end
+
       sites = files.flat_map { |file| @sites.fetch(file.path, []) }
       findings = files.flat_map { |file| @findings.fetch(file.path, []) }
       by_decl = findings.select(&:key).to_h { |f| [[f.path, f.rule, f.key.last], f] }

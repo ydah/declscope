@@ -11,7 +11,7 @@ module Declscope
     RUBY_FILES = %w[.rb .rake .ru .gemspec .jbuilder].freeze
     TEMPLATES = %w[.erb .haml .slim .rhtml].freeze
 
-    attr_reader :root, :sources, :paths, :excluded_names, :errors
+    attr_reader :root, :sources, :paths, :excluded_names, :errors, :failures, :packages
 
     def self.root
       Pathname.pwd.ascend do |dir|
@@ -20,13 +20,16 @@ module Declscope
       Dir.pwd
     end
 
-    def initialize(root: Project.root, config: nil, tests: true)
+    def initialize(root: Project.root, config: nil, tests: true, allow_errors: false)
       @root = File.realpath(root)
       @tests = tests
       @paths = []
       @sources = []
       @excluded_names = Set.new
       @errors = []
+      @failures = {}
+      @packages = {}
+      @allow_errors = allow_errors
       settings = Config.new
       if config
         @explicit = File.realpath(config)
@@ -35,6 +38,12 @@ module Declscope
       end
       visit(@root, settings, nil)
       paths.uniq!
+      sources.reject! do |file|
+        next false unless failures.key?(File.dirname(file.path))
+
+        remember_names(file.content)
+        true
+      end
       sources.sort_by!(&:path)
       subjects = sources.reject(&:test?).to_h { |file| [file.path, file] }
       sources.each { |file| file.match_subject(subjects) if file.test? }
@@ -86,6 +95,7 @@ module Declscope
         relative = path.delete_prefix(File.join(root, ""))
         test = settings.dig("tests", "patterns").any? { |glob| File.fnmatch?(glob, relative, File::FNM_PATHNAME) }
         next if test && !@tests
+        packages[File.dirname(relative)] = config unless template
 
         paths << path
         content = File.binread(path)
@@ -99,7 +109,15 @@ module Declscope
           next
         end
 
-        file = Source.new(root, relative, content, settings, test, config.paths)
+        begin
+          file = Source.new(root, relative, content, settings, test, config.paths)
+        rescue Error => e
+          raise unless @allow_errors
+
+          failures[File.dirname(relative)] ||= e.message
+          remember_names(content)
+          next
+        end
         if file.included?
           accepted = true
           sources << file

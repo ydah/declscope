@@ -71,4 +71,28 @@ class CLITest < Minitest::Test
     assert_equal "packages: {}\n", File.read(File.join(@dir, ".declscope-baseline.yaml"))
     assert_includes File.read(File.join(@dir, "sub/.declscope-baseline.yaml")), "C#foo"
   end
+
+  def test_survey_can_report_failed_packages
+    Dir.mkdir(File.join(@dir, "bad"))
+    write("bad/error.rb", "def (")
+    cli(1, "survey")
+    data = JSON.parse(cli(0, "survey", "--allow-errors", "--format", "json"))
+    assert_equal ["bad"], data.dig("checks", "typeCheck", "failed")
+    assert_equal 1, data.dig("totals", "boundary", "found")
+  end
+
+  def test_inspect_empty_directory
+    write(".declscope.yaml", "filter: {omit: ['*.rb']}")
+    data = JSON.parse(cli(0, "inspect", ".", "--format", "json"))
+    assert_empty data["namespaces"]
+  end
+
+  def test_inspect_safe_rename_even_when_fixes_are_disabled
+    write(".declscope.yaml", "rules: {naming: {qualify: always}}")
+    write("b.rb", "class B; private def work = 1; end")
+    write("other.rb", "class C; private def run = 1; end")
+    data = JSON.parse(cli(0, "inspect", ".", "--format", "json"))
+    assert_equal true, data.fetch("names").find { |n| n["declaration"] == "C#run" }.fetch("fixable")
+    assert_equal false, JSON.parse(cli(3, "--format", "json")).first.fetch("fix")
+  end
 end

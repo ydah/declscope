@@ -34,6 +34,9 @@ module Declscope
       checks[:baselines].each { |b| rows << ["baseline", "`#{b[:path]}`, #{b[:entries]} entries", ""] }
       rows << ["parse", "#{checks[:typeCheck][:packages]} packages ok", ""]
       sections = ["## Checks in force", table(%w[check value packages], rows)]
+      unless checks[:typeCheck][:failed].empty?
+        sections << "## Failed packages" << checks[:typeCheck][:failed].map { |dir| "- #{dir}" }.join("\n")
+      end
       rows = report[:totals].map do |rule, count|
         values = count.values_at(:found, :ignored, :baselined, :reported)
         values[2] = "-" unless count[:keyable]
@@ -62,6 +65,7 @@ module Declscope
     def inspect_markdown(pkg)
       sections = ["# #{pkg[:package]}"]
       sections << "Config files: #{config_label(pkg[:config])}" unless pkg[:config].empty?
+      sections << "> No files were analyzed in this package." if pkg[:namespaces].empty?
       sections << "> Every file is in the core namespace." if pkg[:allCore]
       naming = pkg[:findings][Rule::QUALIFY][:asked]
       rows = pkg[:namespaces].map do |ns|

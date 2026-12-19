@@ -15,7 +15,7 @@ module Declscope
 
   class Analysis
     include Rule
-    attr_reader :sources, :sites, :findings
+    attr_reader :sources, :sites, :findings, :project
 
     def initialize(project, sources: project.sources, baseline: true, fixes: true, shrink: false)
       @project, @sources, @fixes = project, sources, fixes
@@ -81,7 +81,8 @@ module Declscope
       return if Namespace.qualifies?(site.decl.name, site.namespace, naming["vocabulary"])
 
       records = @records[site.file.config["baseline"]]
-      edits = if @fixes && naming["fix"] && records.none? { |pkg, _, _, name| pkg == File.dirname(site.file.path) && name == site.key }
+      recorded = records.any? { |pkg, _, _, name| pkg == File.dirname(site.file.path) && name == site.key }
+      edits = if @fixes && (naming["fix"] || @fixes == :preview) && !recorded
                 Fix.rename(site, @index, @reserved)
               else
                 []
