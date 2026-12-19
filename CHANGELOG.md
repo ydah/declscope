@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+
+- Report public methods with no visible callers using the opt-in shrink command. Baseline regeneration includes these candidates by default.
+
 ## 0.4.0
 
 - Inspect crossings and survey packages in Markdown or JSON. Install Ruby authoring and adoption skills.

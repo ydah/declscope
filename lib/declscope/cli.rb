@@ -6,8 +6,9 @@ require "json"
 module Declscope
   class CLI
     def run(argv)
-      @command = argv.shift if %w[baseline survey inspect].include?(argv.first)
+      @command = argv.shift if %w[baseline survey inspect shrink].include?(argv.first)
       @tests = true
+      @shrink = @command == "shrink" ? :only : @command == "baseline"
       @format = measuring? ? "markdown" : "text"
       options = parser
       options.parse!(argv)
@@ -19,7 +20,7 @@ module Declscope
       @paths = (argv.empty? ? ["."] : argv).map { |path| File.realpath(path) }
       @sources = @project.sources.select { |file| selected?(file.path) }
       baseline = @command == "baseline"
-      analysis = Analysis.new(@project, baseline: !baseline, fixes: !baseline)
+      analysis = Analysis.new(@project, baseline: !baseline, fixes: !baseline && !@shrink, shrink: @shrink)
       if measuring?
         require_relative "measure"
         measure = Measure.new(analysis, @sources)
@@ -58,10 +59,11 @@ module Declscope
 
     def parser
       OptionParser.new do |opts|
-        opts.banner = "Usage: declscope [baseline|survey|inspect|skill] [options] [paths]"
+        opts.banner = "Usage: declscope [baseline|survey|inspect|shrink|skill] [options] [paths]"
         opts.on("--config PATH", "Use only this YAML configuration") { |v| @config = v }
         opts.on("--[no-]test", "Include tests (default on)") { |v| @tests = v }
         if @command == "baseline"
+          opts.on("--[no-]shrink", "Include overpublic candidates") { |v| @shrink = v }
           opts.on("-o PATH", "Write a single baseline") { |v| @output = File.expand_path(v) }
           opts.on("--merge", "Preserve packages outside the selection") { @merge = true }
         else
@@ -102,7 +104,7 @@ module Declscope
       end
       results.each { |d| targets.fetch(by_file.fetch(d.path)) << d.key if d.key }
       packages = by_file.keys.map { |path| File.dirname(path) }.uniq
-      Baseline.write(targets, packages, merge: @merge)
+      Baseline.write(targets, packages, merge: @merge, shrink: @shrink)
       targets.each { |path, keys| puts "Recorded #{keys.uniq.size} entries in #{path}" }
       0
     end

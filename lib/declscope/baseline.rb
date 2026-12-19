@@ -2,6 +2,7 @@
 
 require "yaml"
 require "tempfile"
+require_relative "rule"
 
 module Declscope
   module Baseline
@@ -33,9 +34,13 @@ module Declscope
       raise ArgumentError, "#{path}: #{e.message}"
     end
 
-    def write(targets, packages, merge:)
+    def write(targets, packages, merge:, shrink: true)
       documents = targets.to_h do |path, keys|
-        keys += load(path).reject { |pkg, *| packages.include?(pkg) } if merge
+        if merge
+          keys += load(path).reject do |pkg, rule, *|
+            packages.include?(pkg) && (shrink || rule != Rule::OVERPUBLIC)
+          end
+        end
         tree = {}
         keys.uniq.sort.each do |pkg, rule, ns, name|
           rules = tree[pkg] ||= {}

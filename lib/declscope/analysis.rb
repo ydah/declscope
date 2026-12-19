@@ -17,8 +17,10 @@ module Declscope
     include Rule
     attr_reader :sources, :sites, :findings
 
-    def initialize(project, sources: project.sources, baseline: true, fixes: true)
+    def initialize(project, sources: project.sources, baseline: true, fixes: true, shrink: false)
       @project, @sources, @fixes = project, sources, fixes
+      @shrink = shrink
+      @gem = project.paths.any? { |path| path.end_with?(".gemspec") } if shrink
       @index = Index.new(sources, possible_names: project.excluded_names)
       @sites = @index.declarations.map { |decl| Subject.new(decl, @index.uses(decl)) }
       nonempty = sources.reject { |f| f.result.value.statements.body.empty? }
@@ -62,6 +64,12 @@ module Declscope
 
     def check(site)
       site.directives.each { |d| (@dependents[d] ||= []) << site }
+      if @shrink && internal?(site.file) && site.decl.kind == :method && site.decl.visibility == :public &&
+         site.uses.all? { |use| use.via.nil? && use.owner == site.decl.owner } && !@index.uncertain?(site.decl)
+        report(site, OVERPUBLIC, "#{site.label} has no visible callers outside its owner; consider making it private")
+      end
+      return if @shrink == :only
+
       if site.scope < site.needed && site.rules[BOUNDARY] == "on"
         uses = site.outside.reject { |u| site.scope.admits?(from_test: u.file.test?, same_namespace: false) }
         edits = @fixes && !site.origin ? Fix.insert(site.decl, site.needed) : []
@@ -79,6 +87,13 @@ module Declscope
                 []
               end
       report(site, QUALIFY, "#{site.label} does not include namespace #{site.namespace.inspect}", edits:)
+    end
+
+    def internal?(file)
+      return true unless @gem
+
+      path = File.join(file.root, file.path)
+      file.config["internal"].any? { |dir| path.start_with?(File.join(dir, "")) }
     end
 
     def naming_target?(site, naming)
@@ -122,6 +137,7 @@ module Declscope
     def check_directives(file)
       groups = file.directives
       file.errors.each do |line, message|
+        next if @shrink == :only
         target = file.bindings[line]
         issue(file, line, 1, DIRECTIVE, message, groups[nil] + groups[target])
       end
@@ -130,14 +146,18 @@ module Declscope
           next unless Subject::SCOPES.key?(d.name)
 
           reaching = @dependents.fetch(d, []).select { |s| s.origin.equal?(d) }
-          check_scope(file, d, reaching)
+          check_scope(file, d, reaching) unless @shrink == :only
         end
       end
       return if file.config.dig("rules", UNUSED) == "off"
 
       groups.values.flatten.sort_by { |d| d.rules.include?(UNUSED) || d.rules.empty? ? 1 : 0 }.each do |d|
         next unless d.name == "ignore" && !@used[d]
-        next if d.rules.include?(OVERPUBLIC)
+        if d.rules.include?(OVERPUBLIC)
+          next unless @shrink && internal?(file)
+        elsif @shrink == :only
+          next
+        end
         next if @dependents.fetch(d, []).any? { |s| @index.uncertain?(s.decl) }
 
         unused(file, d, "")

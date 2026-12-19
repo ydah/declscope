@@ -18,6 +18,7 @@ module Declscope
       "tests" => { "patterns" => %w[**/*_test.rb **/*_spec.rb **/test_*.rb],
                    "roots" => { "spec" => %w[app lib .], "test" => %w[app lib .] } },
       "uses" => { "callbacks" => [] },
+      "internal" => [],
       "baseline" => nil
     }.freeze
 
@@ -32,6 +33,7 @@ module Declscope
       dir = File.dirname(file)
       validate(layer, DEFAULTS, "")
       layer["baseline"] = File.expand_path(layer["baseline"], dir) if layer["baseline"]
+      layer["internal"]&.map! { |path| File.expand_path(path, dir) }
       chain = filters
       chain += [Filter.new(dir, layer["filter"])] if layer["filter"]
       Config.new(merge_sections(settings, layer), chain, paths + [file])

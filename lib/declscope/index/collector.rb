@@ -78,7 +78,8 @@ module Declscope
         if node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
           return if !@method && !@block && class_macro(node, args)
 
-          use(:method, node.name, node.message_loc || node.location, @level, @included ? :included : nil)
+          via = :self if node.receiver
+          use(:method, node.name, node.message_loc || node.location, @level, @included ? :included : via)
           args = reflective_use(node, args)
         else
           visit(node.receiver)
