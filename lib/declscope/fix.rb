@@ -33,17 +33,18 @@ module Declscope
 
     def rename(subject, index, reserved)
       decl = subject.decl
-      return [] unless decl.visibility == :private && decl.kind == :method
-      return [] unless decl.name.match?(/\A[a-z_]\w*[!?]?\z/)
+      return [] unless decl.visibility == :private
+      return [] unless decl.name.match?(/\A@{0,2}[a-zA-Z_]\w*[!?]?\z/)
 
-      name = "#{subject.namespace}_#{decl.name}"
+      prefix = decl.kind == :constant ? subject.namespace.upcase : subject.namespace
+      name = decl.name.sub(/\A@*/) { |sigil| "#{sigil}#{prefix}_" }
       return [] unless index.renamable?(decl, name) && reserved.add?(name)
 
-      [decl, *subject.uses].map do |site|
-        loc = site.location
+      references = [decl, *subject.uses].map { |site| [site.file, site.location] }
+      references.concat(index.visibility_sites(decl)).map do |file, loc|
         return [] unless loc.slice == decl.name
 
-        Edit.new(site.file, loc.start_offset, loc.end_offset, name)
+        Edit.new(file, loc.start_offset, loc.end_offset, name)
       end
     end
 

@@ -1,2 +1,3 @@
 require_relative "helper"
 p Item.new.run
+p Config.new.read

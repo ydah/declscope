@@ -35,6 +35,7 @@ module Declscope
       @blocked = Set.new
       @reserved = Set.new
       @pending_visibility = {}
+      @visibility_sites = Hash.new { |h, k| h[k] = [] }
       @seen_initializers = Set.new
       sources.each { |file| Collector.new(self, file).visit(file.result.value) }
       @pending_visibility.each { |key, value| visibility(*key, value) }
@@ -62,6 +63,10 @@ module Declscope
       return false if @reserved.include?(new_name) || @resolver.unknown?(decl)
       return false if decl.kind == :constant && @modules.key?([decl.owner, decl.name].reject(&:empty?).join("::"))
 
+      if decl.kind == :constant
+        return false if @constants.any? { |(_, name), other| !other.equal?(decl) && [decl.name, new_name].include?(name) }
+      end
+
       @resolver.related(decl).none? do |key|
         prior = @definitions[key][decl.name]
         (prior && !prior.equal?(decl)) || @definitions[key].key?(new_name) || @constants.key?([key.first, new_name])
@@ -80,6 +85,7 @@ module Declscope
       key = [decl.owner, decl.level]
       case decl.kind
       when :constant
+        @blocked << decl.name if @constants.key?([decl.owner, decl.name])
         @constants[[decl.owner, decl.name]] ||= decl
       when :method
         @blocked << decl.name if @definitions[key].key?(decl.name)
@@ -90,14 +96,19 @@ module Declscope
       end
     end
 
-    def visibility(owner, level, name, visibility)
+    def visibility_sites(decl)
+      level = decl.kind == :constant ? :constant : decl.level
+      @visibility_sites.fetch([decl.owner, level, decl.name], [])
+    end
+
+    def visibility(owner, level, name, visibility, site = nil)
+      @visibility_sites[[owner, level, name]] << site if site
       decl = level == :constant ? @constants[[owner, name]] : @definitions[[owner, level]][name]
       if decl
         decl.visibility = visibility
       else
         @pending_visibility[[owner, level, name]] = visibility
       end
-      @blocked << name
     end
 
     def use(site)

@@ -94,11 +94,13 @@ module Declscope
 
         relative = path.delete_prefix(File.join(root, ""))
         test = settings.dig("tests", "patterns").any? { |glob| File.fnmatch?(glob, relative, File::FNM_PATHNAME) }
-        next if test && !@tests
-        packages[File.dirname(relative)] = config unless template
-
         paths << path
         content = File.binread(path)
+        if test && !@tests
+          remember_names(content)
+          next
+        end
+        packages[File.dirname(relative)] = config unless template
         if template || filters.any? { |filter| filter.omitted?(path) }
           remember_names(content)
           next

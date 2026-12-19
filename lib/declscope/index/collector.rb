@@ -307,7 +307,7 @@ module Declscope
           case arg
           when Prism::DefNode then visit_def_node(arg, value, node.location)
           when Prism::SymbolNode, Prism::StringNode
-            @index.visibility(@owner, level, arg.unescaped, value)
+            @index.visibility(@owner, level, arg.unescaped, value, [@file, literal_location(arg)])
           when Prism::CallNode
             ATTRS.include?(arg.name) ? attributes(arg, value, node.location) : visit(arg)
           else visit(arg)
@@ -322,6 +322,7 @@ module Declscope
             next
           end
           name = arg.unescaped
+          @index.block_rename("@#{name}")
           use(:ivar, "@#{name}", literal_location(arg), @def_level)
           names = []
           names << name unless node.name == :attr_writer
