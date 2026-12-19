@@ -1,6 +1,14 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
+require_relative "../lib/declscope/version"
+
+if ARGV.first == "skill"
+  require "skill_embed"
+  skills = SkillEmbed::SkillSet.from_dir(File.expand_path("../skills", __dir__))
+  exit SkillEmbed::Installer.new(skills, tool_name: "declscope-ruby", version: Declscope::VERSION).intercept(ARGV)
+end
+
 require_relative "../lib/declscope"
 require_relative "../lib/declscope/cli"
 

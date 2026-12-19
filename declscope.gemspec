@@ -15,4 +15,5 @@ Gem::Specification.new do |spec|
   spec.bindir = "exe"
   spec.executables = ["declscope"]
   spec.add_dependency "prism", ">= 1.7", "< 3"
+  spec.add_dependency "skill_embed", "~> 0.1.0"
 end

@@ -1,0 +1,24 @@
+---
+name: declscope-ruby-adoption
+description: Introduce declscope to a Ruby repository, measure namespace crossings and plan baseline reduction.
+---
+
+# Adopting declscope in Ruby
+
+1. Run `bundle exec declscope survey --format json` at the Gemfile root. Check
+   configuration chains, enabled rules, ignored and baselined counts. A rule
+   with asked=false gives no evidence about the code.
+2. Choose a package with reported crossings and run
+   `bundle exec declscope inspect path/to/package`. Use the edges to distinguish
+   inheritance, a shared mixin and two halves of the same concern. Investigate
+   reciprocal edges before choosing to group files. Confirm callback names in
+   the source. Configure custom positional callbacks under uses.callbacks.
+3. Try one package with `bundle exec declscope --fix --diff path/to/package`.
+   Review the public contract of each shared helper. Keep naming fixes disabled
+   until the project has agreed on vocabulary and can test the changes.
+4. With approval, record existing debt with `bundle exec declscope baseline`.
+   Review the generated YAML and check that a second analysis passes. Commit the
+   baseline and run `bundle exec declscope` in CI. Exit 3 means findings remain.
+5. To clear one package, address the recorded declarations and regenerate with
+   `bundle exec declscope baseline --merge path/to/package`. Review the diff.
+   Without --merge regeneration discards entries outside the selection.
