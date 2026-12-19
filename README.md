@@ -1,39 +1,185 @@
-# Declscope
+# declscope for Ruby
 
-TODO: Delete this and the text below, and describe your gem
+declscope checks which Ruby files depend on each other's private declarations.
+It uses Prism to read the project without loading your application.
+The design follows [mpyw/declscope](https://github.com/mpyw/declscope/tree/f2e29c2ca729).
 
-Welcome to your new gem! In this directory, you'll find the files you need to be able to package up your Ruby library into a gem. Put your Ruby code in the file `lib/declscope`. To experiment with that code, run `bin/console` for an interactive prompt.
+```ruby
+# app/models/base.rb
+class Base
+  private def persist
+    true
+  end
+end
 
-## Installation
-
-TODO: Replace `UPDATE_WITH_YOUR_GEM_NAME_IMMEDIATELY_AFTER_RELEASE_TO_RUBYGEMS_ORG` with your gem name right after releasing it to RubyGems.org. Please do not do it earlier due to security reasons. Alternatively, replace this section with instructions to install your gem from git if you don't plan to release to RubyGems.org.
-
-Install the gem and add to the application's Gemfile by executing:
-
-```bash
-bundle add UPDATE_WITH_YOUR_GEM_NAME_IMMEDIATELY_AFTER_RELEASE_TO_RUBYGEMS_ORG
+# app/models/user.rb
+class User < Base
+  def save
+    persist
+  end
+end
 ```
 
-If bundler is not being used to manage dependencies, install the gem by executing:
+Ruby allows the call. declscope reports it at the declaration and points to the caller.
 
-```bash
-gem install UPDATE_WITH_YOUR_GEM_NAME_IMMEDIATELY_AFTER_RELEASE_TO_RUBYGEMS_ORG
+```text
+app/models/base.rb:2:15: method Base#persist is private to namespace "base", but is used from namespace "user"
+app/models/user.rb:3:5:  used here, in namespace "user"
 ```
 
-## Usage
+To share the method intentionally, put `# declscope:shared` immediately above
+`private def persist`. This leaves Ruby visibility intact. To keep the helper
+local, move it to the caller's file or move the caller into the same namespace.
 
-TODO: Write usage instructions here
+## Run from a checkout
+
+Use Ruby 3.3 or newer. The three gems live in this checkout. To try the CLI
+from another project before publication, point its development Gemfile at both
+the installer and the main gem.
+
+```ruby
+gem "skill_embed", path: "/path/to/declscope/skill_embed", require: false
+gem "declscope", path: "/path/to/declscope", require: false
+```
+
+```sh
+bundle install
+bundle exec declscope survey
+bundle exec declscope inspect app/models
+bundle exec declscope --format json app/models
+bundle exec declscope --fix --diff app/models
+bundle exec declscope --fix app/models
+```
+
+The nearest enclosing directory with a Gemfile or gems.rb is the project root.
+Without one, the working directory is the root. Paths limit the reports.
+The index includes callers elsewhere in the project. A rename may edit those files too.
+Review the preview and run the project's tests after applying changes.
+The Go executable and Ruby executable share a name. Use Bundler to select this one.
+
+| Command or option | Behavior |
+| --- | --- |
+| `--format text\|json\|github` | Print diagnostics, machine-readable findings with related locations and fix availability, or GitHub annotations |
+| `--no-test` | Skip test files during resolution |
+| `--config PATH` | Use one YAML file in place of configuration discovery |
+| `--fix` | Apply edits after rechecking the proposed changes in memory |
+| `--fix --diff` | Print a unified diff without changing files |
+| `survey [paths]` | Summarize packages, enabled rules, crossings and suppressions. Use `--allow-errors` to list and skip packages with syntax errors |
+| `inspect DIR` | Show namespace edges and declarations in one directory. Both reports accept `--format json` or `--format markdown` |
+| `shrink` | Suggest public methods to review for private visibility. Never edits code |
+| `baseline [paths]` | Regenerate baseline files for the selected packages |
+| `skill install --agent codex` | Install the Ruby authoring and adoption skills. Preview with `--dry-run` |
+
+Exit statuses are 0 for success, 1 for a read or parse failure, 2 for usage
+or configuration errors, and 3 for findings remaining after any requested fixes.
+Survey and inspect succeed regardless of finding counts.
+
+## Namespaces and directives
+
+A directory is a package. Each file gets a namespace from its snake_case stem.
+A test such as `spec/models/user_spec.rb` looks for `models/user.rb` under
+`app`, `lib`, then the root. Put `# declscope:namespace ../user` at the top of
+`models/user/authentication.rb` to join `models/user.rb`. Use
+`# declscope:core` for a package's unnamed namespace, exempt from naming checks.
+
+Place a directive on the declaration line or in the preceding comment group.
+A blank line between a header group and the first statement gives it file scope.
+The nearest directive wins, from declaration through enclosing class or module
+bodies to the file. Reopening a class starts a new body.
+
+```ruby
+# declscope:shared(test) -- used by fixtures
+private def token = @token
+
+# declscope:ignore boundary,qualify -- legacy mixin contract
+private def normalize(value) = value.strip
+```
+
+`private` permits the same namespace, `shared(test)` also permits tests,
+and `shared` permits any caller. A bare ignore covers every analyzer rule.
+To suppress a shrink candidate, name `overpublic` explicitly.
+
+## Configuration
+
+Read .declscope.yaml or .declscope.yml from the project root down to each
+file's directory. A closer setting wins. Vocabulary merges by namespace.
+Every nonempty only list must match and an omit match anywhere excludes the file.
+Filter patterns are relative to their configuration file.
+
+```yaml
+defaults:
+  private_methods: private
+  instance_variables: private
+  private_constants: private
+rules:
+  boundary: on
+  surplus: strict
+  unused: strict
+  naming:
+    qualify: never
+    public: false
+    mixins: false
+    fix: false
+    vocabulary: {}
+filter:
+  only: []
+  omit: []
+tests:
+  patterns: ["**/*_test.rb", "**/*_spec.rb", "**/test_*.rb"]
+  roots:
+    spec: [app, lib, "."]
+    test: [app, lib, "."]
+uses:
+  callbacks: []
+internal: []
+```
+
+- **boundary** reports references outside the allowed scope. Its fix inserts
+  a sharing directive only when the default determined the scope.
+- **surplus** checks whether sharing is wider than observed use. Loose mode
+  checks a whole directive. Strict mode also checks individual declarations.
+- **unused** reports ineffective ignores and redundant scopes. Strict mode
+  can remove redundant scopes under the current settings. Both surplus and
+  unused accept `off`, `loose` and `strict`.
+- **qualify** checks whether names carry their namespace. Choose `always`
+  or `ondemand` (multiple namespaces). Rename fixes require `fix: true`.
+- **directive** and **filter** report invalid directives and a nested only
+  list cancelled by an outer one.
+
+The index models inheritance, mixins, self calls, super, common callback macros
+and ActiveSupport concerns. Add custom positional symbol macros to uses.callbacks.
+Runtime-generated methods, arbitrary receivers and code outside the project
+can hide references. Possible references inhibit narrowing and renames.
+When any gemspec is present, shrink checks only directories listed under
+`internal` relative to the configuration file. Treat its suggestions as
+review candidates, especially for framework entry points.
+
+## Adopt incrementally
+
+Run `bundle exec declscope baseline` to record current boundary, surplus, qualify
+and overpublic findings. Pass `--no-shrink` to omit the last group.
+An explicit `baseline` setting names a path relative to its config. Otherwise
+declscope looks up .declscope-baseline.yaml from each directory.
+Use `-o PATH` for one output file. Regeneration replaces the file.
+Use `--merge` to preserve entries for packages outside the run. Entries track
+package, rule, namespace and declaration, so moving code between lines is safe.
+Ignores take precedence. A recorded name blocks automatic renaming.
 
 ## Development
 
-After checking out the repo, run `bin/setup` to install dependencies. Then, run `rake spec` to run the tests. You can also run `bin/console` for an interactive prompt that will allow you to experiment.
+```sh
+bundle install
+bundle exec rake
+bundle exec exe/declscope --config .declscope-strict.yaml lib
+(cd skill_embed && bundle install && bundle exec rake)
+(cd rubocop-declscope && bundle install && bundle exec rake)
+```
 
-To install this gem onto your local machine, run `bundle exec rake install`. To release a new version, update the version number in `version.rb`, and then run `bundle exec rake release`, which will create a git tag for the version, push git commits and the created tag, and push the `.gem` file to [rubygems.org](https://rubygems.org).
+See the [installer](skill_embed/README.md), [RuboCop plugin](rubocop-declscope/README.md),
+[port ledger](docs/upstream.md) and [measurements](docs/measurements.md).
+The release workflow expects a RubyGems trusted publisher for each gem,
+workflow release.yml and environment rubygems. The tag formats are
+`skill_embed/vX.Y.Z`, `vX.Y.Z` and `rubocop-declscope/vX.Y.Z`, respectively
+for the installer, analyzer and plugin. Release dependencies first.
 
-## Contributing
-
-Bug reports and pull requests are welcome on GitHub at https://github.com/[USERNAME]/declscope.
-
-## License
-
-The gem is available as open source under the terms of the [MIT License](https://opensource.org/licenses/MIT).
+MIT licensed. See [LICENSE.txt](LICENSE.txt).
