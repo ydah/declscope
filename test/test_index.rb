@@ -1,0 +1,322 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require "open3"
+require "json"
+require "prism"
+require_relative "../lib/declscope/index"
+
+class IndexTest < Minitest::Test
+  Source = Data.define(:path, :content, :result, :config) do
+    def test? = false
+  end
+
+  def build(*files, possible_names: [])
+    sources = files.each_with_index.map do |content, i|
+      result = Prism.parse(content)
+      assert result.success?, result.errors.map(&:message).join(", ")
+      Source.new("#{i}.rb", content, result, {"uses" => {"callbacks" => ["register"]}})
+    end
+    @index = Declscope::Index.new(sources, possible_names:)
+  end
+
+  def declaration(owner, name, level = :instance)
+    @index.declarations.find { |d| d.owner == owner && d.name == name && d.level == level } ||
+      flunk("missing #{owner} #{level} #{name}")
+  end
+
+  def callers(...)
+    @index.uses(declaration(...)).map(&:owner)
+  end
+
+  ORACLE = <<~'CHILD'
+    require "json"
+    source, names, methods = JSON.parse($stdin.read)
+    eval(source, TOPLEVEL_BINDING)
+    puts JSON.generate(names.to_h do |name|
+      mod = Object.const_get(name)
+      [name, [
+        mod.ancestors.filter_map(&:name) & names,
+        mod.private_instance_methods(false).map(&:to_s).sort - ["initialize"],
+        methods.fetch(name, []).map { |m| mod.instance_method(m).owner.name }
+      ]]
+    end)
+  CHILD
+
+  def compare_with_ruby(source, names, methods)
+    data = JSON.generate([source, names, methods])
+    output, status = Open3.capture2(RbConfig.ruby, "-e", ORACLE, stdin_data: data)
+    assert status.success?
+    privates = @index.declarations.group_by(&:owner)
+    JSON.parse(output).each do |name, (ancestors, private_names, owners)|
+      assert_equal ancestors, @index.ancestors(name), name
+      actual = privates.fetch(name, []).select do |d|
+        d.kind == :method && d.level == :instance && d.visibility == :private
+      end
+      assert_equal private_names, actual.map(&:name).sort, name
+      methods.fetch(name, []).zip(owners).each do |method, owner|
+        assert_includes callers(owner, method), name
+      end
+    end
+  end
+
+  def test_user_model
+    files = [
+      "class ApplicationRecord; def save; run_validations && persist; end; private; def run_validations; true; end; def persist; true; end; end",
+      "class User < ApplicationRecord; include Authentication; include Billing; def initialize(email, pwd); @email = email; @password_digest = pwd; end; def login(password); authenticate(password) && touch_login; end; private; def touch_login; @last_login = Time.now; persist; end; end",
+      "module User::Authentication; def authenticate(p); digest(p) == @password_digest; end; private; def digest(value); Digest::SHA256.hexdigest(normalize(value)); end; def normalize(value); value.to_s.strip; end; end",
+      "module User::Billing; def invoice_email; normalize(@email).downcase; end; end"
+    ]
+    build(*files)
+    runtime = ["class User < ApplicationRecord; end", files[2], files[3], files[1]]
+    compare_with_ruby(([files.first] + runtime).join("\n"),
+                      %w[ApplicationRecord User User::Authentication User::Billing],
+                      "User" => %w[authenticate touch_login persist])
+    assert_includes callers("User::Authentication", "normalize"), "User::Billing"
+    assert_equal ["User::Billing"], callers("User", "@email")
+    assert_equal ["User::Authentication"], callers("User", "@password_digest")
+  end
+
+  def test_generated_inheritance
+    random = Random.new(31_705)
+    names = []
+    methods = {}
+    files = Array.new(200) do |i|
+      left, right, base, child = %w[Left Right Base Child].map { |s| "#{s}#{i}" }
+      names.concat([left, right, base, child])
+      methods[child] = %w[foo bar]
+      mixins = [left, right].shuffle(random: random).map do |m|
+        "#{%w[include prepend].sample(random: random)} #{m}"
+      end
+      <<~RUBY
+        module #{left}
+          private def foo = 1
+        end
+        module #{right}
+          #{random.rand(2).zero? ? "private" : "public"}
+          def foo = 2
+          def bar = 3
+        end
+        class #{base}
+          private def bar = 4
+        end
+        class #{child} < #{base}
+          #{mixins.join("\n  ")}
+          #{random.rand(2).zero? ? "private def foo = 5" : ""}
+          def call = [foo, self.bar]
+        end
+      RUBY
+    end
+    build(*files)
+    compare_with_ruby(files.join("\n"), names, methods)
+  end
+
+  def test_visibility_and_super
+    build <<~RUBY
+      class A
+        private attr_reader :x
+        private def foo; end
+        def bar; end
+        protected :bar
+        def self.build; end
+        private_class_method :build
+        class << self
+          private
+          def another; end
+        end
+      end
+      class B < A
+        def self.run = build
+        def foo = super
+        def run = self.x
+      end
+      class B
+        def foo2 = foo
+      end
+    RUBY
+    assert_equal :protected, declaration("A", "bar").visibility
+    assert_equal :private, declaration("A", "x").visibility
+    assert_equal :private, declaration("A", "another", :singleton).visibility
+    assert_equal :private, declaration("A", "build", :singleton).visibility
+    assert_equal ["B"], callers("A", "build", :singleton)
+    assert_equal ["B"], callers("A", "x")
+    assert_equal ["B"], callers("A", "foo")
+    assert_equal ["B"], callers("B", "foo")
+  end
+
+  def test_possible_and_certain
+    build <<~RUBY
+      class A
+        private
+        def foo; end
+        def bar; end
+        def zap; end
+      end
+      class B < A
+        before_action :foo, if: :foo
+        validates :foo, unless: :foo
+        delegate :foo, to: :foo
+        register :foo
+        alias_method :also, :foo
+        alias other foo
+        def use
+          send(:foo)
+          method(:foo)
+          instance_eval { bar }
+          obj.send(:bar)
+        end
+      end
+    RUBY
+    assert_equal ["B"] * 9, callers("A", "foo")
+    assert_empty callers("A", "bar")
+    assert @index.uncertain?(declaration("A", "foo"))
+    assert @index.uncertain?(declaration("A", "bar"))
+    refute @index.uncertain?(declaration("A", "zap"))
+  end
+
+  def test_variable_resolution
+    build <<~RUBY
+      module Vars
+        def write; @item = 1; end
+        def initialize; @item = 2; end
+      end
+      class A
+        include Vars
+        @@x = 1
+        @item = 9
+        def reset; @item = 3; end
+        def use; instance_variable_get(:@item); end
+      end
+      class B < A
+        def self.read = [@item, @@x]
+      end
+    RUBY
+    assert_equal 3, declaration("Vars", "@item").line
+    assert_equal %w[Vars A A], callers("Vars", "@item")
+    assert_equal ["B"], callers("A", "@item", :singleton)
+    assert_equal ["B"], callers("A", "@@x", :singleton)
+  end
+
+  def test_constants_and_concerns
+    build <<~RUBY
+      module Foo
+        TOKEN = "test"
+        private_constant :TOKEN
+        module Auth
+          extend ActiveSupport::Concern
+          included do
+            before_action :check
+            configure
+            def token = TOKEN
+          end
+          class_methods do
+            private def configure; end
+          end
+        end
+      end
+      class A
+        include Foo::Auth
+        private def check; end
+        def self.call = configure
+      end
+      class B
+        def value = Foo::TOKEN
+      end
+    RUBY
+    assert_equal :private, declaration("Foo", "TOKEN", :singleton).visibility
+    assert_equal %w[Foo::Auth B], callers("Foo", "TOKEN", :singleton)
+    assert_equal ["Foo::Auth"], callers("A", "check")
+    assert_equal %w[Foo::Auth A], callers("Foo::Auth::ClassMethods", "configure")
+  end
+
+  def test_rename_guards
+    build <<~RUBY, possible_names: ["template_name"]
+      module M
+        private def call; end
+      end
+      class B < External
+        include M
+      end
+      class A
+        private def foo; end
+        def taken; end
+      end
+      class D
+        private def call; end
+        def run(name); send(name); end
+      end
+    RUBY
+    refute @index.renamable?(declaration("M", "call"), "new_call")
+    assert @index.uncertain?(declaration("D", "call"))
+    refute @index.uncertain?(declaration("M", "call"))
+    assert @index.renamable?(declaration("A", "foo"), "new_foo")
+    refute @index.renamable?(declaration("A", "foo"), "taken")
+    refute @index.renamable?(declaration("A", "foo"), "template_name")
+  end
+  def test_visibility_across_files_and_rename_capture
+    build "class A; private :foo; end", <<~RUBY
+      class A
+        def foo = 42
+        def run
+          prefix_foo = 1
+          prefix_foo + foo
+        end
+        def other = unknown_call
+      end
+    RUBY
+    foo = declaration("A", "foo")
+    assert_equal :private, foo.visibility
+    refute @index.renamable?(declaration("A", "run"), "prefix_foo")
+    refute @index.renamable?(declaration("A", "run"), "unknown_call")
+  end
+
+  def test_nested_lookup_and_cycle
+    build <<~RUBY
+      module N
+        module M
+          private def run; end
+        end
+        class A
+          include M
+          def foo = run
+        end
+      end
+      class Circular < Circular; end
+      module Count
+        private def count = 1
+        private def count=(n); end
+      end
+      class C
+        include Count
+        def add; self.count += 1; end
+      end
+    RUBY
+    assert_equal ["N::A"], callers("N::M", "run")
+    assert_equal ["Circular"], @index.ancestors("Circular")
+    assert_equal ["C"], callers("Count", "count")
+    assert_equal ["C"], callers("Count", "count=")
+    refute @index.renamable?(declaration("Count", "count"), "prefix_count")
+  end
+
+  def test_top_level_method_and_blocks
+    build <<~RUBY
+      def util; end
+      module A
+        module_function
+        def call; util; end
+        def self.log; end
+        def self.check; self.log; end
+        define_method(:run) { util }
+        Class.new do
+          def missing; end
+          util
+        end
+      end
+    RUBY
+    assert_equal %w[A A], callers("Object", "util")
+    assert @index.uncertain?(declaration("Object", "util"))
+    assert_equal :public, declaration("A", "call").visibility
+    assert_equal ["A"], callers("A", "log", :singleton)
+    refute @index.declarations.any? { |d| d.name == "missing" }
+  end
+end

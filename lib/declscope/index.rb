@@ -1,0 +1,124 @@
+# frozen_string_literal: true
+
+require "prism"
+require "set"
+require_relative "index/collector"
+require_relative "resolver"
+
+module Declscope
+  module Site
+    def line = location.start_line
+    def column = location.start_column
+  end
+
+  Declaration = Struct.new(:kind, :owner, :name, :level, :visibility, :file, :location, :start, :parents) do
+    include Site
+  end
+
+  UseSite = Data.define(:kind, :owner, :name, :level, :file, :location, :parents, :via) do
+    include Site
+    def certain = true
+    def from_test = file.test?
+  end
+
+  class Index
+    attr_reader :declarations
+
+    def initialize(sources, possible_names: [])
+      @definitions = Hash.new { |h, key| h[key] = {} }
+      @constants = {}
+      @modules = {}
+      @edges = []
+      @sites = []
+      @possible = possible_names.to_set
+      @dynamic = Hash.new { |h, key| h[key] = Set.new }
+      @blocked = Set.new
+      @reserved = Set.new
+      @pending_visibility = {}
+      @seen_initializers = Set.new
+      sources.each { |file| Collector.new(self, file).visit(file.result.value) }
+      @pending_visibility.each { |key, value| visibility(*key, value) }
+      @resolver = Resolver.new(@modules, @edges, @definitions, @constants)
+      @declarations = (@definitions.values.flat_map(&:values) + @constants.values)
+                      .sort_by { |d| [d.file.path, d.location.start_offset] }
+      @uses = {}.compare_by_identity
+      @sites.each { |site| connect(site) }
+      @sites.clear
+    end
+
+    def uses(declaration) = @uses.fetch(declaration, [])
+    def ancestors(owner) = @resolver.chain([owner, :instance]).map(&:first)
+    def mixin?(decl) = @modules[decl.owner] == :module
+
+    def uncertain?(decl)
+      @possible.include?(decl.name) || @resolver.related(decl).any? do |owner, _|
+        risks = @dynamic.fetch(owner, [])
+        risks.include?(:all) || risks.include?(decl.kind)
+      end
+    end
+
+    def renamable?(decl, new_name)
+      return false if uncertain?(decl) || @possible.include?(new_name) || @blocked.include?(decl.name)
+      return false if @reserved.include?(new_name) || @resolver.unknown?(decl)
+      return false if decl.kind == :constant && @modules.key?([decl.owner, decl.name].reject(&:empty?).join("::"))
+
+      @resolver.related(decl).none? do |key|
+        @definitions[key].key?(new_name) || @constants.key?([key.first, new_name])
+      end
+    end
+
+    def define_module(name, kind)
+      @modules[name] = kind
+    end
+
+    def inherit(owner, kind, raw, parents)
+      @edges << [owner, kind, raw, parents]
+    end
+
+    def declare(decl, initializer: false)
+      key = [decl.owner, decl.level]
+      case decl.kind
+      when :constant
+        @constants[[decl.owner, decl.name]] ||= decl
+      when :method
+        @blocked << decl.name if @definitions[key].key?(decl.name)
+        @definitions[key][decl.name] = decl
+      else
+        replace = initializer && @seen_initializers.add?([key, decl.name])
+        @definitions[key][decl.name] = decl if replace || !@definitions[key].key?(decl.name)
+      end
+    end
+
+    def visibility(owner, level, name, visibility)
+      decl = level == :constant ? @constants[[owner, name]] : @definitions[[owner, level]][name]
+      if decl
+        decl.visibility = visibility
+      else
+        @pending_visibility[[owner, level, name]] = visibility
+      end
+      @blocked << name
+    end
+
+    def use(site)
+      @sites << site
+      reserve(site.name)
+    end
+
+    def reserve(name) = @reserved << name.to_s
+    def possible(name) = @possible << name
+    def dynamic(owner, kind) = @dynamic[owner] << kind
+    def block_rename(name) = @blocked << name
+
+    private
+
+    def connect(site)
+      targets = @resolver.resolve(site)
+      @blocked << site.name if targets.length > 1 || site.via == :super
+      targets.each do |decl|
+        next if site.file.equal?(decl.file) && site.location.start_offset == decl.location.start_offset
+
+        (@uses[decl] ||= []) << site
+      end
+    end
+  end
+end

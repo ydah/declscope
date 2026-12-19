@@ -1,0 +1,416 @@
+# frozen_string_literal: true
+
+module Declscope
+  class Index
+    class Collector < Prism::Visitor
+      HOOKS = %i[initialize initialize_copy initialize_clone initialize_dup respond_to_missing?
+                 method_missing included extended prepended inherited method_added const_missing].freeze
+      REBIND = %i[instance_eval instance_exec class_eval module_eval class_exec module_exec].freeze
+      VISIBILITIES = %i[public private protected module_function public_class_method private_class_method
+                        public_constant private_constant].freeze
+      ATTRS = %i[attr_reader attr_writer attr_accessor].freeze
+
+      def initialize(index, file)
+        @index = index
+        @file = file
+        @callbacks = file.config.dig("uses", "callbacks") || []
+        @owner = "Object"
+        @parents = []
+        @level = @def_level = :instance
+        @visibility = :private
+      end
+
+      def visit_program_node(node)
+        node.locals.each { |name| @index.reserve(name) }
+        super
+      end
+
+      def visit_class_node(node)
+        visit(node.superclass)
+        body(node, :class, node.superclass)
+      end
+
+      def visit_module_node(node)
+        body(node, :module)
+      end
+
+      def visit_singleton_class_node(node)
+        if node.expression.is_a?(Prism::SelfNode)
+          dup.enter_body(node.body, @owner, @parents, :singleton)
+        else
+          dup.unknown(node.body)
+        end
+      end
+
+      def enter_body(body, owner, parents, def_level = :instance)
+        @owner = owner
+        @parents = parents
+        @def_level = def_level
+        @level = :singleton
+        @visibility = :public
+        @method = @included = nil
+        visit(body)
+      end
+
+      def visit_def_node(node, visibility = nil, start = node.location)
+        return dup.unknown(node.body) if @block || (node.receiver && !node.receiver.is_a?(Prism::SelfNode))
+
+        level = node.receiver ? :singleton : @def_level
+        visibility ||= node.receiver ? :public : @visibility
+        @index.dynamic(@owner, :all) if node.name == :method_missing
+        unless HOOKS.include?(node.name)
+          declare(:method, node.name, level, visibility, node.name_loc, start)
+        end
+        dup.enter_method(node, level)
+      end
+
+      def enter_method(node, level)
+        @level = level
+        node.locals.each { |name| @index.reserve(name) }
+        @method = node.name
+        @included = nil
+        visit(node.parameters)
+        visit(node.body)
+      end
+
+      def visit_call_node(node)
+        args = node.arguments&.arguments || []
+        if node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
+          return if !@method && !@block && class_macro(node, args)
+
+          use(:method, node.name, node.message_loc || node.location, @level, @included ? :included : nil)
+          args = reflective_use(node, args)
+        else
+          visit(node.receiver)
+          @index.possible(node.name.to_s)
+          @index.dynamic(@owner, :all) if REBIND.include?(node.name) && !args.empty?
+        end
+        args.each { |argument| visit(argument) }
+        handle_block(node) if node.block
+      end
+
+      def visit_alias_method_node(node)
+        symbol_use(node.old_name, @def_level)
+        visit(node.new_name)
+      end
+
+      def visit_super_node(node)
+        use(:method, @method, node.location, @level, :super) if @method
+        super
+      end
+
+      def visit_forwarding_super_node(node)
+        use(:method, @method, node.location, @level, :super) if @method
+        super
+      end
+
+      def visit_call_operator_write_node(node)
+        if node.receiver.is_a?(Prism::SelfNode)
+          @index.block_rename(node.read_name.to_s)
+          @index.block_rename(node.write_name.to_s)
+          use(:method, node.read_name, node.message_loc)
+          use(:method, node.write_name, node.message_loc)
+        else
+          @index.possible(node.read_name.to_s)
+          @index.possible(node.write_name.to_s)
+          visit(node.receiver)
+        end
+        visit(node.value)
+      end
+      alias visit_call_and_write_node visit_call_operator_write_node
+      alias visit_call_or_write_node visit_call_operator_write_node
+
+      def visit_block_node(node)
+        dup.enter_block(node, !@method)
+      end
+
+      def visit_lambda_node(node)
+        dup.enter_block(node, !@method)
+      end
+
+      def enter_block(node, unknown, level = @level)
+        node.locals.each { |name| @index.reserve(name) }
+        @block = true
+        @unknown ||= unknown
+        @level = level
+        visit(node.parameters)
+        visit(node.body)
+      end
+
+      def unknown(node)
+        @unknown = @block = true
+        visit(node)
+      end
+
+      def enter_included(node)
+        @included = true
+        visit(node)
+      end
+
+      def visit_symbol_node(node)
+        @index.possible(node.unescaped)
+      end
+      alias visit_string_node visit_symbol_node
+
+      def visit_constant_read_node(node)
+        use(:constant, node.name, node.location, :singleton)
+      end
+
+      def visit_constant_path_node(node)
+        visit(node.parent)
+        path = constant_path(node)
+        use(:constant, path, node.name_loc, :singleton) if path
+      end
+
+      def visit_constant_write_node(node)
+        declare(:constant, node.name, :singleton, :public, node.name_loc, node.location, @parents.dig(0, 0) || "")
+        visit(node.value) if node.respond_to?(:value)
+      end
+      alias visit_constant_target_node visit_constant_write_node
+      alias visit_constant_or_write_node visit_constant_write_node
+      alias visit_constant_and_write_node visit_constant_write_node
+      alias visit_constant_operator_write_node visit_constant_write_node
+
+      def visit_constant_path_write_node(node)
+        name = constant_path(node.target)
+        if name
+          owner, _, constant = name.delete_prefix("::").rpartition("::")
+          declare(:constant, constant, :singleton, :public, node.target.name_loc, node.location, owner)
+        end
+        visit(node.target.parent)
+        visit(node.value)
+      end
+      alias visit_constant_path_or_write_node visit_constant_path_write_node
+      alias visit_constant_path_and_write_node visit_constant_path_write_node
+      alias visit_constant_path_operator_write_node visit_constant_path_write_node
+
+      def visit_instance_variable_read_node(node)
+        use(:ivar, node.name, node.location)
+      end
+
+      def visit_class_variable_read_node(node)
+        use(:cvar, node.name, node.location, :singleton)
+      end
+
+      def visit_instance_variable_write_node(node)
+        variable_write(node, :ivar, @level)
+      end
+      alias visit_instance_variable_and_write_node visit_instance_variable_write_node
+      alias visit_instance_variable_or_write_node visit_instance_variable_write_node
+      alias visit_instance_variable_operator_write_node visit_instance_variable_write_node
+      alias visit_instance_variable_target_node visit_instance_variable_write_node
+
+      def visit_class_variable_write_node(node)
+        variable_write(node, :cvar, :singleton)
+      end
+      alias visit_class_variable_and_write_node visit_class_variable_write_node
+      alias visit_class_variable_or_write_node visit_class_variable_write_node
+      alias visit_class_variable_operator_write_node visit_class_variable_write_node
+      alias visit_class_variable_target_node visit_class_variable_write_node
+
+      private
+
+      def variable_write(node, kind, level)
+        location = node.respond_to?(:name_loc) ? node.name_loc : node.location
+        declare(kind, node.name, level, :private, location, node.location) unless @unknown
+        use(kind, node.name, location, level)
+        visit(node.value) if node.respond_to?(:value)
+      end
+
+      def body(node, kind, superclass = nil)
+        node.locals.each { |name| @index.reserve(name) }
+        path = node.constant_path
+        raw = constant_path(path)
+        return dup.unknown(node.body) unless raw
+
+        name = if path.is_a?(Prism::ConstantReadNode) && !@parents.empty?
+                 "#{@owner}::#{raw}"
+               else
+                 raw.delete_prefix("::")
+               end
+        owner, _, constant = name.rpartition("::")
+        location = path.respond_to?(:name_loc) ? path.name_loc : path.location
+        declare(:constant, constant, :singleton, :public, location, node.location, owner)
+        @index.define_module(name, kind)
+        @index.inherit(name, :superclass, constant_path(superclass), @parents) if superclass
+        dup.enter_body(node.body, name, [[name, node.location.start_line]] + @parents)
+      end
+
+      def constant_path(node)
+        case node
+        when Prism::ConstantReadNode then node.name.to_s
+        when Prism::ConstantPathNode
+          prefix = node.parent ? constant_path(node.parent) : ""
+          "#{prefix}::#{node.name}" if prefix
+        end
+      end
+
+      def declare(kind, name, level, visibility, location, start, owner = @owner)
+        visibility = :public if visibility == :module_function
+        decl = Declaration.new(kind, owner, name.to_s, level, visibility, @file, location, start, @parents)
+        @index.declare(decl, initializer: @method == :initialize)
+      end
+
+      def use(kind, name, location, level = @level, via = nil)
+        return @index.possible(name.to_s) if @unknown
+
+        @index.use(UseSite.new(kind, @owner, name.to_s, level, @file, location, @parents, via))
+      end
+
+      def class_macro(node, args)
+        case node.name
+        when *VISIBILITIES then visibility(node, args)
+        when *ATTRS then attributes(node, @visibility, node.location)
+        when :include, :extend, :prepend
+          kind = @def_level == :singleton && node.name == :include ? :extend : node.name
+          args.reverse_each do |arg|
+            target = arg.is_a?(Prism::SelfNode) ? @owner : constant_path(arg)
+            @index.inherit(@owner, kind, target, @parents)
+            visit(arg)
+          end
+        when :alias_method
+          visit(args.first)
+          symbol_use(args.last, @def_level) if args.size > 1
+        when :included
+          return false unless node.block.is_a?(Prism::BlockNode)
+
+          dup.enter_included(node.block.body)
+        when :class_methods
+          return false unless node.block.is_a?(Prism::BlockNode)
+
+          name = "#{@owner}::ClassMethods"
+          @index.define_module(name, :module)
+          dup.enter_body(node.block.body, name, @parents)
+        else
+          return false unless callback(node.name, args)
+
+          handle_block(node) if node.block
+        end
+        true
+      end
+
+      def visibility(node, args)
+        if args.empty?
+          @visibility = node.name if %i[private public protected module_function].include?(node.name)
+          return
+        end
+
+        name = node.name.to_s
+        level = case name
+                when /_constant$/ then :constant
+                when /_class_method$/ then :singleton
+                else @def_level
+                end
+        value = name == "module_function" ? :public : name.split("_").first.to_sym
+        args.each do |arg|
+          case arg
+          when Prism::DefNode then visit_def_node(arg, value, node.location)
+          when Prism::SymbolNode, Prism::StringNode
+            @index.visibility(@owner, level, arg.unescaped, value)
+          when Prism::CallNode
+            ATTRS.include?(arg.name) ? attributes(arg, value, node.location) : visit(arg)
+          else visit(arg)
+          end
+        end
+      end
+
+      def attributes(node, visibility, start)
+        node.arguments&.arguments&.each do |arg|
+          unless arg.is_a?(Prism::SymbolNode) || arg.is_a?(Prism::StringNode)
+            visit(arg)
+            next
+          end
+          name = arg.unescaped
+          use(:ivar, "@#{name}", literal_location(arg), @def_level)
+          names = []
+          names << name unless node.name == :attr_writer
+          names << "#{name}=" unless node.name == :attr_reader
+          names.each do |method|
+            declare(:method, method, @def_level, visibility, literal_location(arg), start)
+            @index.block_rename(method)
+          end
+        end
+      end
+
+      def handle_block(node)
+        block = node.block
+        return visit(block) unless block.is_a?(Prism::BlockNode)
+
+        if node.name == :define_method
+          dup.enter_block(block, false, :instance)
+        elsif REBIND.include?(node.name) ||
+              (node.name == :new && %w[Class Module Struct].include?(constant_path(node.receiver))) ||
+              (node.name == :define && constant_path(node.receiver) == "Data")
+          dup.enter_block(block, true)
+        else
+          visit(block)
+        end
+      end
+
+      def reflective_use(node, args)
+        kind = case node.name
+               when :send, :__send__, :public_send, :method, :respond_to? then :method
+               when :instance_variable_get, :instance_variable_set then :ivar
+               when :eval, :class_eval, :instance_eval, :module_eval
+                 @index.dynamic(@owner, :all) unless args.empty?
+               end
+        return args unless %i[method ivar].include?(kind) && !args.empty?
+
+        first = args.first
+        if first.is_a?(Prism::SymbolNode)
+          use(kind, first.unescaped, literal_location(first), @level, :reflection)
+          args.drop(1)
+        else
+          @index.dynamic(@owner, kind) unless first.is_a?(Prism::StringNode)
+          args
+        end
+      end
+
+      def callback(name, args)
+        positional = false
+        keys = case name.to_s
+               when /\A(?:(?:skip|prepend|append)_)?(?:before|after|around)_/, "validate"
+                 positional = true
+                 %w[if unless]
+               when /\Avalidates(?:_|$)/ then %w[if unless]
+               when "rescue_from" then %w[with]
+               when "delegate", "delegate_missing_to" then %w[to]
+               else
+                 return false unless name == :helper_method || @callbacks.include?(name.to_s)
+
+                 positional = true
+                 []
+               end
+        args.each do |arg|
+          if arg.is_a?(Prism::KeywordHashNode)
+            arg.elements.each do |entry|
+              if entry.is_a?(Prism::AssocNode) && entry.key.is_a?(Prism::SymbolNode) &&
+                 keys.include?(entry.key.unescaped)
+                symbol_use(entry.value, :instance)
+              else
+                visit(entry)
+              end
+            end
+          elsif positional
+            symbol_use(arg, :instance)
+          else
+            visit(arg)
+          end
+        end
+        true
+      end
+
+      def literal_location(node)
+        node.respond_to?(:content_loc) ? node.content_loc : node.value_loc
+      end
+
+      def symbol_use(arg, level)
+        if arg.is_a?(Prism::SymbolNode)
+          use(:method, arg.unescaped, literal_location(arg), level, :symbol)
+        else
+          visit(arg)
+        end
+      end
+    end
+  end
+end
