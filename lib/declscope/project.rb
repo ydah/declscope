@@ -1,0 +1,123 @@
+# frozen_string_literal: true
+
+require "pathname"
+require "set"
+require_relative "config"
+require_relative "source"
+require_relative "scope"
+
+module Declscope
+  class Project
+    RUBY_FILES = %w[.rb .rake .ru .gemspec .jbuilder].freeze
+    TEMPLATES = %w[.erb .haml .slim .rhtml].freeze
+
+    attr_reader :root, :sources, :paths, :excluded_names, :errors
+
+    def self.root
+      Pathname.pwd.ascend do |dir|
+        return dir.to_s if dir.join("Gemfile").file? || dir.join("gems.rb").file?
+      end
+      Dir.pwd
+    end
+
+    def initialize(root: Project.root, config: nil, tests: true)
+      @root = File.realpath(root)
+      @tests = tests
+      @paths = []
+      @sources = []
+      @excluded_names = Set.new
+      @errors = []
+      settings = Config.new
+      if config
+        @explicit = File.realpath(config)
+        paths << @explicit
+        settings = settings.load(@explicit)
+      end
+      visit(@root, settings, nil)
+      paths.uniq!
+      sources.sort_by!(&:path)
+      subjects = sources.reject(&:test?).to_h { |file| [file.path, file] }
+      sources.each { |file| file.match_subject(subjects) if file.test? }
+    end
+
+    private
+
+    def discover(dir, stem)
+      %w[yaml yml].each do |extension|
+        file = File.join(dir, "#{stem}.#{extension}")
+        next unless File.file?(file)
+
+        paths << file
+        return file
+      end
+      nil
+    end
+
+    def visit(dir, config, baseline)
+      unless @explicit
+        local = discover(dir, ".declscope")
+        config = config.load(local) if local
+      end
+      settings = config.settings
+      if settings["baseline"]
+        paths << settings["baseline"] if File.file?(settings["baseline"])
+      else
+        baseline = discover(dir, ".declscope-baseline") || baseline
+        settings = settings.merge("baseline" => baseline) if baseline
+      end
+
+      cancelled = []
+      accepted = false
+      filters = config.filters
+      nearest_only = filters.reverse_each.find(&:restricted?)
+      Dir.children(dir, encoding: Encoding::UTF_8).sort.each do |entry|
+        path = File.join(dir, entry)
+        next if File.symlink?(path)
+        if File.directory?(path)
+          visit(path, config, baseline) unless entry.start_with?(".") || %w[vendor node_modules tmp].include?(entry)
+          next
+        end
+        next unless File.file?(path)
+
+        extension = File.extname(entry)
+        template = TEMPLATES.include?(extension)
+        next unless template || RUBY_FILES.include?(extension) || %w[Gemfile Rakefile].include?(entry)
+
+        relative = path.delete_prefix(File.join(root, ""))
+        test = settings.dig("tests", "patterns").any? { |glob| File.fnmatch?(glob, relative, File::FNM_PATHNAME) }
+        next if test && !@tests
+
+        paths << path
+        content = File.binread(path)
+        if template || filters.any? { |filter| filter.omitted?(path) }
+          remember_names(content)
+          next
+        end
+        unless filters.all? { |filter| filter.admits?(path) }
+          cancelled << relative if nearest_only&.admits?(path)
+          remember_names(content)
+          next
+        end
+
+        file = Source.new(root, relative, content, settings, test, config.paths)
+        if file.included?
+          accepted = true
+          sources << file
+        else
+          remember_names(content)
+        end
+      end
+      return if cancelled.empty? || accepted
+
+      errors << [cancelled.first, 1, "filter.only stated in #{nearest_only.dir} matches " \
+               "#{cancelled.size} file(s) here, but an only above it removes them all, so this package is read as empty"]
+    end
+
+    def remember_names(content)
+      content.scan(/@{0,2}[a-zA-Z_][a-zA-Z_0-9]*[!?=]?/) do |name|
+        excluded_names << name
+        excluded_names << name.chop if name.end_with?("=")
+      end
+    end
+  end
+end

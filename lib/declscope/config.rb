@@ -1,0 +1,105 @@
+# frozen_string_literal: true
+
+require "yaml"
+require_relative "rule"
+require_relative "namespace"
+require_relative "config/filter"
+
+module Declscope
+  class Config
+    DEFAULTS = {
+      "defaults" => %w[private_methods instance_variables private_constants].to_h { |key| [key, "private"] },
+      "rules" => {
+        Rule::BOUNDARY => "on", Rule::SURPLUS => "strict", Rule::UNUSED => "strict",
+        "naming" => { Rule::QUALIFY => "never", "public" => false, "mixins" => false,
+                      "fix" => false, "vocabulary" => {} }
+      },
+      "filter" => { "only" => [], "omit" => [] },
+      "tests" => { "patterns" => %w[**/*_test.rb **/*_spec.rb **/test_*.rb],
+                   "roots" => { "spec" => %w[app lib .], "test" => %w[app lib .] } },
+      "uses" => { "callbacks" => [] },
+      "baseline" => nil
+    }.freeze
+
+    attr_reader :settings, :filters, :paths
+
+    def initialize(settings = DEFAULTS, filters = [], paths = [])
+      @settings, @filters, @paths = settings, filters, paths
+    end
+
+    def load(file)
+      layer = YAML.safe_load(File.read(file, encoding: Encoding::UTF_8), fallback: {})
+      dir = File.dirname(file)
+      validate(layer, DEFAULTS, "")
+      layer["baseline"] = File.expand_path(layer["baseline"], dir) if layer["baseline"]
+      chain = filters
+      chain += [Filter.new(dir, layer["filter"])] if layer["filter"]
+      Config.new(merge_sections(settings, layer), chain, paths + [file])
+    rescue Psych::Exception, ArgumentError => e
+      raise ArgumentError, "#{file}: #{e.message}"
+    end
+
+    private
+
+    def merge_sections(parent, layer)
+      parent.merge(layer) do |key, old, value|
+        value.is_a?(Hash) && key != "roots" ? merge_sections(old, value) : value
+      end
+    end
+
+    def validate(section, defaults, prefix)
+      keys = defaults.keys.join(", ")
+      raise ArgumentError, "expected a mapping with keys #{keys}" unless section.is_a?(Hash)
+
+      section.each do |key, value|
+        path = "#{prefix}#{key}"
+        raise ArgumentError, "unknown key #{path} (allowed keys: #{keys})" unless defaults.key?(key)
+
+        case key
+        when "vocabulary", "roots"
+          section[key] = mapping(value, path, key == "vocabulary")
+        when "baseline"
+          raise ArgumentError, "expected a path for #{path}" unless value.is_a?(String) && !value.empty?
+        else
+          case defaults[key]
+          when Hash
+            validate(value, defaults[key], "#{path}.")
+          when Array
+            strings(value, path)
+          when false
+            raise ArgumentError, "expected true or false for #{path}" unless [true, false].include?(value)
+          when String
+            modes = Rule::MODES.fetch(key, %w[private shared])
+            value = { true => "on", false => "off" }.fetch(value, value) if modes.include?("off")
+            unless modes.include?(value)
+              raise ArgumentError, "#{path}: invalid value #{value.inspect} (want one of #{modes.join(', ')})"
+            end
+            section[key] = value
+          end
+        end
+      end
+    end
+
+    def strings(value, path)
+      return if value.is_a?(Array) && value.all? { |s| s.is_a?(String) && !s.empty? }
+
+      raise ArgumentError, "#{path} must be a list of non-empty strings"
+    end
+
+    def mapping(value, path, vocabulary)
+      raise ArgumentError, "#{path} must be a mapping" unless value.is_a?(Hash)
+
+      value.each_with_object({}) do |(key, words), result|
+        raise ArgumentError, "#{path}: invalid key #{key.inspect}" unless key.is_a?(String) && !key.empty?
+
+        if vocabulary
+          next if words.nil? || words == []
+          key = Namespace.normalize(key)
+          raise ArgumentError, "#{path}: duplicate namespace #{key.inspect}" if result.key?(key)
+        end
+        strings(words, "#{path}.#{key}")
+        result[key] = words
+      end
+    end
+  end
+end

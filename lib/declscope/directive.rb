@@ -1,0 +1,159 @@
+# frozen_string_literal: true
+
+require "pathname"
+require_relative "rule"
+require_relative "scope"
+
+module Declscope
+  Directive = Data.define(:name, :argument, :rules, :location, :reason)
+
+  class Directive::Binder
+    SCOPES = Scope::ALL.map(&:to_s).freeze
+    MALFORMED = "malformed declscope directive: write it as # declscope:name"
+
+    attr_reader :errors, :directives, :bindings, :identity
+
+    def initialize(source, first)
+      @source = source
+      @first = first
+      @directives = Hash.new([].freeze)
+      @errors = []
+      @bindings = {}
+      source.result.comments.each do |comment|
+        location = comment.location
+        text = location.slice
+        next unless text.include?("declscope:")
+
+        if comment.is_a?(Prism::EmbDocComment)
+          text.each_line.with_index(location.start_line) do |line, number|
+            errors << [number, MALFORMED] if line.match?(/\A\s*#?\s*declscope:/)
+          end
+        elsif text.match?(/\A#\s*declscope:/)
+          bind(location, text)
+        end
+      end
+    end
+
+    private
+
+    def bind(location, text)
+      line = location.start_line
+      body, _, reason = text.partition(" -- ")
+      match = /\A# declscope:([a-z]+(?:\(.*?\))?)(?:\s+(.*))?\z/.match(body.rstrip)
+      name, argument = match&.captures
+      target = target_line(location, name)
+      bindings[line] = target
+      return errors << [line, MALFORMED] unless match
+
+      argument = argument.to_s.strip
+      rules = name == "ignore" ? argument.split(",", -1).map(&:strip) : []
+      directive = Directive.new(name, argument, rules, location, reason.empty? ? nil : reason)
+      group = directives[target]
+      problem = validate(directive, line) || conflict(directive, group)
+      if problem
+        errors << [line, problem]
+      elsif target && !declaration_lines.include?(target)
+        errors << [line, "misplaced declscope:#{name}: no declaration here for it to bind to"]
+      else
+        @identity = namespace_identity(directive) if %w[core namespace].include?(name)
+        directives[target] = group + [directive]
+      end
+    end
+
+    def target_line(location, name)
+      line = location.start_line
+      return if line < @first && %w[namespace core].include?(name)
+      return line unless location.start_line_slice.strip.empty?
+
+      @lines ||= @source.content.lines
+      line += 1 while @lines[line]&.lstrip&.start_with?("#")
+      return if line < @first && (@lines[line].nil? || @lines[line].strip.empty?)
+
+      line + 1
+    end
+
+    def declaration_lines
+      @declaration_lines ||= begin
+        lines = {}
+        @source.result.value.breadth_first_search do |node|
+          lines[node.start_line] = true if declaration?(node)
+          false
+        end
+        lines
+      end
+    end
+
+    def declaration?(node)
+      case node
+      when Prism::ClassNode, Prism::ModuleNode, Prism::DefNode
+        true
+      when Prism::CallNode
+        return false if node.receiver && !node.receiver.is_a?(Prism::SelfNode)
+        return true if %i[attr attr_reader attr_writer attr_accessor define_method].include?(node.name)
+
+        %i[public private protected private_class_method public_class_method module_function].include?(node.name) &&
+          node.arguments&.arguments&.any? { |arg| declaration?(arg) }
+      else
+        /\A(?:class_variable|instance_variable|constant(?:_path)?)_(?:\w+_)?(?:write|target)_node\z/.match?(node.type)
+      end
+    end
+
+    def validate(directive, line)
+      name, argument = directive.name, directive.argument
+      if (name.include?("(") && name != "shared(test)") || (SCOPES.include?(name) && argument.start_with?("("))
+        return "malformed scope directive # declscope:#{name}: write # declscope:shared(test) without spaces"
+      end
+      case name
+      when "ignore"
+        return "empty rule name in declscope:ignore" if directive.rules.include?("")
+        if (bad = (directive.rules - Rule::NAMES).first)
+          return "unknown rule #{bad.inspect} in declscope:ignore (want one of #{Rule::NAMES.join(', ')})"
+        end
+      when "namespace", "core"
+        return "declscope:#{name} must appear before the first statement" unless line < @first
+        return validate_namespace(argument) if name == "namespace"
+        return "# declscope:core takes no argument" unless argument.empty?
+      when *SCOPES
+        return "# declscope:#{name} takes no argument" unless argument.empty?
+        if name == "shared(test)" && @source.test?
+          return "malformed # declscope:shared(test) in a test file: write # declscope:shared"
+        end
+      else
+        return "unknown directive declscope:#{name}"
+      end
+      nil
+    end
+
+    def validate_namespace(argument)
+      return "declscope:namespace requires a name" if argument.empty?
+      unless argument.match?(%r{\A(?:[[:alnum:]_.-]+/)*[a-z][a-z0-9]*(?:_[a-z0-9]+)*\z})
+        return "namespace #{argument.inspect} is not a valid snake_case identifier"
+      end
+      return if @source.directory?(File.dirname(argument))
+
+      "namespace #{argument.inspect} names a directory that does not exist"
+    end
+
+    def namespace_identity(directive)
+      dir = File.dirname(@source.path)
+      return [dir, ""] if directive.name == "core"
+
+      path = Pathname.new(dir).join(directive.argument).cleanpath
+      [path.dirname.to_s, path.basename.to_s]
+    end
+
+    def conflict(directive, group)
+      name = directive.name
+      if group.any? { |other| other.name == name && other.rules.uniq.sort == directive.rules.uniq.sort }
+        return "duplicate declscope:#{name} directive"
+      end
+      if SCOPES.include?(name) && (other = group.find { |d| SCOPES.include?(d.name) })
+        return "conflicting scope directives: # declscope:#{other.name} and # declscope:#{name}"
+      end
+      if %w[namespace core].include?(name) && identity
+        return "conflicting namespace directives: a core file's namespace is the core"
+      end
+      nil
+    end
+  end
+end
