@@ -1,0 +1,5 @@
+class Item
+  def run = helper_compute(2)
+  private
+  def helper_compute(x) = x + 1 # want "compute.*helper"
+end

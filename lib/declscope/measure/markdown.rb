@@ -1,0 +1,141 @@
+# frozen_string_literal: true
+
+# declscope:namespace ../measure
+
+module Declscope
+  class Measure
+    private
+
+    def table(headers, rows)
+      cells = [headers, *rows].map do |row|
+        row.map { |c| c.to_s.gsub("|") { "\\|" }.tr("\r\n", " ") }
+      end
+      widths = cells.transpose.map { |col| [3, col.map(&:size).max].max }
+      cells.insert(1, widths.map { |width| "-" * width })
+      cells.map { |row| "| #{row.zip(widths).map { |cell, w| cell.ljust(w) }.join(' | ')} |" }.join("\n")
+    end
+
+    def config_label(paths)
+      paths.empty? ? "defaults" : paths.map { |path| "`#{path}`" }.join(" → ")
+    end
+
+    def survey_markdown(report)
+      checks = report[:checks]
+      rows = []
+      checks[:configs].each do |config|
+        rules = config[:rules]
+        modes = ["boundary #{rules[:boundary] ? 'on' : 'off'}", "qualify #{rules[:qualify]}"]
+        modes << "public" if rules[:exported]
+        modes << "fix" if rules[:fix]
+        modes.concat(["surplus #{rules[:surplus]}", "unused #{rules[:unused]}"])
+        rows << ["config", config_label(config[:chain]), config[:packages]]
+        rows << ["rules", modes.join(", "), config[:packages]]
+      end
+      checks[:baselines].each { |b| rows << ["baseline", "`#{b[:path]}`, #{b[:entries]} entries", ""] }
+      rows << ["parse", "#{checks[:typeCheck][:packages]} packages ok", ""]
+      sections = ["## Checks in force", table(%w[check value packages], rows)]
+      rows = report[:totals].map do |rule, count|
+        values = count.values_at(:found, :ignored, :baselined, :reported)
+        values[2] = "-" unless count[:keyable]
+        ["`#{rule}`", *(count[:asked] ? values : %w[- - - -])]
+      end
+      sections << "## Findings" << table(%w[rule found ignored baselined reported], rows)
+      boundary = []
+      qualify = []
+      report[:packages].each do |pkg|
+        label = "`#{pkg[:package]}`"
+        b = pkg[:boundary]
+        q = pkg[:qualify]
+        cross = pkg[:largest]
+        worst = q[:worst]
+        boundary << [label + (pkg[:allCore] ? " [all core]" : ""),
+                     *(b[:asked] ? b.values_at(:reported, :baselined, :declared) : %w[- - -]),
+                     cross ? "#{cross[:from]} → #{cross[:to]} (#{cross[:reached]} declarations)" : "-"]
+        qualify << [label, *(q[:asked] ? q.values_at(:reported, :baselined, :exempt) : %w[- - -]),
+                    worst ? "#{worst[:namespace]} #{worst[:failing]} of #{worst[:targets]}" : "-"]
+      end
+      sections << "## Packages — boundary" << table([*%w[package reported baselined declared], "largest crossing"], boundary)
+      sections << "## Packages — qualify" << table([*%w[package reported baselined exempt], "worst namespace"], qualify)
+      sections.join("\n\n")
+    end
+
+    def inspect_markdown(pkg)
+      sections = ["# #{pkg[:package]}"]
+      sections << "Config files: #{config_label(pkg[:config])}" unless pkg[:config].empty?
+      sections << "> Every file is in the core namespace." if pkg[:allCore]
+      naming = pkg[:findings][Rule::QUALIFY][:asked]
+      rows = pkg[:namespaces].map do |ns|
+        [ns[:namespace], ns[:files].map { |name| "`#{name}`" }.join(", "), ns[:declarations],
+         naming && !ns[:core] ? ns[:qualifyTargets] : "-"]
+      end
+      sections << "## Namespaces" << table([*%w[namespace files declarations], "qualify targets"], rows)
+      sections << "## Crossings"
+      crossings = pkg[:crossings]
+      if crossings.empty?
+        sections << (pkg[:edges].empty? ? "Nothing crosses a namespace in this package." : "All crossings are shared by default.")
+      else
+        sections << diagram(crossings)
+        sections << crossing_table(crossings, pkg[:findings][Rule::BOUNDARY][:asked])
+        open_count = pkg[:edges].count { |edge| edge[:state] == :open }
+        sections << "#{open_count} open edges omitted from the diagram and table." if open_count.positive?
+        reached = most_reached(pkg)
+        sections << "## Most-reached declarations except `(core)`" << reached if reached
+      end
+      sections << "## Qualify"
+      if naming
+        rows = qualify_rows(pkg).map do |row|
+          next [row[:namespace], *%w[- - - -]] if row[:namespace] == "(core)"
+
+          [*row.values_at(:namespace, :exempt, :baselined, :reported), "#{row[:failing]} of #{row[:targets]}"]
+        end
+        sections << table(%w[namespace exempt baselined reported saturation], rows)
+      else
+        sections << "`rules.naming.qualify` does not apply to this package."
+      end
+      sections.join("\n\n")
+    end
+
+    def diagram(crossings)
+      nodes = crossings.flat_map { |c| c.values_at(:from, :to) }.uniq.each_with_index.to_h
+      lines = ["```mermaid", "graph LR"]
+      nodes.each do |name, index|
+        safe = name.gsub(/[^[:alnum:]._():\/-]/) { |char| "##{char.ord};" }
+        lines << %(  n#{index}["#{safe}"])
+      end
+      crossings.each do |c|
+        arrow = if c[:reported].positive?
+                  "==>"
+                elsif c[:baselined].positive?
+                  "-->"
+                else
+                  "-.->"
+                end
+        lines << "  n#{nodes[c[:from]]} #{arrow}|#{c[:reached]}| n#{nodes[c[:to]]}"
+      end
+      (lines << "```").join("\n")
+    end
+
+    def crossing_table(crossings, asked)
+      rows = crossings.map do |c|
+        counts = c.values_at(:declared, :declaredTest, :baselined, :reported, :clears)
+        ["#{c[:from]} → #{c[:to]}", c[:mutual] ? "yes" : "", *(asked ? counts : %w[- - - - -]),
+         "#{c[:reached]} of #{c[:declarations]}", c[:uses]]
+      end
+      grid = table(%w[crossing mutual declared declared(test) baselined reported clears reached uses], rows)
+      "<details>\n<summary>Table of crossings (#{rows.size})</summary>\n\n#{grid}\n\n</details>"
+    end
+
+    def most_reached(pkg)
+      edges = pkg[:edges].reject { |e| e[:state] == :open || e[:to] == "(core)" }
+      return if edges.empty?
+
+      groups = edges.group_by { |e| e.values_at(:to, :declaration) }
+      rows = groups.sort_by do |(ns, decl), uses|
+        [-uses.size, -uses.sum { |e| e[:uses] }, ns, decl]
+      end.first(10).map do |(ns, decl), uses|
+        ["`#{decl}`", ns, "#{uses.size} namespace#{'s' if uses.size > 1}", uses.first[:state]]
+      end
+      table(["declaration", "namespace", "reached from", "state"], rows)
+    end
+  end
+end

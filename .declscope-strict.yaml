@@ -1,0 +1,6 @@
+rules:
+  boundary: on
+  unused: strict
+  surplus: strict
+filter:
+  only: ["lib/**"]

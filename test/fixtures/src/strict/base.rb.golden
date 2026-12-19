@@ -1,0 +1,11 @@
+# declscope:shared
+class Base
+  private
+  def called = 1
+  # declscope:private
+  def local = 2 # want "surplus"
+end
+class Another
+  private
+  def helper = 0
+end

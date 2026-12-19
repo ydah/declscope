@@ -1,0 +1,3 @@
+%w[base authentication billing user].each { |name| require_relative name }
+user = User.new(" a ")
+p user.invoice_email, user.save

@@ -1,0 +1,73 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require "tmpdir"
+require "declscope"
+require_relative "../lib/declscope/measure"
+
+class MeasureTest < Minitest::Test
+  def with_project
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, ".declscope.yaml"), "rules: {naming: {qualify: ondemand, fix: true}}")
+      File.write(File.join(dir, ".declscope-baseline.yaml"), <<~YAML)
+        packages:
+          app:
+            boundary:
+              auth: ["Account#auth_token"]
+      YAML
+      FileUtils.mkdir_p(File.join(dir, "app"))
+      File.write(File.join(dir, "app/auth.rb"), <<~CODE)
+        class Account
+          private
+          def auth_token = id
+          # declscope:shared(test)
+          def save = 42
+        end
+      CODE
+      File.write(File.join(dir, "app/user.rb"), <<~CODE)
+        class Account
+          def call = [auth_token, auth_token]
+          private
+          # declscope:shared
+          # declscope:ignore qualify
+          def id = 1
+        end
+      CODE
+      File.write(File.join(dir, "test_user.rb"), "class Account; def check = save; end")
+      yield Declscope::Project.new(root: dir)
+    end
+  end
+
+  def test_inspect_counts_edges_and_preserves_distinct_namespace_identities
+    with_project do |project|
+      files = project.sources.select { |f| File.dirname(f.path) == "app" }
+      report = Declscope::Measure.new(Declscope::Analysis.new(project), files)
+      data = JSON.parse(report.inspect_package("json"))
+      assert_equal [".declscope.yaml"], data["config"]
+      assert_equal 2, data["namespaces"].size
+      assert_equal 3, data["crossings"].size
+      assert_equal 1, data["crossings"].first["baselined"]
+      assert_equal 1, data["crossings"].first["clears"]
+      assert_equal 2, data["crossings"].count { |c| c["mutual"] }
+      assert_includes data["edges"].map { |edge| edge["from"] }, ".:user"
+      assert_equal "declared(test)", data["edges"].find { |e| e["declaration"] == "Account#save" }["state"]
+      assert_equal %w[reported exempt], data["names"].map { |name| name["state"] }
+      assert data["names"].first["fixable"]
+      assert_includes report.inspect_package("markdown"), "graph LR"
+    end
+  end
+
+  def test_survey_folds_by_declaration_and_ranks_packages
+    with_project do |project|
+      report = Declscope::Measure.new(Declscope::Analysis.new(project), project.sources)
+      data = JSON.parse(report.survey("json"))
+      assert_equal ["app", "."], data["packages"].map { |p| p["package"] }
+      assert_equal 1, data.dig("totals", "boundary", "baselined")
+      assert_equal 1, data.dig("packages", 0, "boundary", "declared")
+      assert_equal "auth", data.dig("packages", 0, "qualify", "worst", "namespace")
+      refute data.dig("packages", 1, "qualify", "asked")
+      assert_equal 2, data.dig("checks", "configs", 0, "packages")
+      assert_includes report.survey("markdown"), "## Checks in force"
+    end
+  end
+end

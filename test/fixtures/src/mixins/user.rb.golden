@@ -1,0 +1,13 @@
+class User < Base
+  include Authentication
+  include Billing
+
+  def initialize(email)
+    # declscope:shared
+    @email = email # want "ivar User#@email"
+  end
+
+  def save
+    persist # inherited
+  end
+end
