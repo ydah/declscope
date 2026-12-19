@@ -1,8 +1,8 @@
-# frozen_string_literal: true
-
 require "bundler/gem_tasks"
-require "rspec/core/rake_task"
+require "rake/testtask"
 
-RSpec::Core::RakeTask.new(:spec)
+Rake::TestTask.new do |task|
+  task.pattern = "test/test_*.rb"
+end
 
-task default: :spec
+task default: :test
