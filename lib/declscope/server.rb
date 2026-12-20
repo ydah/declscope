@@ -11,7 +11,7 @@ module Declscope
   # Requests and responses are single-line JSON-RPC 2.0 messages over a Unix socket.
   class Server
     # Commands the server never runs: they install files, serve other protocols or load the application.
-    LOCAL = %w[skill server lsp mcp snapshot trace].freeze
+    LOCAL = %w[skill server lsp mcp snapshot trace doctor].freeze
 
     def self.socket_path(root)
       dir = File.join(Dir.tmpdir, "declscope-#{Process.uid}")

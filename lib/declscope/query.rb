@@ -145,7 +145,7 @@ module Declscope
       out
     end
 
-    def evidence(use) = [use.evidence]
+    def evidence(use) = use.evidence
 
     # A Mermaid flowchart of the files around a module and the private uses crossing between them.
     def map(name)

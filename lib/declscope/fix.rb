@@ -33,7 +33,7 @@ module Declscope
 
     def rename(subject, index, reserved)
       decl = subject.decl
-      return [] unless decl.visibility == :private
+      return [] unless decl.visibility == :private && subject.uses.all?(&:static?)
       return [] unless decl.name.match?(/\A@{0,2}[a-zA-Z_]\w*[!?]?\z/)
 
       prefix = decl.kind == :constant ? subject.namespace.upcase : subject.namespace

@@ -2,7 +2,9 @@
 
 module Declscope
   class Resolver
-    def initialize(modules, edges, definitions, constants)
+    # runtime: ancestor chains from a fresh snapshot, by [module, level]. They replace the syntax's.
+    def initialize(modules, edges, definitions, constants, runtime: {})
+      @runtime = runtime
       @modules = modules
       @definitions = definitions
       @constants = constants
@@ -23,6 +25,7 @@ module Declscope
 
     def chain(key)
       return @chains[key] if @chains.key?(key)
+      return @chains[key] = @runtime[key] if @runtime.key?(key)
 
       # Stop cycles when a guessed constant path points back to a descendant.
       @chains[key] = []
@@ -81,7 +84,7 @@ module Declscope
     def add_edge(owner, kind, raw, parents)
       target = resolve_module(raw, parents)
       unless target
-        @unknown << owner unless %w[Object BasicObject Kernel].include?(raw)
+        @unknown << owner unless %w[Object BasicObject Kernel].include?(raw) || @runtime.key?([owner, :instance])
         return
       end
       case kind

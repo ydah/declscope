@@ -1,0 +1,54 @@
+# frozen_string_literal: true
+
+require "digest"
+require "fileutils"
+require "json"
+require "open3"
+require "timeout"
+
+module Declscope
+  # Loads the application in a child process and records its runtime structure (T1).
+  module Snapshot
+    PROBE = File.expand_path("snapshot/probe.rb", __dir__)
+
+    module_function
+
+    def requires(root, settings)
+      configured = settings.fetch("require")
+      return configured unless configured.empty?
+      return ["config/environment.rb"] if File.file?(File.join(root, "config/environment.rb"))
+
+      raise ArgumentError, "snapshot.require is empty and config/environment.rb does not exist"
+    end
+
+    def run(project, output: File.join(project.root, Evidence::SNAPSHOT))
+      settings = (project.sources.first&.config || Config::DEFAULTS).fetch("snapshot")
+      index = Index.new(project.sources, possible_names: project.excluded_names)
+      input = { root: project.root, require: requires(project.root, settings),
+                eager_load: settings.fetch("eager_load"), modules: index.modules }
+      env = { "RAILS_ENV" => ENV.fetch("RAILS_ENV", "test") }
+      out, err, status = capture(env, input, settings.fetch("timeout"), project.root)
+      raise Error, "snapshot failed: #{err.lines.last(5).join}" unless status&.success?
+
+      data = JSON.parse(out)
+      files = project.sources.to_h { |file| [file.path, Digest::SHA256.hexdigest(file.content)] }
+      FileUtils.mkdir_p(File.dirname(output))
+      File.write(output, JSON.generate({ "version" => 1, "files" => files }.merge(data)))
+      data.fetch("modules").size
+    end
+
+    def capture(env, input, timeout, root)
+      Open3.popen3(env, RbConfig.ruby, PROBE, chdir: root) do |stdin, stdout, stderr, thread|
+        stdin.write(JSON.generate(input))
+        stdin.close
+        reader = Thread.new { stdout.read }
+        errors = Thread.new { stderr.read }
+        unless thread.join(timeout)
+          Process.kill("KILL", thread.pid)
+          raise Error, "snapshot timed out after #{timeout} seconds"
+        end
+        [reader.value, errors.value, thread.value]
+      end
+    end
+  end
+end

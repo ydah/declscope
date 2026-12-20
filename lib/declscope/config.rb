@@ -20,6 +20,7 @@ module Declscope
                    "roots" => { "spec" => %w[app lib .], "test" => %w[app lib .] } },
       "uses" => { "callbacks" => [] },
       "packs" => { "enable" => [], "disable" => [] },
+      "snapshot" => { "require" => [], "eager_load" => true, "timeout" => 300 },
       "internal" => [],
       "baseline" => nil,
       "compat" => "none"
@@ -70,7 +71,7 @@ module Declscope
           end
         when Array
           strings(value, path)
-        when false
+        when true, false
           raise ArgumentError, "expected true or false for #{path}" unless [true, false].include?(value)
         when Integer
           raise ArgumentError, "expected a non-negative integer for #{path}" unless value.is_a?(Integer) && value >= 0

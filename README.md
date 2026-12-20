@@ -69,6 +69,7 @@ The Go executable and Ruby executable share a name. Use Bundler to select this o
 | `explain PATH:LINE[:COL]` | Show how a use resolves and why it is admitted, or a declaration's scope and uses |
 | `contract FILE` | Summarize a file's private declarations, who uses them and what it borrows |
 | `map MODULE` | Print a Mermaid flowchart of private uses between the files around a module |
+| `snapshot`, `doctor`, `trace merge` | Record and check runtime evidence. See below |
 | `server` | Keep the project in memory. Later commands in the project run on it and reread only changed files. Set `DECLSCOPE_SERVER=0` to bypass it |
 | `skill install --agent codex` | Install the Ruby authoring and adoption skills. Preview with `--dry-run` |
 
@@ -231,6 +232,46 @@ Use `-o PATH` for one output file. Regeneration replaces the file.
 Use `--merge` to preserve entries for packages outside the run. Entries track
 package, rule, namespace and declaration, so moving code between lines is safe.
 Ignores take precedence. A recorded name blocks automatic renaming.
+
+## Runtime evidence
+
+Syntax cannot show metaprogramming, mixins added at load time or `send` with a
+computed name. Two opt-in layers add what the running program shows.
+
+`bundle exec declscope snapshot` loads the application in a child process and
+records each project module's ancestors and methods in
+`tmp/declscope/snapshot.json`. It requires `config/environment.rb` in the test
+environment unless `snapshot.require` lists files, and gives up after
+`snapshot.timeout` seconds. The application's code runs, so run it explicitly,
+for example in CI. Analysis then uses the runtime ancestor chains and
+visibility, and adds methods such as those `define_method` creates in a loop.
+Renames become possible below gem ancestors when no ancestor defines the new name.
+
+```yaml
+snapshot:
+  require: [] # default: config/environment.rb
+  eager_load: true
+  timeout: 300
+```
+
+To record private method calls that cross files during tests, add two lines to
+the test helper before loading the application, run the tests, then merge the
+per-process records into `tmp/declscope/trace.json`.
+
+```ruby
+require "declscope/trace"
+Declscope::Trace.start(output: "tmp/declscope/trace")
+```
+
+```sh
+bundle exec declscope trace merge
+```
+
+Observed calls add uses but never remove them. A use seen only at runtime is
+reported with `observed` evidence and never drives a rename. Records about a
+file that changed since, or about a module whose ancestor's file changed, are
+ignored. `bundle exec declscope doctor` lists where the syntax and the snapshot
+disagree. Add `--packs` to compare knowledge pack claims with runtime visibility.
 
 ## Editors and agents
 

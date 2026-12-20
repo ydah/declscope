@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "analysis/subject"
+require_relative "evidence"
 require_relative "baseline"
 require_relative "fix"
 
@@ -20,13 +21,16 @@ module Declscope
 
   class Analysis
     include Rule
-    attr_reader :sources, :sites, :findings, :project, :index
+    attr_reader :sources, :sites, :findings, :project, :index, :evidence
 
-    def initialize(project, sources: project.sources, baseline: true, fixes: true, shrink: false)
+    # evidence: runtime evidence bound to sources. By default it is loaded from the project.
+    def initialize(project, sources: project.sources, baseline: true, fixes: true, shrink: false,
+                   evidence: Evidence.load(project.root)&.bind(sources))
       @project, @sources, @fixes = project, sources, fixes
       @shrink = shrink
+      @evidence = evidence
       @gem = project.paths.any? { |path| path.end_with?(".gemspec") } if shrink
-      @index = Index.new(sources, possible_names: project.excluded_names)
+      @index = Index.new(sources, possible_names: project.excluded_names, evidence:)
       @sites = @index.declarations.map { |decl| Subject.new(decl, @index.uses(decl), @index) }
       nonempty = sources.reject(&:empty?)
       @multiple = [true, false].to_h do |tests|
@@ -56,7 +60,8 @@ module Declscope
       return if changes.empty?
 
       updated = sources.map { |file| changes.key?(file) ? file.with_content(changes[file]) : file }
-      after = Analysis.new(@project, sources: updated, fixes: false).diagnostics
+      evidence = @evidence && Evidence.new(@evidence.snapshot, @evidence.trace).bind(updated)
+      after = Analysis.new(@project, sources: updated, fixes: false, evidence:).diagnostics
       allowed = (diagnostics - selected.select { |d| d.edits.any? }).map(&:signature).tally
       return if after.all? { |d| (allowed[d.signature] = allowed.fetch(d.signature, 0) - 1) >= 0 }
 
@@ -139,7 +144,7 @@ module Declscope
                 :reported
               end
       related = uses.map do |u|
-        { path: u.file.path, line: u.line, column: u.column + 1, evidence: [u.evidence],
+        { path: u.file.path, line: u.line, column: u.column + 1, evidence: u.evidence,
           message: "used here, in namespace #{u.file.namespace.inspect}" }
       end
       findings << Finding.new(file.path, location.start_line, location.start_column + 1, rule, message,

@@ -1,0 +1,92 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require "tmpdir"
+require "json"
+require "open3"
+require "fileutils"
+
+class EvidenceTest < Minitest::Test
+  EXE = File.expand_path("../exe/declscope", __dir__)
+  LIB = File.expand_path("../lib", __dir__)
+
+  def cli(status, *args)
+    out, err, result = Open3.capture3({ "DECLSCOPE_SERVER" => "0" }, RbConfig.ruby, EXE, *args, chdir: @root)
+    assert_equal status, result.exitstatus, "#{out}\n#{err}"
+    out
+  end
+
+  def findings = JSON.parse(cli(3, "--format", "json"))["findings"].map { |d| [d["declaration"], d["evidence"]] }.sort
+
+  def write(path, text) = File.write(File.join(@root, path), text)
+
+  def test_snapshot_doctor_and_trace
+    Dir.mktmpdir do |dir|
+      @root = File.realpath(dir)
+      write("Gemfile", "")
+      write(".declscope.yaml", "snapshot: {require: [app.rb]}")
+      write("app.rb", "%w[helpers base child worker].each { |f| require_relative f }\nBase.include(Helpers)\n")
+      write("helpers.rb", "module Helpers\n  private def help = 1\nend\n")
+      write("base.rb", <<~RUBY)
+        class Base
+          %w[a b].each do |name|
+            define_method("gen_\#{name}") { name }
+            private "gen_\#{name}"
+          end
+        end
+      RUBY
+      write("child.rb", "class Child < Base\n  def run = [gen_a, help]\nend\n")
+      write("worker.rb", "class Worker\n  private def secret = 1\nend\n")
+      write("caller.rb", "class Caller\n  def call(name) = Worker.new.send(name)\nend\n")
+      assert_empty cli(0)
+
+      assert_match(/Recorded \d+ modules/, cli(0, "snapshot"))
+      assert_equal [["method Base#gen_a", ["static"]], ["method Helpers#help", ["static"]]], findings
+      doctor = JSON.parse(cli(0, "doctor", "--format", "json"))
+      assert_equal %w[Base Child], doctor["chains"].map { |row| row["module"] }
+      assert_includes doctor["methods"].map { |m| [m["method"], m["issue"]] }, ["Base#gen_a", "runtime only"]
+
+      script = <<~RUBY
+        require "declscope/trace"
+        Declscope::Trace.start(output: "tmp/declscope/trace")
+        require_relative "app"
+        require_relative "caller"
+        Caller.new.call(:secret)
+      RUBY
+      _, err, status = Open3.capture3(RbConfig.ruby, "-I", LIB, "-e", script, chdir: @root)
+      assert status.success?, err
+      assert_match(/Recorded 1 calls/, cli(0, "trace", "merge"))
+      assert_includes findings, ["method Worker#secret", ["observed"]]
+      assert_includes cli(0, "explain", "caller.rb:2"), "evidence: observed"
+
+      write("base.rb", File.read(File.join(@root, "base.rb")) + "# changed\n")
+      assert_equal [["method Worker#secret", ["observed"]]], findings
+    end
+  end
+
+  def test_snapshot_allows_renames_below_gem_ancestors
+    Dir.mktmpdir do |dir|
+      @root = File.realpath(dir)
+      write("Gemfile", "")
+      write(".declscope.yaml", "rules: {naming: {qualify: always, fix: true}}")
+      write("account.rb", "class User < ActiveRecord::Base\n  private def token = 1\n  def run = token\nend\n")
+      edits = -> { JSON.parse(cli(3, "--format", "json"))["findings"].map { |d| d["fix"] } }
+      assert_equal [false], edits.call
+      require "digest"
+      snapshot = lambda do |gem_methods|
+        FileUtils.mkdir_p(File.join(@root, "tmp/declscope"))
+        write("tmp/declscope/snapshot.json", JSON.generate(
+          "version" => 1, "files" => { "account.rb" => Digest::SHA256.file(File.join(@root, "account.rb")).hexdigest },
+          "modules" => { "User" => { "ancestors" => %w[User ActiveRecord::Base Object],
+                                     "singleton" => [%w[User singleton]],
+                                     "methods" => { "instance token" => ["private", "account.rb", 2] } } },
+          "others" => { "ActiveRecord::Base" => gem_methods }
+        ))
+      end
+      snapshot.call(["save"])
+      assert_equal [true], edits.call
+      snapshot.call(["account_token"])
+      assert_equal [false], edits.call
+    end
+  end
+end

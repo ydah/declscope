@@ -421,8 +421,9 @@ module Declscope
 
           name = "#{prefix}#{arg.unescaped}"
           @index.block_rename(name)
-          declare(:method, name, @def_level, visibility == :private ? :private : :public, literal_location(arg),
-                  node.location)
+          visibility = visibility == :private ? :private : :public
+          declare(:method, name, @def_level, visibility, literal_location(arg), node.location)
+          @index.generated(@owner, @def_level, name, visibility, node.name)
         end
       end
 

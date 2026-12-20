@@ -8,7 +8,9 @@ require_relative "changes"
 
 module Declscope
   class CLI
-    COMMANDS = %w[baseline survey inspect shrink check explain contract map].freeze
+    COMMANDS = %w[baseline survey inspect shrink check explain contract map snapshot doctor trace].freeze
+    # Commands about runtime evidence. They neither report nor fix.
+    EVIDENCE = %w[snapshot doctor trace].freeze
     # Commands whose arguments name one location, file or module instead of paths to report.
     QUESTIONS = %w[explain contract map].freeze
 
@@ -23,6 +25,8 @@ module Declscope
 
       cache = @caches&.[]([Project.root, @config && File.realpath(@config), @tests])
       @project = Project.new(config: @config, tests: @tests, allow_errors: @allow_errors, cache:)
+      return evidence(argv) if EVIDENCE.include?(@command)
+
       @paths = select_paths(argv)
       @sources = @project.sources.select { |file| selected?(file.path) }
       @project.sources.map { |file| Packs.for(file.config, @project.root) }.uniq
@@ -57,6 +61,28 @@ module Declscope
       raise ArgumentError, "--diff requires --fix" if @diff && !@fix
       raise ArgumentError, "inspect expects one directory" if @command == "inspect" && !(argv.one? && File.directory?(argv.first))
       raise ArgumentError, "#{@command} expects one argument" if QUESTIONS.include?(@command) && !argv.one?
+    end
+
+    def evidence(argv)
+      case @command
+      when "snapshot"
+        require_relative "snapshot"
+        output = File.expand_path(@output || Evidence::SNAPSHOT, @project.root)
+        count = Snapshot.run(@project, output:)
+        puts "Recorded #{count} modules in #{output}"
+      when "doctor"
+        require_relative "doctor"
+        data = Doctor.new(@project).report(packs: @packs)
+        puts @format == "json" ? JSON.pretty_generate(data) : Doctor.text(data)
+      when "trace"
+        raise ArgumentError, "usage: declscope trace merge [DIR]" unless argv.first == "merge"
+
+        require_relative "trace"
+        dir = File.expand_path(argv[1] || "tmp/declscope/trace", @project.root)
+        output = File.expand_path(@output || Evidence::TRACE, @project.root)
+        puts "Recorded #{Trace.merge(dir, output)} calls in #{output}"
+      end
+      0
     end
 
     def select_paths(argv)
@@ -142,18 +168,21 @@ module Declscope
         end
         opts.on("--config PATH", "Use only this YAML configuration") { |v| @config = v }
         opts.on("--[no-]test", "Include tests (default on)") { |v| @tests = v }
-        if @command == "baseline"
+        if %w[snapshot trace].include?(@command)
+          opts.on("-o PATH", "Write to PATH") { |v| @output = v }
+        elsif @command == "baseline"
           opts.on("--[no-]shrink", "Include overpublic candidates") { |v| @shrink = v }
           opts.on("-o PATH", "Write a single baseline") { |v| @output = File.expand_path(v) }
           opts.on("--merge", "Preserve packages outside the selection") { @merge = true }
         else
           formats = if measuring? then %w[markdown json]
-                    elsif QUESTIONS.include?(@command) then %w[text json]
+                    elsif QUESTIONS.include?(@command) || @command == "doctor" then %w[text json]
                     else Report::FORMATS
                     end
           opts.on("--format FORMAT", formats, formats.join(", ")) { |v| @format = v }
         end
-        unless measuring? || QUESTIONS.include?(@command)
+        opts.on("--packs", "Also compare pack claims with the snapshot") { @packs = true } if @command == "doctor"
+        unless measuring? || QUESTIONS.include?(@command) || EVIDENCE.include?(@command)
           opts.on("--since REV", "Report only findings on lines changed since a git revision") { |v| @since = v }
         end
         opts.on("--files", "Accepted for compatibility: check always reads its arguments as files") if @command == "check"
