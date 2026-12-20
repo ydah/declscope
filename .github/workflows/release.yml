@@ -1,7 +1,7 @@
 name: Release
 on:
   push:
-    tags: ['v*', 'skill_embed/v*', 'rubocop-declscope/v*']
+    tags: ['v*']
 permissions:
   contents: read
 
@@ -12,8 +12,6 @@ jobs:
     permissions:
       id-token: write
       contents: write
-    env:
-      GEM_DIRECTORY: ${{ startsWith(github.ref_name, 'skill_embed/') && 'skill_embed' || startsWith(github.ref_name, 'rubocop-declscope/') && 'rubocop-declscope' || '.' }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -21,18 +19,12 @@ jobs:
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: '3.4'
-          working-directory: ${{ env.GEM_DIRECTORY }}
           bundler-cache: true
       - name: Verify tag against the gemspec
-        working-directory: ${{ env.GEM_DIRECTORY }}
         run: |
           bundle exec ruby -e '
-            spec = Gem::Specification.load(Dir["*.gemspec"].fetch(0))
-            prefix = spec.name == "declscope" ? "" : "#{spec.name}/"
-            abort "Version mismatch" unless ENV.fetch("GITHUB_REF_NAME") == "#{prefix}v#{spec.version}"
+            spec = Gem::Specification.load("declscope.gemspec")
+            abort "Version mismatch" unless ENV.fetch("GITHUB_REF_NAME") == "v#{spec.version}"
           '
       - run: bundle exec rake
-        working-directory: ${{ env.GEM_DIRECTORY }}
       - uses: rubygems/release-gem@v1
-        with:
-          working-directory: ${{ env.GEM_DIRECTORY }}

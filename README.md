@@ -33,14 +33,10 @@ local, move it to the caller's file or move the caller into the same namespace.
 
 ## Run from a checkout
 
-Use Ruby 3.3 or newer. The three gems live in this checkout. To try the CLI
-from another project before publication, point its development Gemfile at both
-the installer and the main gem.
-
-```ruby
-gem "skill_embed", path: "/path/to/declscope/skill_embed", require: false
-gem "declscope", path: "/path/to/declscope", require: false
-```
+Use Ruby 3.3 or newer. Add `gem "declscope", require: false` to your
+application's development dependencies. The gem depends on
+[skill_embed](https://github.com/ydah/skill_embed). Before publication,
+build and install both gems locally as described under Development.
 
 ```sh
 bundle install
@@ -194,15 +190,18 @@ Use `result.checksum` to invalidate cached results when project inputs change.
 bundle install
 bundle exec rake
 bundle exec exe/declscope --config .declscope-strict.yaml lib
-(cd skill_embed && bundle install && bundle exec rake)
-(cd rubocop-declscope && bundle install && bundle exec rake)
+gem build declscope.gemspec
 ```
 
-See the [installer](skill_embed/README.md), [RuboCop plugin](rubocop-declscope/README.md),
-[port ledger](docs/upstream.md) and [measurements](docs/measurements.md).
-The release workflow expects a RubyGems trusted publisher for each gem,
-workflow release.yml and environment rubygems. The tag formats are
-`skill_embed/vX.Y.Z`, `vX.Y.Z` and `rubocop-declscope/vX.Y.Z`, respectively
-for the installer, analyzer and plugin. Release dependencies first.
+Before the first release, build `skill_embed` in its own checkout with
+`gem build skill_embed.gemspec` and install the resulting gem locally.
+Then use `bundle install --local` here with the other dependencies already
+installed. Install the built declscope gem before developing the
+[RuboCop plugin](https://github.com/ydah/rubocop-declscope).
 
+The release workflow expects RubyGems Trusted Publishing for
+`ydah/declscope`, workflow `release.yml`, environment `rubygems` and a tag
+matching `vX.Y.Z`. Publish skill_embed first, then declscope, then the plugin.
+
+See the [port ledger](docs/upstream.md) and [measurements](docs/measurements.md).
 MIT licensed. See [LICENSE.txt](LICENSE.txt).
