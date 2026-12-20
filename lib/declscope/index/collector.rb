@@ -165,7 +165,9 @@ module Declscope
       end
 
       def visit_constant_write_node(node)
-        declare(:constant, node.name, :singleton, :public, node.name_loc, node.location, @parents.dig(0, 0) || "")
+        # A target in a multiple assignment has no name location of its own.
+        name_loc = node.respond_to?(:name_loc) ? node.name_loc : node.location
+        declare(:constant, node.name, :singleton, :public, name_loc, node.location, @parents.dig(0, 0) || "")
         visit(node.value) if node.respond_to?(:value)
       end
       alias visit_constant_target_node visit_constant_write_node
@@ -182,6 +184,15 @@ module Declscope
         visit(node.target.parent)
         visit(node.value)
       end
+      def visit_constant_path_target_node(node)
+        name = constant_path(node)
+        if name
+          owner, _, constant = name.delete_prefix("::").rpartition("::")
+          declare(:constant, constant, :singleton, :public, node.name_loc, node.location, owner)
+        end
+        visit(node.parent)
+      end
+
       alias visit_constant_path_or_write_node visit_constant_path_write_node
       alias visit_constant_path_and_write_node visit_constant_path_write_node
       alias visit_constant_path_operator_write_node visit_constant_path_write_node
@@ -247,7 +258,7 @@ module Declscope
       def constant_path(node)
         case node
         when Prism::ConstantReadNode then node.name.to_s
-        when Prism::ConstantPathNode
+        when Prism::ConstantPathNode, Prism::ConstantPathTargetNode
           prefix = node.parent ? constant_path(node.parent) : ""
           "#{prefix}::#{node.name}" if prefix
         end

@@ -260,6 +260,17 @@ class IndexTest < Minitest::Test
     assert_equal %w[Foo::Auth A], callers("Foo::Auth::ClassMethods", "configure")
   end
 
+  def test_constants_in_multiple_assignments
+    build <<~RUBY
+      module M
+        module N; end
+        A, N::B = 1, 2
+      end
+    RUBY
+    assert_equal 3, declaration("M", "A", :singleton).line
+    assert_equal 3, declaration("N", "B", :singleton).line
+  end
+
   def test_rename_guards
     build <<~RUBY, possible_names: ["template_name"]
       module M
