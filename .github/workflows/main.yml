@@ -33,6 +33,29 @@ jobs:
       - run: bundle exec exe/declscope --config .declscope-strict.yaml lib
       - run: gem build declscope.gemspec
 
+  ruby-lsp-addon:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['3.3', '3.4', '4.0']
+    env:
+      CI_SKILL_EMBED_REF: de54c9db88681925dcecd99ec8545fd031546c0e
+    defaults:
+      run:
+        working-directory: ruby-lsp-declscope
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler-cache: true
+          working-directory: ruby-lsp-declscope
+      - run: bundle exec rake
+      - run: gem build ruby-lsp-declscope.gemspec
+
   actionlint:
     runs-on: ubuntu-latest
     steps:

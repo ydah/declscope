@@ -281,6 +281,8 @@ disagree. Add `--packs` to compare knowledge pack claims with runtime visibility
 diagnostics for unsaved buffers, offers the narrowest scope and `shared` as
 quick fixes, explains a use or declaration on hover and lists cross-file uses as
 references. Point any LSP client at the command with the project as its root.
+With Ruby LSP, the [ruby-lsp-declscope](ruby-lsp-declscope) add-on shows the
+same hover.
 
 `bundle exec declscope mcp` serves five read-only MCP tools over stdio:
 `scope_of`, `can_use`, `uses_of`, `check` and `contract`. `check` returns

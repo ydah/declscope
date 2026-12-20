@@ -1,0 +1,43 @@
+# frozen_string_literal: true
+
+require "ruby_lsp/addon"
+require "declscope"
+require "declscope/workspace"
+require_relative "version"
+require_relative "hover"
+
+module RubyLsp
+  module Declscope
+    # Shows a declaration's scope and the uses that cross files when hovering a use.
+    # Diagnostics stay with `declscope lsp` and RuboCop.
+    class Addon < ::RubyLsp::Addon
+      # Files besides Ruby sources that change results. Ruby LSP already watches **/*.rb.
+      WATCHED = "{**/.declscope.yaml,**/.declscope.yml,**/.declscope-baseline.json,tmp/declscope/*.json}"
+
+      def activate(global_state, outgoing_queue)
+        @workspace = ::Declscope::Workspace.new(root: global_state.workspace_path)
+        @lock = Mutex.new
+        return unless global_state.client_capabilities.supports_watching_files
+
+        outgoing_queue << Request.register_watched_files("declscope-watcher", WATCHED, registration_id: "declscope-watcher")
+      end
+
+      def deactivate = nil
+      def name = "declscope"
+      def version = VERSION
+
+      # The analysis is reused until a watched file changes.
+      def workspace_did_change_watched_files(_changes)
+        @lock.synchronize { @query = nil }
+      end
+
+      def query
+        @lock.synchronize { @query ||= @workspace.query }
+      end
+
+      def create_hover_listener(response_builder, _node_context, dispatcher)
+        Hover.new(self, response_builder, dispatcher)
+      end
+    end
+  end
+end
