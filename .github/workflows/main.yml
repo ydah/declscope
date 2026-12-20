@@ -1,5 +1,8 @@
 name: Ruby
-on: [push, pull_request]
+on:
+  push:
+    branches: [master]
+  pull_request:
 permissions:
   contents: read
 
@@ -9,19 +12,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ruby: ['3.3', '3.4', '4.0', head]
-        prism: [">= 2"]
+        ruby: ['3.3', '3.4', '4.0']
+        prism: ['>= 2']
         include:
           - ruby: '3.3'
             prism: '~> 1.7.0'
     env:
-      PRISM_VERSION: ${{ matrix.prism || '>= 2' }}
+      PRISM_VERSION: ${{ matrix.prism }}
       CI_SKILL_EMBED_REF: de54c9db88681925dcecd99ec8545fd031546c0e
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ruby/setup-ruby@v1
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
@@ -29,3 +32,23 @@ jobs:
       - run: bundle exec rake
       - run: bundle exec exe/declscope --config .declscope-strict.yaml lib
       - run: gem build declscope.gemspec
+
+  actionlint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download actionlint
+        run: bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/914e7df21a07ef503a81201c76d2b11c789d3fca/scripts/download-actionlint.bash) 1.7.12
+      - run: ./actionlint -color
+
+  zizmor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          advanced-security: false

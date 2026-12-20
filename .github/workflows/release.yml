@@ -13,13 +13,14 @@ jobs:
       id-token: write
       contents: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: ruby/setup-ruby@v1
+          persist-credentials: false
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
-          ruby-version: '3.4'
-          bundler-cache: true
+          ruby-version: '4.0'
+      - run: bundle install
       - name: Verify tag against the gemspec
         run: |
           bundle exec ruby -e '
@@ -27,4 +28,4 @@ jobs:
             abort "Version mismatch" unless ENV.fetch("GITHUB_REF_NAME") == "v#{spec.version}"
           '
       - run: bundle exec rake
-      - uses: rubygems/release-gem@v1
+      - uses: rubygems/release-gem@2654a0fe0dc39725c07fe84d7fe863a084f2424e # v1.5.0
