@@ -2,24 +2,34 @@
 
 require "optparse"
 require "json"
+require_relative "report"
+require_relative "query"
+require_relative "changes"
 
 module Declscope
   class CLI
+    COMMANDS = %w[baseline survey inspect shrink check explain contract map].freeze
+    # Commands whose arguments name one location, file or module instead of paths to report.
+    QUESTIONS = %w[explain contract map].freeze
+
     def run(argv)
       parse!(argv)
       return 0 if @done
 
       @project = Project.new(config: @config, tests: @tests, allow_errors: @allow_errors)
-      @paths = (argv.empty? ? ["."] : argv).map { |path| File.realpath(path) }
+      @paths = select_paths(argv)
       @sources = @project.sources.select { |file| selected?(file.path) }
       @project.sources.map { |file| Packs.for(file.config, @project.root) }.uniq
               .flat_map(&:warnings).uniq.each { |message| warn "declscope: #{message}" }
       baseline = @command == "baseline"
-      fixes = @command == "inspect" ? :preview : @command.nil?
+      fixes = @command == "inspect" ? :preview : [nil, "check"].include?(@command)
+      fixes = false if QUESTIONS.include?(@command)
       analysis = Analysis.new(@project, baseline: !baseline, fixes:, shrink: @shrink)
       return measure(analysis) if measuring?
+      return answer(Query.new(analysis), argv) if QUESTIONS.include?(@command)
 
-      results = analysis.diagnostics.select { |d| selected?(d.path) }
+      results = analysis.diagnostics.select { |d| selected?(d.path) || (@command == "check" && related?(d)) }
+      results.select! { |d| @changes.touches?(d) } if @changes
       baseline ? record(results) : report(analysis, results)
     rescue OptionParser::ParseError, ArgumentError => e
       warn "declscope: #{e.message}"
@@ -32,7 +42,7 @@ module Declscope
     private
 
     def parse!(argv)
-      @command = argv.shift if %w[baseline survey inspect shrink].include?(argv.first)
+      @command = argv.shift if COMMANDS.include?(argv.first)
       @tests = true
       @shrink = @command == "shrink" ? :only : @command == "baseline"
       @format = measuring? ? "markdown" : "text"
@@ -40,6 +50,53 @@ module Declscope
       return if @done
       raise ArgumentError, "--diff requires --fix" if @diff && !@fix
       raise ArgumentError, "inspect expects one directory" if @command == "inspect" && !(argv.one? && File.directory?(argv.first))
+      raise ArgumentError, "#{@command} expects one argument" if QUESTIONS.include?(@command) && !argv.one?
+    end
+
+    def select_paths(argv)
+      return [@project.root] if QUESTIONS.include?(@command)
+
+      paths = (argv.empty? ? ["."] : argv).map { |path| File.realpath(path) }
+      @changes = Changes.new(@project.root, @since) if @since
+      paths
+    end
+
+    def related?(finding)
+      finding.related.any? { |u| selected?(u[:path]) }
+    end
+
+    def answer(query, argv)
+      target = argv.first
+      data, text = case @command
+                   when "explain" then explain(query, target)
+                   when "contract"
+                     contract = query.contract(relative(target))
+                     [contract, query.contract_text(contract)]
+                   when "map" then [nil, query.map(target)]
+                   end
+      puts @format == "json" && data ? JSON.pretty_generate(data) : text
+      0
+    end
+
+    def explain(query, target)
+      path, line, column = target.match(/\A(.+?):(\d+)(?::(\d+))?\z/)&.captures
+      raise ArgumentError, "explain expects PATH:LINE[:COLUMN]" unless path
+
+      path, line, column = relative(path), line.to_i, column&.to_i
+      pairs = query.uses_at(path, line, column)
+      unless pairs.empty?
+        data = pairs.map { |use, site| query.explain_use(use, site) }
+        return [data, data.map { |item| query.explain_text(item) }.join("\n")]
+      end
+      site = query.declaration_at(path, line, column)
+      raise ArgumentError, "no declaration or use at #{target}" unless site
+
+      data = query.scope_of(site)
+      [data, query.scope_text(data)]
+    end
+
+    def relative(path)
+      File.expand_path(path).delete_prefix(File.join(@project.root, ""))
     end
 
     def measure(analysis)
@@ -73,7 +130,7 @@ module Declscope
 
     def parser
       OptionParser.new do |opts|
-        opts.banner = "Usage: declscope [baseline|survey|inspect|shrink|skill] [options] [paths]"
+        opts.banner = "Usage: declscope [#{COMMANDS.join('|')}|skill] [options] [paths]"
         if @command == "survey"
           opts.on("--allow-errors", "Skip packages containing syntax errors") { @allow_errors = true }
         end
@@ -84,10 +141,17 @@ module Declscope
           opts.on("-o PATH", "Write a single baseline") { |v| @output = File.expand_path(v) }
           opts.on("--merge", "Preserve packages outside the selection") { @merge = true }
         else
-          formats = measuring? ? %w[markdown json] : %w[text json github]
+          formats = if measuring? then %w[markdown json]
+                    elsif QUESTIONS.include?(@command) then %w[text json]
+                    else Report::FORMATS
+                    end
           opts.on("--format FORMAT", formats, formats.join(", ")) { |v| @format = v }
         end
-        unless @command
+        unless measuring? || QUESTIONS.include?(@command)
+          opts.on("--since REV", "Report only findings on lines changed since a git revision") { |v| @since = v }
+        end
+        opts.on("--files", "Accepted for compatibility: check always reads its arguments as files") if @command == "check"
+        if [nil, "check"].include?(@command)
           opts.on("--fix", "Apply safe fixes") { @fix = true }
           opts.on("--diff", "Preview --fix without writing") { @diff = true }
         end
@@ -149,24 +213,8 @@ module Declscope
     end
 
     def display(results)
-      case @format
-      when "json"
-        puts JSON.generate(results.map(&:as_json))
-      when "github"
-        results.each do |d|
-          path = escape(d.path).gsub(",", "%2C").gsub(":", "%3A")
-          puts "::error file=#{path},line=#{d.line},col=#{d.column},title=#{d.rule}::#{escape(d.message)}"
-        end
-      else
-        results.each do |d|
-          puts "#{d.path}:#{d.line}:#{d.column}: #{d.message}"
-          d.related.each { |u| puts "#{u[:path]}:#{u[:line]}:#{u[:column]}: \t#{u[:message]}" }
-        end
-      end
-    end
-
-    def escape(text)
-      text.gsub("%", "%25").gsub("\r", "%0D").gsub("\n", "%0A")
+      output = Report.render(@format, results)
+      puts output unless output.empty?
     end
   end
 end

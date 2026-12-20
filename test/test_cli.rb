@@ -93,6 +93,52 @@ class CLITest < Minitest::Test
     write("other.rb", "class C; private def run = 1; end")
     data = JSON.parse(cli(0, "inspect", ".", "--format", "json"))
     assert_equal true, data.fetch("names").find { |n| n["declaration"] == "C#run" }.fetch("fixable")
-    assert_equal false, JSON.parse(cli(3, "--format", "json")).first.fetch("fix")
+    assert_equal false, JSON.parse(cli(3, "--format", "json")).fetch("findings").first.fetch("fix")
+  end
+
+  def test_formats
+    sarif = JSON.parse(cli(3, "--format", "sarif"))
+    assert_equal "2.1.0", sarif["version"]
+    result = sarif.dig("runs", 0, "results", 0)
+    assert_equal ["boundary", "b.rb"], [result["ruleId"], result.dig("relatedLocations", 0, "physicalLocation", "artifactLocation", "uri")]
+    gitlab = JSON.parse(cli(3, "--format", "gitlab"))
+    assert_equal [{ "begin" => 2 }], gitlab.map { |d| d.dig("location", "lines") }
+    rdjson = JSON.parse(cli(3, "--format", "rdjson"))
+    suggestion = rdjson.dig("diagnostics", 0, "suggestions", 0)
+    assert_equal [{ "line" => 2, "column" => 1 }, "  # declscope:shared(descendants)\n"],
+                 [suggestion.dig("range", "start"), suggestion["text"]]
+    finding = JSON.parse(cli(3, "--format", "json")).then { |doc| [doc["version"], doc.dig("findings", 0)] }
+    assert_equal [1, "private", "shared(descendants)", ["static"]], [finding[0], *finding[1].values_at("scope", "needs", "evidence")]
+  end
+
+  def test_check_reports_findings_reached_from_the_files
+    assert_includes cli(3, "check", "--files", "b.rb"), "A#work"
+  end
+
+  def test_since
+    git = ->(*args) { system("git", "-C", @dir, *args, out: File::NULL, err: File::NULL) || flunk("git #{args}") }
+    git.call("init", "-q")
+    git.call("add", ".")
+    git.call("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "init")
+    assert_empty cli(0, "--since", "HEAD")
+    write("c.rb", "class C < A; def call = work; end\n")
+    assert_includes cli(3, "--since", "HEAD"), "c.rb:1"
+    git.call("add", ".")
+    assert_includes cli(3, "--since", "HEAD"), "A#work"
+    cli(2, "--since", "no-such-rev")
+  end
+
+  def test_explain_contract_and_map
+    text = cli(0, "explain", "b.rb:1:24")
+    assert_includes text, "declaration: method A#work (a.rb:2:15, private)"
+    assert_includes text, "relation: descendants"
+    assert_includes text, "resolve: add # declscope:shared(descendants)"
+    data = JSON.parse(cli(0, "explain", "a.rb:2", "--format", "json"))
+    assert_equal ["b.rb:1:24"], data["uses"].map { |u| u["location"] }
+    assert_includes cli(0, "contract", "a.rb"), "A#work  private, used from b, crossing"
+    assert_includes cli(0, "contract", "b.rb"), "A#work  a.rb, private, crossing"
+    map = cli(0, "map", "A")
+    assert_includes map, 'f1 -- "work: descendants" --> f0'
+    cli(2, "explain", "a.rb:9")
   end
 end

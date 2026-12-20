@@ -1,0 +1,57 @@
+# frozen_string_literal: true
+
+require "open3"
+require "pathname"
+require "set"
+
+module Declscope
+  # Lines changed since a git revision, by project-relative path.
+  class Changes
+    ALL = :all
+
+    def initialize(root, revision)
+      top = git(root, "rev-parse", "--show-toplevel").strip
+      @prefix = Pathname.new(File.realpath(root)).relative_path_from(File.realpath(top)).to_s
+      @lines = Hash.new { |h, k| h[k] = Set.new }
+      path = nil
+      git(root, "diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-renames", revision, "--", ".").each_line do |line|
+        case line
+        when %r{\A\+\+\+ (?:b/(.*)|/dev/null)$} then path = Regexp.last_match(1) && relative(Regexp.last_match(1))
+        when /\A@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/
+          next unless path
+
+          start, count = Regexp.last_match(1).to_i, (Regexp.last_match(2) || "1").to_i
+          # A pure deletion can expose the line after it, such as a declaration losing its directive.
+          range = count.zero? ? (start..start + 1) : (start...start + count)
+          @lines[path].merge(range)
+        end
+      end
+      git(root, "ls-files", "--others", "--exclude-standard", "--", ".").each_line do |line|
+        @lines[line.chomp] = ALL
+      end
+    end
+
+    def touched?(path, line)
+      lines = @lines.fetch(path, nil)
+      lines == ALL || lines&.include?(line) || false
+    end
+
+    # A finding is new if its own line or any related use changed.
+    def touches?(finding)
+      touched?(finding.path, finding.line) || finding.related.any? { |u| touched?(u[:path], u[:line]) }
+    end
+
+    private
+
+    def relative(path)
+      @prefix == "." ? path : path.delete_prefix("#{@prefix}/")
+    end
+
+    def git(root, *args)
+      out, err, status = Open3.capture3("git", "-C", root, *args)
+      raise ArgumentError, "--since: #{err.strip}" unless status.success?
+
+      out
+    end
+  end
+end

@@ -17,7 +17,7 @@ class FixturesTest < Minitest::Test
   end
 
   def findings
-    JSON.parse(command("--format", "json"))
+    JSON.parse(command("--format", "json")).fetch("findings")
   end
 
   def check_wants(actual)

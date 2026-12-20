@@ -1,0 +1,205 @@
+# frozen_string_literal: true
+
+require "set"
+
+module Declscope
+  # Questions about one analysis, shared by the CLI, the language server and the MCP server.
+  class Query
+    attr_reader :analysis
+
+    def initialize(analysis)
+      @analysis = analysis
+      @index = analysis.index
+      @sites = analysis.sites.group_by { |site| site.file.path }
+      @uses = Hash.new { |h, k| h[k] = [] }
+      analysis.sites.each { |site| site.uses.each { |use| @uses[[use.file.path, use.line]] << [use, site] } }
+    end
+
+    def declaration_at(path, line, column = nil)
+      candidates = @sites.fetch(path, []).select { |site| site.decl.line == line }
+      return candidates.first unless column
+
+      candidates.find { |site| covers?(site.decl, column) } || candidates.first
+    end
+
+    # Each [use, subject] pair whose use sits at the location.
+    def uses_at(path, line, column = nil)
+      pairs = @uses.fetch([path, line], [])
+      return pairs unless column
+
+      exact = pairs.select { |use, _| covers?(use, column) }
+      exact.empty? ? pairs : exact
+    end
+
+    def sites_in(path) = @sites.fetch(path, [])
+
+    # Uses in path that reach a declaration of another namespace.
+    def borrowed(path)
+      @uses.select { |(file, _), _| file == path }.values.flatten(1)
+           .reject { |use, site| use.file.identity == site.file.identity }
+    end
+
+    def explain_use(use, site)
+      access = site.access(use)
+      chain = @index.chain(use.owner, use.level)
+      found = chain.include?([site.decl.owner, site.decl.level])
+      through = if found || use.via == :super
+                  []
+                else
+                  @index.children(use.owner, use.level).map(&:first)
+                        .select { |child| @index.chain(child, use.level).any? { |owner, _| owner == site.decl.owner } }
+                end
+      { location: location(use), name: use.name, kind: use.kind, owner: use.owner, level: use.level,
+        ancestors: chain.map(&:first), through:, declaration: declaration(site),
+        evidence: evidence(use), namespace: namespace(use.file), admitted: site.admits?(use),
+        relation: relation(access), needs: site.needed.to_s, resolve: resolution(site, use) }
+    end
+
+    def scope_of(site)
+      declaration(site).merge(
+        origin: site.origin && "# declscope:#{site.origin.name}",
+        needs: site.needed.to_s,
+        uses: site.uses.map do |use|
+          { location: location(use), namespace: namespace(use.file), evidence: evidence(use),
+            admitted: site.admits?(use), relation: relation(site.access(use)) }
+        end
+      )
+    end
+
+    # Would a use from path be admitted? If not, which scope would admit it as well.
+    def can_use(site, path)
+      file = analysis.sources.find { |source| source.path == path }
+      raise ArgumentError, "#{path} is not a source of this project" unless file
+
+      owners = @sites.fetch(path, []).map { |s| s.decl.owner }.uniq
+      owners = ["Object"] if owners.empty?
+      use = owners.map do |owner|
+        UseSite.new(site.decl.kind, owner, site.decl.name, site.decl.level, file, site.decl.location, [], nil)
+      end.max_by { |u| site.admits?(u) ? 1 : 0 }
+      access = site.access(use)
+      allowed = site.scope.admits?(access)
+      needs = allowed ? site.scope : Scope.narrowest(site.accesses + [access], max_names: site.max_names,
+                                                                            classic: site.classic?)
+      { declaration: site.key, scope: site.scope.to_s, allowed:, relation: relation(access),
+        directive: allowed ? nil : "# declscope:#{needs}" }
+    end
+
+    def contract(path)
+      file = analysis.sources.find { |source| source.path == path }
+      raise ArgumentError, "#{path} is not a source of this project" unless file
+
+      own = sites_in(path).select { |site| site.decl.visibility == :private || site.origin }.map do |site|
+        users = site.outside.map { |use| namespace(use.file) }.uniq.sort
+        { declaration: site.key, scope: site.scope.to_s, usedBy: users,
+          crossing: site.outside.any? { |use| !site.admits?(use) } }
+      end
+      used = borrowed(path).group_by { |_, site| site }.map do |site, pairs|
+        { declaration: site.key, path: site.file.path, scope: site.scope.to_s,
+          crossing: pairs.any? { |use, _| !site.admits?(use) } }
+      end
+      { path:, namespace: namespace(file), declarations: own, uses: used.sort_by { |row| row[:declaration] } }
+    end
+
+    def contract_text(data)
+      out = +"#{data[:path]} (namespace #{data[:namespace]})\nprivate declarations in this file\n"
+      width = (data[:declarations] + data[:uses]).map { |row| row[:declaration].size }.max.to_i
+      data[:declarations].each do |row|
+        users = row[:usedBy].empty? ? "" : ", used from #{row[:usedBy].join(', ')}"
+        out << "  #{row[:declaration].ljust(width)}  #{row[:scope]}#{users}#{row[:crossing] ? ', crossing' : ''}\n"
+      end
+      out << "  (none)\n" if data[:declarations].empty?
+      out << "private declarations of other files used here\n"
+      data[:uses].each do |row|
+        out << "  #{row[:declaration].ljust(width)}  #{row[:path]}, #{row[:scope]}#{row[:crossing] ? ', crossing' : ''}\n"
+      end
+      out << "  (none)\n" if data[:uses].empty?
+      out
+    end
+
+    def explain_text(data)
+      out = +"#{data[:location]}: #{data[:kind]} #{data[:name]}\n"
+      out << "  owner: #{data[:owner]} (#{data[:level]})\n"
+      out << "  1. ancestors of #{data[:owner]}: #{data[:ancestors].join(', ')}\n"
+      if data[:through].empty?
+        out << "  2. found on that chain\n"
+      else
+        out << "  2. not on that chain; found through #{data[:through].join(', ')}\n"
+      end
+      decl = data[:declaration]
+      out << "  declaration: #{decl[:declaration]} (#{decl[:location]}, #{decl[:visibility]})\n"
+      out << "  evidence: #{data[:evidence].join(', ')}\n"
+      verdict = data[:admitted] ? "admitted by #{decl[:scope]}" : "#{decl[:scope]} does not admit namespace #{data[:namespace].inspect}"
+      out << "  verdict: #{verdict}\n"
+      out << "  relation: #{data[:relation] || 'neither descendants nor ancestors'}\n"
+      out << "  resolve: #{data[:resolve]}\n" unless data[:admitted]
+      out
+    end
+
+    def scope_text(data)
+      out = +"#{data[:location]}: #{data[:declaration]}\n  scope: #{data[:scope]}"
+      out << " (#{data[:origin] || 'default'})\n  needs: #{data[:needs]}\n"
+      data[:uses].each do |use|
+        verdict = use[:admitted] ? "admitted" : "not admitted"
+        out << "  #{use[:location]}: namespace #{use[:namespace].inspect}, #{use[:relation] || 'no relation'}, #{verdict}\n"
+      end
+      out
+    end
+
+    def evidence(use) = [use.evidence]
+
+    # A Mermaid flowchart of the files around a module and the private uses crossing between them.
+    def map(name)
+      raise ArgumentError, "unknown module #{name}" unless @index.module?(name)
+
+      modules = @index.chain(name, :instance).map(&:first).to_set << name
+      @index.modules.each { |owner| modules << owner if @index.descends?(owner, name) }
+      files = analysis.sites.select { |site| modules.include?(site.decl.owner) || modules.include?(site.key) }
+                      .map(&:file).uniq.sort_by(&:path)
+      paths = files.to_set(&:path)
+      edges = analysis.sites.select { |site| paths.include?(site.file.path) && site.scope != Scope::SHARED }
+                      .flat_map do |site|
+        site.outside.select { |use| paths.include?(use.file.path) }.map do |use|
+          principal = Scope.explain(site.access(use)).first
+          [use.file.path, site.file.path, "#{site.decl.name}: #{principal == Scope::EVERYONE ? 'shared' : principal}"]
+        end
+      end.uniq
+      ids = files.each_with_index.to_h { |file, i| [file.path, "f#{i}"] }
+      lines = ["flowchart LR"]
+      files.each { |file| lines << "  #{ids[file.path]}[\"#{file.path}\"]" }
+      edges.sort.each { |from, to, label| lines << "  #{ids[from]} -- \"#{label}\" --> #{ids[to]}" }
+      lines.join("\n")
+    end
+
+    private
+
+    def covers?(site, column)
+      start = site.location.start_column + 1
+      column >= start && column <= start + [site.location.length, 1].max
+    end
+
+    def location(site) = "#{site.file.path}:#{site.line}:#{site.column + 1}"
+    def namespace(file) = file.core? ? "(core)" : file.namespace
+
+    def declaration(site)
+      { declaration: site.label, location: location(site.decl), visibility: site.decl.visibility,
+        namespace: site.namespace, scope: site.scope.to_s }
+    end
+
+    def relation(access)
+      return "test" if access.from_test
+      return "descendants" if access.descendant
+      return "ancestors" if access.ancestor
+
+      nil
+    end
+
+    def resolution(site, use)
+      target = site.needed
+      if site.origin
+        "replace # declscope:#{site.origin.name} with # declscope:#{target}"
+      else
+        "add # declscope:#{target} to the declaration, or move #{site.decl.name} to #{use.file.path}"
+      end
+    end
+  end
+end

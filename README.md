@@ -55,7 +55,8 @@ The Go executable and Ruby executable share a name. Use Bundler to select this o
 
 | Command or option | Behavior |
 | --- | --- |
-| `--format text\|json\|github` | Print diagnostics, machine-readable findings with related locations and fix availability, or GitHub annotations |
+| `--format FORMAT` | Print `text`, `json`, `github` annotations, `sarif` 2.1.0, `gitlab` Code Quality or `rdjson` for reviewdog |
+| `--since REV` | Report only findings whose declaration or use is on a line changed since a git revision, including untracked files |
 | `--no-test` | Skip test files during resolution |
 | `--config PATH` | Use one YAML file in place of configuration discovery |
 | `--fix` | Apply edits after rechecking the proposed changes in memory |
@@ -64,7 +65,14 @@ The Go executable and Ruby executable share a name. Use Bundler to select this o
 | `inspect DIR` | Show namespace edges and declarations in one directory. Both reports accept `--format json` or `--format markdown` |
 | `shrink` | Suggest public methods to review for private visibility. Never edits code |
 | `baseline [paths]` | Regenerate baseline files for the selected packages |
+| `check FILES` | Report findings at the files or reached from them. Use after editing files |
+| `explain PATH:LINE[:COL]` | Show how a use resolves and why it is admitted, or a declaration's scope and uses |
+| `contract FILE` | Summarize a file's private declarations, who uses them and what it borrows |
+| `map MODULE` | Print a Mermaid flowchart of private uses between the files around a module |
 | `skill install --agent codex` | Install the Ruby authoring and adoption skills. Preview with `--dry-run` |
+
+JSON output is `{"version": 1, "findings": [...]}`. A finding about a declaration also
+carries `declaration`, `scope`, `needs` and `evidence`.
 
 Exit statuses are 0 for success, 1 for a read or parse failure, 2 for usage
 or configuration errors, and 3 for findings remaining after any requested fixes.

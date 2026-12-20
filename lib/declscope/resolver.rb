@@ -33,6 +33,8 @@ module Declscope
       @chains[key] = result.uniq
     end
 
+    def children(key) = @children.fetch(key, [])
+
     # Every module on either side of owner's ancestor chains.
     def lineage(owner)
       @lineage ||= {}

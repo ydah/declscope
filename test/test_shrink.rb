@@ -26,7 +26,7 @@ class ShrinkTest < Minitest::Test
       run = ->(*args) { Open3.capture3(RbConfig.ruby, EXE, *args, chdir: dir) }
       out, err, status = run.call("shrink", "--format", "json")
       assert_equal 3, status.exitstatus, err
-      findings = JSON.parse(out)
+      findings = JSON.parse(out).fetch("findings")
       assert_equal ["overpublic"], findings.map { |d| d["rule"] }
       assert_match(/candidate/, findings.first["message"])
       refute findings.first["fix"]

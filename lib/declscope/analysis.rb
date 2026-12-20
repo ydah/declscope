@@ -5,17 +5,22 @@ require_relative "baseline"
 require_relative "fix"
 
 module Declscope
-  Finding = Struct.new(:path, :line, :column, :rule, :message, :related, :key, :state, :edits) do
+  Finding = Struct.new(:path, :line, :column, :rule, :message, :related, :key, :state, :edits, :subject) do
     def signature = [path, rule, key || message]
 
     def as_json
-      { path:, line:, column:, rule:, message:, related:, fix: edits.any? }
+      json = { path:, line:, column:, rule:, message:, related:, fix: edits.any? }
+      return json unless subject
+
+      evidence = related.flat_map { |u| u[:evidence] || [] }.uniq
+      json.merge(declaration: subject.label, scope: subject.scope.to_s, needs: subject.needed.to_s,
+                 evidence: evidence.empty? ? ["static"] : evidence)
     end
   end
 
   class Analysis
     include Rule
-    attr_reader :sources, :sites, :findings, :project
+    attr_reader :sources, :sites, :findings, :project, :index
 
     def initialize(project, sources: project.sources, baseline: true, fixes: true, shrink: false)
       @project, @sources, @fixes = project, sources, fixes
@@ -134,10 +139,11 @@ module Declscope
                 :reported
               end
       related = uses.map do |u|
-        { path: u.file.path, line: u.line, column: u.column + 1, message: "used here, in namespace #{u.file.namespace.inspect}" }
+        { path: u.file.path, line: u.line, column: u.column + 1, evidence: [u.evidence],
+          message: "used here, in namespace #{u.file.namespace.inspect}" }
       end
       findings << Finding.new(file.path, location.start_line, location.start_column + 1, rule, message,
-                              related, key, state, edits)
+                              related, key, state, edits, site)
     end
 
     def suppressed?(directives, rule, except: nil)

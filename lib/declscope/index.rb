@@ -16,8 +16,10 @@ module Declscope
     include Site
   end
 
-  UseSite = Data.define(:kind, :owner, :name, :level, :file, :location, :parents, :via) do
+  # evidence is "static" for a use read from syntax and "observed" for one recorded by a trace.
+  UseSite = Data.define(:kind, :owner, :name, :level, :file, :location, :parents, :via, :evidence) do
     include Site
+    def initialize(kind:, owner:, name:, level:, file:, location:, parents:, via:, evidence: "static") = super
     def certain = true
     def from_test = file.test?
   end
@@ -52,6 +54,9 @@ module Declscope
     def ancestors(owner) = @resolver.chain([owner, :instance]).map(&:first)
     def mixin?(decl) = @modules[decl.owner] == :module
     def module?(name) = @modules.key?(name)
+    def modules = @modules.keys
+    def chain(owner, level) = @resolver.chain([owner, level])
+    def children(owner, level) = @resolver.children([owner, level])
     def descends?(owner, ancestor) = owner != ancestor && @resolver.lineage(owner).include?(ancestor)
 
     def uncertain?(decl)
