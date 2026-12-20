@@ -9,6 +9,11 @@ module SkillEmbed
   class Installer
     Status = Data.define(:name, :state, :path)
 
+    PROTECTED = {
+      "modified" => "edited after installing, use --force",
+      "foreign" => "installed by something else, use --force"
+    }.freeze
+
     SHEBANG = ->(_, data) { data.start_with?("#!") }
 
     def initialize(skills, tool_name:, version:, metadata: true, executable: SHEBANG)
@@ -71,7 +76,7 @@ module SkillEmbed
       blocked = false
       rows.each do |row|
         action, reason = action_for(row.state, install, force)
-        blocked = true if action == "skipped" && %w[modified foreign].include?(row.state)
+        blocked = true if action == "skipped" && PROTECTED.key?(row.state)
         unless dry_run
           case action
           when "removed" then FileUtils.remove_entry(row.path)
@@ -125,12 +130,8 @@ module SkillEmbed
     def state(path, skill)
       return "missing" unless File.exist?(path)
 
-      manifest = File.join(path, "SKILL.md")
-      return "foreign" unless File.file?(manifest) && !File.symlink?(manifest)
-
-      fields = Manifest.new(File.binread(manifest)).fields
-      recorded = fields["x-embedded-digest"]
-      return "foreign" if fields["x-embedded-by"] != @tool.b || recorded.to_s.empty?
+      recorded = recorded_digest(path)
+      return "foreign" unless recorded
 
       modes_match = true
       actual = SkillSet.digest_dir(path) do |relative, data, stat|
@@ -144,14 +145,20 @@ module SkillEmbed
       "foreign"
     end
 
+    def recorded_digest(path)
+      manifest = File.join(path, "SKILL.md")
+      return unless File.file?(manifest) && !File.symlink?(manifest)
+
+      fields = Manifest.new(File.binread(manifest)).fields
+      digest = fields["x-embedded-digest"]
+      digest if fields["x-embedded-by"] == @tool.b && !digest.to_s.empty?
+    end
+
     def action_for(state, install, force)
-      unless force
-        return ["skipped", "edited after installing, use --force"] if state == "modified"
-        return ["skipped", "installed by something else, use --force"] if state == "foreign"
-        return ["skipped", "already up to date"] if install && state == "up-to-date"
-      end
+      return ["skipped", PROTECTED[state]] if !force && PROTECTED.key?(state)
+      return ["skipped", "already up to date"] if !force && install && state == "up-to-date"
       return ["removed", "no longer embedded in #{@tool}"] if state == "orphaned"
-      return [install ? "installed" : "skipped", install ? nil : "not installed"] if state == "missing"
+      return install ? ["installed", nil] : ["skipped", "not installed"] if state == "missing"
 
       [install ? "updated" : "removed"]
     end
