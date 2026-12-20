@@ -105,7 +105,7 @@ module Declscope
 
     def references(params)
       path, line, column = location(params)
-      site = query.declaration_at(path, line, column) || query.uses_at(path, line, column).first&.last
+      site = query.subject_at(path, line, column)
       return [] unless site
 
       site.uses.map do |use|

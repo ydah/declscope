@@ -74,8 +74,7 @@ module Declscope
 
     def site(query, workspace, args)
       path = relative(workspace, args.fetch(:path))
-      query.declaration_at(path, args.fetch(:line), args[:column]) ||
-        query.uses_at(path, args.fetch(:line), args[:column]).first&.last ||
+      query.subject_at(path, args.fetch(:line), args[:column]) ||
         raise(ArgumentError, "no declaration or use at #{path}:#{args[:line]}")
     end
 

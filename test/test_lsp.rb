@@ -64,6 +64,9 @@ class LSPTest < Minitest::Test
       refs = request(4, "textDocument/references", { textDocument: { uri: a_uri }, position: { line: 1, character: 16 },
                                                      context: { includeDeclaration: false } })["result"]
       assert_equal [[b_uri, 1]], refs.map { |r| [r["uri"], r.dig("range", "start", "line")] }
+      refs = request(6, "textDocument/references", { textDocument: { uri: b_uri }, position: { line: 1, character: 24 },
+                                                     context: { includeDeclaration: false } })["result"]
+      assert_equal [[b_uri, 1]], refs.map { |r| [r["uri"], r.dig("range", "start", "line")] }
       send_message(jsonrpc: "2.0", method: "textDocument/didChange",
                    params: { textDocument: { uri: b_uri }, contentChanges: [{ text: "class B; end\n" }] })
       assert_empty diagnostics_for(a_uri)

@@ -31,6 +31,16 @@ module Declscope
       exact.empty? ? pairs : exact
     end
 
+    # The subject of the declaration or use under the column, else of any on the line.
+    def subject_at(path, line, column = nil)
+      if column
+        decl = @sites.fetch(path, []).find { |site| site.decl.line == line && covers?(site.decl, column) }
+        use = @uses.fetch([path, line], []).find { |u, _| covers?(u, column) }
+        return decl || use.last if decl || use
+      end
+      declaration_at(path, line) || uses_at(path, line).first&.last
+    end
+
     def sites_in(path) = @sites.fetch(path, [])
 
     # Uses in path that reach a declaration of another namespace.
