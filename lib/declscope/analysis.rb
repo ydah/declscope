@@ -96,7 +96,7 @@ module Declscope
 
       records = @records[site.file.config["baseline"]]
       recorded = records.any? { |pkg, _, _, name| pkg == File.dirname(site.file.path) && name == site.key }
-      edits = if @fixes && (naming["fix"] || @fixes == :preview) && !recorded
+      edits = if (@fixes == :preview || (@fixes == true && naming["fix"])) && !recorded
                 Fix.rename(site, @index, @reserved)
               else
                 []

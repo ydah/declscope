@@ -1,0 +1,38 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require "tmpdir"
+require "declscope"
+
+class ApiTest < Minitest::Test
+  def test_analyze_returns_verified_directive_edits_by_absolute_path
+    Dir.mktmpdir do |dir|
+      root = File.realpath(dir)
+      path = File.join(root, "base.rb")
+      source = "# 日本語\nclass Base\n  private def token = 1\nend\n"
+      File.write(path, source)
+      File.write(File.join(root, "child.rb"), "class Child < Base; def call = token; end")
+      result = Declscope.analyze(root:)
+      assert_equal source, result.sources.fetch(path)
+      finding = result.findings.fetch(path).fetch(0)
+      assert_equal ["boundary", 3, 15], [finding.rule, finding.line, finding.column]
+      assert_includes finding.message, "Base#token"
+      edit = finding.edit
+      assert_equal source.sub("  private", "  # declscope:shared\n  private"),
+                   source.dup.bytesplice(edit.start...edit.finish, edit.text)
+      assert_equal source, File.read(path)
+      assert_equal result.checksum, Declscope.analyze(root:).checksum
+      File.write(File.join(root, ".declscope.yaml"), "rules: { boundary: off }")
+      updated = Declscope.analyze(root:)
+      refute_equal result.checksum, updated.checksum
+      assert_empty updated.findings
+    end
+  end
+
+  def test_rename_is_not_exposed_as_a_local_edit
+    root = File.expand_path("fixtures/src/rename", __dir__)
+    findings = Declscope.analyze(root:).findings.values.flatten
+    assert_equal ["qualify"], findings.map(&:rule).uniq
+    assert_empty findings.filter_map(&:edit)
+  end
+end

@@ -165,6 +165,29 @@ Use `--merge` to preserve entries for packages outside the run. Entries track
 package, rule, namespace and declaration, so moving code between lines is safe.
 Ignores take precedence. A recorded name blocks automatic renaming.
 
+## Ruby API
+
+`Declscope.analyze` reads the project on disk without applying fixes. It uses the
+same project discovery as the CLI. Pass `root:` to analyze a specific directory.
+
+```ruby
+require "declscope"
+
+result = Declscope.analyze(root: Dir.pwd)
+result.findings.each do |path, findings|
+  findings.each do |finding|
+    puts "#{path}:#{finding.line}:#{finding.column}: [#{finding.rule}] #{finding.message}"
+  end
+end
+```
+
+Both `result.sources` (source text) and `result.findings` (diagnostics) use
+absolute paths as keys. Lines and byte columns start at one. A finding's
+`edit` is either nil or a verified directive insertion or deletion in that file.
+Replace the zero-based byte range `edit.start...edit.finish` with `edit.text`
+only if the file still matches the analyzed source. Renames stay in the CLI.
+Use `result.checksum` to invalidate cached results when project inputs change.
+
 ## Development
 
 ```sh
