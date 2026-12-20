@@ -9,6 +9,7 @@ require_relative "../lib/declscope/index"
 class IndexTest < Minitest::Test
   Source = Data.define(:path, :content, :result, :config) do
     def test? = false
+    def root = nil
   end
 
   def build(*files, possible_names: [])
@@ -155,7 +156,7 @@ class IndexTest < Minitest::Test
       class B < A
         before_action :foo, if: :foo
         validates :foo, unless: :foo
-        delegate :foo, to: :foo
+        delegate :baz, to: :foo
         register :foo
         alias_method :also, :foo
         alias other foo
@@ -318,5 +319,19 @@ class IndexTest < Minitest::Test
     assert_equal :public, declaration("A", "call").visibility
     assert_equal ["A"], callers("A", "log", :singleton)
     refute @index.declarations.any? { |d| d.name == "missing" }
+  end
+
+  def test_pack_generated_methods
+    build(<<~RUBY)
+      class Profile; def name = 1; end
+      class User
+        delegate :name, :email, to: :profile, private: true
+        delegate :title, to: :profile, prefix: true
+        delegate :size, to: :profile, prefix: :pro
+      end
+    RUBY
+    assert_equal :private, declaration("User", "email").visibility
+    assert_equal :public, declaration("User", "profile_title").visibility
+    declaration("User", "pro_size")
   end
 end

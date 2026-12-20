@@ -19,6 +19,7 @@ module Declscope
       "tests" => { "patterns" => %w[**/*_test.rb **/*_spec.rb **/test_*.rb],
                    "roots" => { "spec" => %w[app lib .], "test" => %w[app lib .] } },
       "uses" => { "callbacks" => [] },
+      "packs" => { "enable" => [], "disable" => [] },
       "internal" => [],
       "baseline" => nil,
       "compat" => "none"

@@ -12,6 +12,8 @@ module Declscope
       @project = Project.new(config: @config, tests: @tests, allow_errors: @allow_errors)
       @paths = (argv.empty? ? ["."] : argv).map { |path| File.realpath(path) }
       @sources = @project.sources.select { |file| selected?(file.path) }
+      @project.sources.map { |file| Packs.for(file.config, @project.root) }.uniq
+              .flat_map(&:warnings).uniq.each { |message| warn "declscope: #{message}" }
       baseline = @command == "baseline"
       fixes = @command == "inspect" ? :preview : @command.nil?
       analysis = Analysis.new(@project, baseline: !baseline, fixes:, shrink: @shrink)

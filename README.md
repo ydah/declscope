@@ -180,8 +180,32 @@ compat: none
 - **directive** and **filter** report invalid directives and a nested only
   list cancelled by an outer one.
 
-The index models inheritance, mixins, self calls, super, common callback macros
-and ActiveSupport concerns. Add custom positional symbol macros to uses.callbacks.
+The index models inheritance, mixins, self calls and super. Knowledge packs
+describe what frameworks add: hooks the runtime calls by name, blocks that
+change self, macros whose symbols name methods and methods that macros generate.
+declscope bundles the `ruby`, `activesupport`, `rails` and `minitest` packs.
+Add custom positional symbol macros to uses.callbacks.
+
+```yaml
+packs:
+  enable: [] # packs shipped by locked gems
+  disable: [] # bundled packs
+```
+
+A gem in Gemfile.lock can ship packs under `lib/declscope/packs/`. They load only
+when named under `packs.enable`. The pack API is experimental.
+
+```ruby
+Declscope::Pack.define("workflow", version: 1) do
+  applies_to gem: "workflow", versions: ">= 2"
+  hooks :on_transition
+  block :configure, self_is: :includer_body
+  macro :step, uses: { positional: true, keywords: %i[if unless] }
+  macro :expose, defines: { names: :positional, private_if: :private }
+end
+```
+
+declscope warns when the locked gem falls outside the pack's versions.
 Runtime-generated methods, arbitrary receivers and code outside the project
 can hide references. Possible references inhibit narrowing and renames.
 When any gemspec is present, shrink checks only directories listed under

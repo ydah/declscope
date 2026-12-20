@@ -2,6 +2,8 @@
 
 require "minitest/autorun"
 require "tmpdir"
+require "fileutils"
+require "minitest/mock"
 require "declscope"
 
 class AnalysisTest < Minitest::Test
@@ -104,5 +106,38 @@ class AnalysisTest < Minitest::Test
     assert_equal ["# declscope:shared(descendants)"], analyze(files).flat_map(&:edits).map { |e| e.text.strip }
     files[".declscope.yaml"] = "rules: {scopes: {fix_scope: shared}}"
     assert_equal ["# declscope:shared"], analyze(files).flat_map(&:edits).map { |e| e.text.strip }
+  end
+
+  def test_packs_can_be_disabled
+    files = { "base.rb" => "class Base\n  private def check = 1\nend",
+              "child.rb" => "class Child < Base\n  before_action :check\nend" }
+    assert_equal ["boundary"], analyze(files).map(&:rule)
+    files[".declscope.yaml"] = "packs: {disable: [activesupport]}"
+    assert_empty analyze(files)
+  end
+
+  def test_locked_gems_ship_packs
+    Dir.mktmpdir do |home|
+      gem_dir = File.join(home, "gems", "dsl-1.0.0")
+      FileUtils.mkdir_p(File.join(gem_dir, "lib/declscope/packs"))
+      File.write(File.join(gem_dir, "lib/declscope/packs/dsl.rb"), <<~PACK)
+        Declscope::Pack.define("dsl", version: 1) do
+          applies_to gem: "dsl", versions: ">= 2"
+          macro :step, uses: { positional: true }
+        end
+      PACK
+      spec = Gem::Specification.new { |g| g.name = "dsl"; g.version = "1.0.0" }
+      spec.full_gem_path = gem_dir
+      Gem::Specification.stub(:find_by_name, spec) do
+        Dir.mktmpdir do |root|
+          File.write(File.join(root, "Gemfile.lock"), "GEM\n  specs:\n    dsl (1.0.0)\n")
+          File.write(File.join(root, ".declscope.yaml"), "packs: {enable: [dsl]}")
+          packs = Declscope::Packs.for({ "packs" => { "enable" => ["dsl"] } }, root)
+          assert packs.macro(:step)
+          assert_equal ["pack dsl expects dsl >= 2, but the lockfile has 1.0.0"], packs.warnings
+          assert_raises(ArgumentError) { Declscope::Packs.for({ "packs" => { "enable" => ["nope"] } }, root) }
+        end
+      end
+    end
   end
 end

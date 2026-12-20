@@ -1,0 +1,16 @@
+# frozen_string_literal: true
+
+Declscope::Pack.define("ruby", version: 1) do
+  hooks :initialize, :initialize_copy, :initialize_clone, :initialize_dup, :respond_to_missing?,
+        :method_missing, :included, :extended, :prepended, :inherited, :method_added, :const_missing
+
+  rebind :instance_eval, :instance_exec, :class_eval, :module_eval, :class_exec, :module_exec
+  evaluate :eval, :class_eval, :instance_eval, :module_eval
+
+  reflect :send, :__send__, :public_send, :method, :respond_to?, kind: :method
+  reflect :instance_variable_get, :instance_variable_set, kind: :ivar
+
+  block :define_method, self_is: :instance
+  block :new, receivers: %w[Class Module Struct], self_is: :unknown
+  block :define, receivers: %w[Data], self_is: :unknown
+end

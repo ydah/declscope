@@ -3,9 +3,6 @@
 module Declscope
   class Index
     class Collector < Prism::Visitor
-      HOOKS = %i[initialize initialize_copy initialize_clone initialize_dup respond_to_missing?
-                 method_missing included extended prepended inherited method_added const_missing].freeze
-      REBIND = %i[instance_eval instance_exec class_eval module_eval class_exec module_exec].freeze
       VISIBILITIES = %i[public private protected module_function public_class_method private_class_method
                         public_constant private_constant].freeze
       ATTRS = %i[attr_reader attr_writer attr_accessor].freeze
@@ -13,7 +10,7 @@ module Declscope
       def initialize(index, file)
         @index = index
         @file = file
-        @callbacks = file.config.dig("uses", "callbacks") || []
+        @packs = Packs.for(file.config, file.root)
         @owner = "Object"
         @parents = []
         @level = @def_level = :instance
@@ -57,7 +54,7 @@ module Declscope
         level = node.receiver ? :singleton : @def_level
         visibility ||= node.receiver ? :public : @visibility
         @index.dynamic(@owner, :all) if node.name == :method_missing
-        unless HOOKS.include?(node.name)
+        unless @packs.hook?(node.name)
           declare(:method, node.name, level, visibility, node.name_loc, start)
         end
         dup.enter_method(node, level)
@@ -82,7 +79,7 @@ module Declscope
         else
           visit(node.receiver)
           @index.possible(node.name.to_s)
-          @index.dynamic(@owner, :all) if REBIND.include?(node.name) && !args.empty?
+          @index.dynamic(@owner, :all) if @packs.rebind?(node.name) && !args.empty?
         end
         args.each { |argument| visit(argument) }
         handle_block(node) if node.block
@@ -283,14 +280,17 @@ module Declscope
         when :alias_method
           visit(args.first)
           symbol_use(args.last, @def_level) if args.size > 1
-        when :included, :class_methods
-          return false unless node.block.is_a?(Prism::BlockNode)
-
-          concern_block(node.name, node.block.body)
         else
-          return false unless callback(node.name, args)
+          self_is = @packs.block(node.name, nil)
+          if %i[includer_body includer_singleton].include?(self_is) && node.block.is_a?(Prism::BlockNode)
+            concern_block(self_is, node.block.body)
+          else
+            macro = @packs.macro(node.name)
+            return false unless macro
 
-          handle_block(node) if node.block
+            callback(node, macro, args)
+            handle_block(node) if node.block
+          end
         end
         true
       end
@@ -304,8 +304,8 @@ module Declscope
         end
       end
 
-      def concern_block(macro, body)
-        return dup.enter_included(body) if macro == :included
+      def concern_block(self_is, body)
+        return dup.enter_included(body) if self_is == :includer_body
 
         name = "#{@owner}::ClassMethods"
         @index.define_module(name, :module)
@@ -360,11 +360,10 @@ module Declscope
         block = node.block
         return visit(block) unless block.is_a?(Prism::BlockNode)
 
-        if node.name == :define_method
+        self_is = @packs.block(node.name, node.receiver && constant_path(node.receiver))
+        if self_is == :instance
           dup.enter_block(block, false, :instance)
-        elsif REBIND.include?(node.name) ||
-              (node.name == :new && %w[Class Module Struct].include?(constant_path(node.receiver))) ||
-              (node.name == :define && constant_path(node.receiver) == "Data")
+        elsif self_is == :unknown || @packs.rebind?(node.name)
           dup.enter_block(block, true)
         else
           visit(block)
@@ -372,12 +371,8 @@ module Declscope
       end
 
       def reflective_use(node, args)
-        kind = case node.name
-               when :send, :__send__, :public_send, :method, :respond_to? then :method
-               when :instance_variable_get, :instance_variable_set then :ivar
-               when :eval, :class_eval, :instance_eval, :module_eval
-                 @index.dynamic(@owner, :all) unless args.empty?
-               end
+        kind = @packs.reflection(node.name)
+        @index.dynamic(@owner, :all) if @packs.evaluates?(node.name) && !args.empty?
         return args unless %i[method ivar].include?(kind) && !args.empty?
 
         first = args.first
@@ -390,38 +385,53 @@ module Declscope
         end
       end
 
-      def callback(name, args)
-        positional = false
-        keys = case name.to_s
-               when /\A(?:(?:skip|prepend|append)_)?(?:before|after|around)_/, "validate"
-                 positional = true
-                 %w[if unless]
-               when /\Avalidates(?:_|$)/ then %w[if unless]
-               when "rescue_from" then %w[with]
-               when "delegate", "delegate_missing_to" then %w[to]
-               else
-                 return false unless name == :helper_method || @callbacks.include?(name.to_s)
-
-                 positional = true
-                 []
-               end
+      def callback(node, macro, args)
         args.each do |arg|
           if arg.is_a?(Prism::KeywordHashNode)
             arg.elements.each do |entry|
               if entry.is_a?(Prism::AssocNode) && entry.key.is_a?(Prism::SymbolNode) &&
-                 keys.include?(entry.key.unescaped)
+                 macro.keywords.include?(entry.key.unescaped)
                 symbol_use(entry.value, :instance)
               else
                 visit(entry)
               end
             end
-          elsif positional
+          elsif macro.positional
             symbol_use(arg, :instance)
           else
             visit(arg)
           end
         end
-        true
+        generated(node, macro, args) if macro.defines
+      end
+
+      # Declare the methods a macro such as delegate generates from its symbol arguments.
+      def generated(node, macro, args)
+        options = args.last.is_a?(Prism::KeywordHashNode) ? keyword_values(args.last) : {}
+        prefix = case (value = options["prefix"])
+                 when nil, Prism::FalseNode, Prism::NilNode then ""
+                 when Prism::TrueNode then options["to"].is_a?(Prism::SymbolNode) ? "#{options['to'].unescaped}_" : nil
+                 when Prism::SymbolNode, Prism::StringNode then "#{value.unescaped}_"
+                 end
+        return unless prefix
+
+        visibility = options[macro.private_if].is_a?(Prism::TrueNode) ? :private : @visibility
+        args.each do |arg|
+          next unless arg.is_a?(Prism::SymbolNode)
+
+          name = "#{prefix}#{arg.unescaped}"
+          @index.block_rename(name)
+          declare(:method, name, @def_level, visibility == :private ? :private : :public, literal_location(arg),
+                  node.location)
+        end
+      end
+
+      def keyword_values(hash)
+        hash.elements.each_with_object({}) do |entry, values|
+          next unless entry.is_a?(Prism::AssocNode) && entry.key.is_a?(Prism::SymbolNode)
+
+          values[entry.key.unescaped] = entry.value
+        end
       end
 
       def literal_location(node)

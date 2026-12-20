@@ -2,6 +2,7 @@
 
 require "prism"
 require "set"
+require_relative "packs"
 require_relative "index/collector"
 require_relative "resolver"
 

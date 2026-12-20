@@ -4,6 +4,8 @@
 
 - Write scopes as principal lists: `test`, `descendants`, `ancestors` and namespace names.
   Boundary fixes insert the narrowest such scope, and surplus reports principals no use needs.
+- Move framework knowledge into knowledge packs. Locked gems can ship their own packs.
+  `delegate ..., private: true` now declares the generated methods.
 - Add `rules.scopes.max_names`, `rules.scopes.fix_scope` and `compat: declscope`.
 
 ## 0.1.0
