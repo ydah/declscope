@@ -99,3 +99,24 @@ adapter module descends from the abstract one. Treating a module as a
 descendant when every class that includes it descends from the owner brings
 Active Record to 1 name and 0 two-name declarations, and Mastodon to 8 and 0.
 That rule is not adopted, because `descendants` is defined by chains.
+
+## Agreement with the runtime structure
+
+Measured on 2026-12-20 with Ruby 4.0.10 by `declscope snapshot` and
+`declscope doctor` on the Rails libraries above, each loaded with
+`active_support/all` and eager loading. Chains are compared over project
+modules, up to `Object`, leaving out core classes the project only reopens.
+
+| Corpus | Modules compared | Chains that agree | Method disagreements |
+| --- | ---: | ---: | ---: |
+| `activesupport/lib` | 210 | 199 (94.8%) | 162 |
+| `activemodel/lib` | 41 | 40 (97.6%) | 6 |
+
+Both are below 99%, so Rails applications should build the snapshot in CI. In
+Active Support, 8 of the 11 remaining chains get
+`ToJsonWithActiveSupportEncoder`, which a loop prepends to core classes, and the
+rest are standard library classes. Most method disagreements are methods that
+`class_attribute`, `singleton_class.attr_accessor` and similar calls define, and
+`module_function` methods that are private at runtime. Doctor found one analyzer
+error, now fixed: a mixin inside a concern's `included` block was attached to
+the concern instead of to each class that includes it.

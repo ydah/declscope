@@ -79,6 +79,35 @@ class IndexTest < Minitest::Test
     assert_equal ["User::Authentication"], callers("User", "@password_digest")
   end
 
+  def test_mixins_in_included_blocks
+    concern = <<~RUBY
+      module Concern
+        def append_features(base)
+          super
+          base.class_eval(&@included) if @included
+        end
+        def included(base = nil, &block) = block ? @included = block : super
+      end
+    RUBY
+    source = <<~RUBY
+      module Level
+        private def level = 1
+      end
+      module Silence
+        extend Concern
+        included do
+          include Level
+        end
+      end
+      class Logger
+        include Silence
+        def call = level
+      end
+    RUBY
+    build(source.sub("extend Concern", "extend ActiveSupport::Concern"))
+    compare_with_ruby(concern + source, %w[Level Silence Logger], "Logger" => %w[level])
+  end
+
   def test_generated_inheritance
     random = Random.new(31_705)
     names = []

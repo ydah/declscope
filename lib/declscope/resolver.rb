@@ -14,7 +14,9 @@ module Declscope
       @parents = {}
       @includes = Hash.new { |h, k| h[k] = [] }
       @prepends = Hash.new { |h, k| h[k] = [] }
+      @deferred = Hash.new { |h, k| h[k] = [] }
       edges.each { |edge| add_edge(*edge) }
+      apply_deferred unless @deferred.empty?
       modules.each_key do |owner|
         %i[instance singleton].each do |level|
           key = [owner, level]
@@ -88,6 +90,8 @@ module Declscope
         return
       end
       case kind
+      when :includer_include, :includer_extend, :includer_prepend
+        @deferred[[owner, :instance]] << [kind.to_s.delete_prefix("includer_").to_sym, [target, :instance]]
       when :superclass
         %i[instance singleton].each { |side| @parents[[owner, side]] = [target, side] }
       when :extend
@@ -97,6 +101,24 @@ module Declscope
         collection[[owner, :instance]] << [target, :instance]
         class_methods = "#{target}::ClassMethods"
         @includes[[owner, :singleton]] << [class_methods, :instance] if @modules.key?(class_methods)
+      end
+    end
+
+    # A mixin inside a concern's included block goes to each includer, right after the concern.
+    def apply_deferred
+      @includes.keys.select { |_, level| level == :instance }.each do |key|
+        @includes[key] = @includes[key].flat_map { |mod| expand_deferred(key, mod, Set[mod]) }
+      end
+    end
+
+    def expand_deferred(key, mod, seen)
+      @deferred.fetch(mod, []).each_with_object([mod]) do |(kind, target), result|
+        case kind
+        when :include
+          result.concat(expand_deferred(key, target, seen << target)) unless seen.include?(target)
+        when :extend then @includes[[key.first, :singleton]] << target
+        when :prepend then @prepends[key] << target
+        end
       end
     end
 

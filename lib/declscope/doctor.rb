@@ -6,29 +6,38 @@ module Declscope
   # Compares the syntax-only structure (T0) with a fresh snapshot (T1). Each disagreement is
   # either an analyzer error or framework behavior that no pack describes.
   class Doctor
+    # Ancestors every class has without saying so. A chain is compared up to them.
+    IMPLICIT = %w[Object BasicObject].freeze
+
     def initialize(project)
+      @sources = project.sources.to_h { |file| [file.path, file] }
       evidence = Evidence.load(project.root)
       raise ArgumentError, "no snapshot: run declscope snapshot first" unless evidence&.snapshot
 
       @index = Index.new(project.sources, possible_names: project.excluded_names)
       @fresh = evidence.bind(project.sources).fresh_modules(@index.module_files)
       @stale = evidence.snapshot.fetch("modules").size - @fresh.size
-      @modules = @index.modules.to_set
+      @modules = @index.modules.reject { |name| core?(name) }.to_set
       @declarations = @index.declarations.select { |d| d.kind == :method }.to_h { |d| [[d.owner, d.level, d.name], d] }
+      # An alias reports the position of the method it copies.
+      @defined = @declarations.values.to_set { |d| [d.owner, d.file.path, d.line] }
     end
 
     def report(packs: false)
       chains = @fresh.keys.select { |name| @modules.include?(name) }.sort.map do |name|
         static = @index.chain(name, :instance).map(&:first).select { |n| @modules.include?(n) }
-        runtime = @fresh[name].fetch("ancestors").select { |n| @modules.include?(n) }
+        runtime = @fresh[name].fetch("ancestors").take_while { |n| !IMPLICIT.include?(n) || static.include?(n) }
+                              .select { |n| @modules.include?(n) }
         { module: name, agree: static == runtime, static:, runtime: }
       end
       methods = @fresh.flat_map do |owner, data|
         data.fetch("methods").filter_map do |key, (visibility, path, line)|
           level, name = key.split(" ", 2)
-          next unless path
+          next unless path && !hook?(path, name)
 
           decl = @declarations[[owner, level.to_sym, name]]
+          next if decl.nil? && @defined.include?([owner, path, line])
+
           if decl.nil?
             { method: "#{owner}#{level == 'singleton' ? '.' : '#'}#{name}", issue: "runtime only", at: "#{path}:#{line}" }
           elsif decl.visibility.to_s != visibility
@@ -43,6 +52,16 @@ module Declscope
                  chains: chains.reject { |row| row[:agree] }, methods: methods.sort_by { |m| m[:method] } }
       result[:packs] = pack_claims if packs
       result
+    end
+
+    # A core class or module the project only reopens. Syntax never sees its ancestors.
+    def core?(name)
+      !name.include?("::") && Object.const_defined?(name) && Object.const_source_location(name) == []
+    end
+
+    def hook?(path, name)
+      file = @sources[path]
+      file && Packs.for(file.config, file.root).hook?(name.to_sym)
     end
 
     def pack_claims

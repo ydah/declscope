@@ -299,7 +299,7 @@ module Declscope
         kind = :extend if @def_level == :singleton && kind == :include
         args.reverse_each do |arg|
           target = arg.is_a?(Prism::SelfNode) ? @owner : constant_path(arg)
-          @index.inherit(@owner, kind, target, @parents)
+          @index.inherit(@owner, @included ? :"includer_#{kind}" : kind, target, @parents)
           visit(arg)
         end
       end
