@@ -100,28 +100,36 @@ module Declscope
 
     def validate(directive, line)
       name, argument = directive.name, directive.argument
-      if (name.include?("(") && name != "shared(test)") || (SCOPES.include?(name) && argument.start_with?("("))
-        return "malformed scope directive # declscope:#{name}: write # declscope:shared(test) without spaces"
-      end
       case name
       when "ignore"
-        return "empty rule name in declscope:ignore" if directive.rules.include?("")
-        if (bad = (directive.rules - Rule::NAMES).first)
-          return "unknown rule #{bad.inspect} in declscope:ignore (want one of #{Rule::NAMES.join(', ')})"
-        end
+        validate_ignore(directive.rules)
       when "namespace", "core"
         return "declscope:#{name} must appear before the first statement" unless line < @first
         return validate_namespace(argument) if name == "namespace"
-        return "# declscope:core takes no argument" unless argument.empty?
-      when *SCOPES
-        return "# declscope:#{name} takes no argument" unless argument.empty?
-        if name == "shared(test)" && @source.test?
-          return "malformed # declscope:shared(test) in a test file: write # declscope:shared"
-        end
+
+        "# declscope:core takes no argument" unless argument.empty?
+      when *SCOPES, /\(/
+        validate_scope(name, argument)
       else
-        return "unknown directive declscope:#{name}"
+        "unknown directive declscope:#{name}"
       end
-      nil
+    end
+
+    def validate_ignore(rules)
+      return "empty rule name in declscope:ignore" if rules.include?("")
+
+      bad = (rules - Rule::NAMES).first
+      "unknown rule #{bad.inspect} in declscope:ignore (want one of #{Rule::NAMES.join(', ')})" if bad
+    end
+
+    def validate_scope(name, argument)
+      if !SCOPES.include?(name) || argument.start_with?("(")
+        return "malformed scope directive # declscope:#{name}: write # declscope:shared(test) without spaces"
+      end
+      return "# declscope:#{name} takes no argument" unless argument.empty?
+      return unless name == "shared(test)" && @source.test?
+
+      "malformed # declscope:shared(test) in a test file: write # declscope:shared"
     end
 
     def validate_namespace(argument)

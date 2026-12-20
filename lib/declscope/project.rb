@@ -62,23 +62,55 @@ module Declscope
       nil
     end
 
+    def baseline_for(dir, configured, inherited)
+      return discover(dir, ".declscope-baseline") || inherited unless configured
+
+      paths << configured if File.file?(configured)
+      configured
+    end
+
     def visit(dir, config, baseline)
-      unless @explicit
-        local = discover(dir, ".declscope")
-        config = config.load(local) if local
-      end
+      local = discover(dir, ".declscope") unless @explicit
+      config = config.load(local) if local
       settings = config.settings
-      if settings["baseline"]
-        paths << settings["baseline"] if File.file?(settings["baseline"])
-      else
-        baseline = discover(dir, ".declscope-baseline") || baseline
-        settings = settings.merge("baseline" => baseline) if baseline
-      end
+      baseline = baseline_for(dir, settings["baseline"], baseline)
+      settings = settings.merge("baseline" => baseline) if baseline
 
       cancelled = []
       accepted = false
       filters = config.filters
       nearest_only = filters.reverse_each.find(&:restricted?)
+      each_source_path(dir, config, baseline) do |path, template|
+        relative = path.delete_prefix(File.join(root, ""))
+        test = settings.dig("tests", "patterns").any? { |glob| File.fnmatch?(glob, relative, File::FNM_PATHNAME) }
+        paths << path
+        content = File.binread(path)
+        next remember_names(content) if template || (test && !@tests)
+
+        packages[File.dirname(relative)] = config
+        next remember_names(content) if filters.any? { |filter| filter.omitted?(path) }
+
+        unless filters.all? { |filter| filter.admits?(path) }
+          cancelled << relative if nearest_only&.admits?(path)
+          remember_names(content)
+          next
+        end
+
+        file = parse(relative, content, settings, test, config.paths)
+        if file&.included?
+          accepted = true
+          sources << file
+        else
+          remember_names(content)
+        end
+      end
+      return if cancelled.empty? || accepted
+
+      errors << [cancelled.first, 1, "filter.only stated in #{nearest_only.dir} matches " \
+               "#{cancelled.size} file(s) here, but an only above it removes them all, so this package is read as empty"]
+    end
+
+    def each_source_path(dir, config, baseline)
       Dir.children(dir, encoding: Encoding::UTF_8).sort.each do |entry|
         path = File.join(dir, entry)
         next if File.symlink?(path)
@@ -92,45 +124,17 @@ module Declscope
         template = TEMPLATES.include?(extension)
         next unless template || RUBY_FILES.include?(extension) || %w[Gemfile Rakefile].include?(entry)
 
-        relative = path.delete_prefix(File.join(root, ""))
-        test = settings.dig("tests", "patterns").any? { |glob| File.fnmatch?(glob, relative, File::FNM_PATHNAME) }
-        paths << path
-        content = File.binread(path)
-        if test && !@tests
-          remember_names(content)
-          next
-        end
-        packages[File.dirname(relative)] = config unless template
-        if template || filters.any? { |filter| filter.omitted?(path) }
-          remember_names(content)
-          next
-        end
-        unless filters.all? { |filter| filter.admits?(path) }
-          cancelled << relative if nearest_only&.admits?(path)
-          remember_names(content)
-          next
-        end
-
-        begin
-          file = Source.new(root, relative, content, settings, test, config.paths)
-        rescue Error => e
-          raise unless @allow_errors
-
-          failures[File.dirname(relative)] ||= e.message
-          remember_names(content)
-          next
-        end
-        if file.included?
-          accepted = true
-          sources << file
-        else
-          remember_names(content)
-        end
+        yield path, template
       end
-      return if cancelled.empty? || accepted
+    end
 
-      errors << [cancelled.first, 1, "filter.only stated in #{nearest_only.dir} matches " \
-               "#{cancelled.size} file(s) here, but an only above it removes them all, so this package is read as empty"]
+    def parse(relative, content, settings, test, config_paths)
+      Source.new(root, relative, content, settings, test, config_paths)
+    rescue Error => e
+      raise unless @allow_errors
+
+      failures[File.dirname(relative)] ||= e.message
+      nil
     end
 
     def remember_names(content)

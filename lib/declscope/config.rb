@@ -57,33 +57,40 @@ module Declscope
         path = "#{prefix}#{key}"
         raise ArgumentError, "unknown key #{path} (allowed keys: #{keys})" unless defaults.key?(key)
 
-        case key
-        when "vocabulary", "roots"
-          section[key] = mapping(value, path, key == "vocabulary")
-        when "baseline"
-          raise ArgumentError, "expected a path for #{path}" unless value.is_a?(String) && !value.empty?
-        else
-          case defaults[key]
-          when Hash
-            validate(value, defaults[key], "#{path}.")
-          when Array
-            strings(value, path)
-          when false
-            raise ArgumentError, "expected true or false for #{path}" unless [true, false].include?(value)
-          when String
-            modes = Rule::MODES.fetch(key, %w[private shared])
-            value = { true => "on", false => "off" }.fetch(value, value) if modes.include?("off")
-            unless modes.include?(value)
-              raise ArgumentError, "#{path}: invalid value #{value.inspect} (want one of #{modes.join(', ')})"
-            end
-            section[key] = value
+        default = defaults[key]
+        case default
+        when Hash
+          if %w[vocabulary roots].include?(key)
+            section[key] = mapping(value, path, key == "vocabulary")
+          else
+            validate(value, default, "#{path}.")
           end
+        when Array
+          strings(value, path)
+        when false
+          raise ArgumentError, "expected true or false for #{path}" unless [true, false].include?(value)
+        when String
+          section[key] = mode(key, value, path)
+        when nil
+          raise ArgumentError, "expected a path for #{path}" unless nonempty_string?(value)
         end
       end
     end
 
+    def mode(key, value, path)
+      modes = Rule::MODES.fetch(key, %w[private shared])
+      value = { true => "on", false => "off" }.fetch(value, value) if modes.include?("off")
+      return value if modes.include?(value)
+
+      raise ArgumentError, "#{path}: invalid value #{value.inspect} (want one of #{modes.join(', ')})"
+    end
+
+    def nonempty_string?(value)
+      value.is_a?(String) && !value.empty?
+    end
+
     def strings(value, path)
-      return if value.is_a?(Array) && value.all? { |s| s.is_a?(String) && !s.empty? }
+      return if value.is_a?(Array) && value.all? { |s| nonempty_string?(s) }
 
       raise ArgumentError, "#{path} must be a list of non-empty strings"
     end
@@ -92,7 +99,7 @@ module Declscope
       raise ArgumentError, "#{path} must be a mapping" unless value.is_a?(Hash)
 
       value.each_with_object({}) do |(key, words), result|
-        raise ArgumentError, "#{path}: invalid key #{key.inspect}" unless key.is_a?(String) && !key.empty?
+        raise ArgumentError, "#{path}: invalid key #{key.inspect}" unless nonempty_string?(key)
 
         if vocabulary
           next if words.nil? || words == []
