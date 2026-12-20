@@ -16,7 +16,7 @@ module Declscope
       @locked ||= {}
       @locked[root] ||= lockfile(root).each_with_object({}) do |(gem, version), found|
         spec = Gem::Specification.find_by_name(gem, version)
-        Dir[File.join(spec.gem_dir, "lib/declscope/packs/*.rb")].each do |path|
+        Dir[File.join(spec.full_gem_path, "lib/declscope/packs/*.rb")].each do |path|
           before = Pack.registry.keys
           load path
           (Pack.registry.keys - before).each { |name| found[name] = Pack.registry[name] }
