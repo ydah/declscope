@@ -6,7 +6,7 @@ module Declscope
   class Subject
     DEFAULTS = { method: "private_methods", constant: "private_constants",
                  ivar: "instance_variables", cvar: "instance_variables" }.freeze
-    attr_reader :decl, :uses, :chain, :directives, :scope, :default, :needed, :outside, :accesses
+    attr_reader :decl, :uses, :chain, :directives, :scope, :default, :outside, :accesses
     attr_accessor :qualify
 
     def initialize(decl, uses, index)
@@ -23,8 +23,9 @@ module Declscope
       @scope = origin ? origin.scope : default
       @outside = uses.reject { |use| use.file.identity == file.identity }
       @accesses = outside.map { |use| access(use) }
-      @needed = Scope.narrowest(accesses, max_names:, classic: classic?)
     end
+
+    def needed = @needed ||= Scope.narrowest(accesses, max_names:, classic: classic?)
 
     def file = decl.file
     def rules = file.config["rules"]
@@ -59,7 +60,9 @@ module Declscope
       @access ||= {}.compare_by_identity
       @access[use] ||= begin
         identity = use.file.identity
-        Access.new(Subject.principal(file, identity), identity == file.identity, use.file.test?,
+        @principals ||= {}.compare_by_identity
+        principal = @principals.fetch(identity) { @principals[identity] = Subject.principal(file, identity) }
+        Access.new(principal, identity == file.identity, use.file.test?,
                    @index.descends?(use.owner, holder), @index.descends?(holder, use.owner))
       end
     end
