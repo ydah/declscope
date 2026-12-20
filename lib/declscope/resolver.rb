@@ -33,6 +33,12 @@ module Declscope
       @chains[key] = result.uniq
     end
 
+    # Every module on either side of owner's ancestor chains.
+    def lineage(owner)
+      @lineage ||= {}
+      @lineage[owner] ||= (chain([owner, :instance]) + chain([owner, :singleton])).to_set(&:first)
+    end
+
     def related(decl)
       key = [decl.owner, decl.level]
       @related ||= {}

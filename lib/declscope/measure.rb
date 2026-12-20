@@ -130,7 +130,7 @@ module Declscope
     end
 
     def edge_state(site, uses, finding)
-      if uses.any? { |use| !site.scope.admits?(same_namespace: false, from_test: use.file.test?) }
+      if uses.any? { |use| !site.admits?(use) }
         return finding&.state || :unchecked
       end
       return :"declared(test)" if site.scope == Scope::SHARED_TEST

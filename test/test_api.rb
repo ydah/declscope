@@ -18,7 +18,7 @@ class ApiTest < Minitest::Test
       assert_equal ["boundary", 3, 15], [finding.rule, finding.line, finding.column]
       assert_includes finding.message, "Base#token"
       edit = finding.edit
-      assert_equal source.sub("  private", "  # declscope:shared\n  private"),
+      assert_equal source.sub("  private", "  # declscope:shared(descendants)\n  private"),
                    source.dup.bytesplice(edit.start...edit.finish, edit.text)
       assert_equal source, File.read(path)
       assert_equal result.checksum, Declscope.analyze(root:).checksum

@@ -5,10 +5,12 @@ require_relative "rule"
 require_relative "scope"
 
 module Declscope
-  Directive = Data.define(:name, :argument, :rules, :location, :reason)
+  Directive = Data.define(:name, :argument, :rules, :location, :reason) do
+    def self.scope?(name) = name.match?(/\A(?:private|shared)(?:\(.*\))?\z/)
+    def scope = Directive.scope?(name) ? Scope.parse(name) : nil
+  end
 
   class Directive::Binder
-    SCOPES = Scope::ALL.map(&:to_s).freeze
     MALFORMED = "malformed declscope directive: write it as # declscope:name"
 
     attr_reader :errors, :directives, :bindings, :identity
@@ -108,7 +110,7 @@ module Declscope
         return validate_namespace(argument) if name == "namespace"
 
         "# declscope:core takes no argument" unless argument.empty?
-      when *SCOPES, /\(/
+      when "private", "shared", /\(/
         validate_scope(name, argument)
       else
         "unknown directive declscope:#{name}"
@@ -123,13 +125,22 @@ module Declscope
     end
 
     def validate_scope(name, argument)
-      if !SCOPES.include?(name) || argument.start_with?("(")
-        return "malformed scope directive # declscope:#{name}: write # declscope:shared(test) without spaces"
+      malformed = "malformed scope directive # declscope:#{name}: write # declscope:shared(test) without spaces"
+      return malformed if argument.start_with?("(") || !Directive.scope?(name)
+
+      scope = begin
+        Scope.parse(name)
+      rescue ArgumentError => e
+        return e.message
       end
       return "# declscope:#{name} takes no argument" unless argument.empty?
-      return unless name == "shared(test)" && @source.test?
+      if !scope.classic? && @source.config["compat"] == "declscope"
+        return "# declscope:#{name} is not available with compat: declscope (use private, shared(test) or shared)"
+      end
+      return unless scope.principals.include?(:test) && @source.test?
+      return "malformed # declscope:shared(test) in a test file: write # declscope:shared" if name == "shared(test)"
 
-      "malformed # declscope:shared(test) in a test file: write # declscope:shared"
+      "malformed # declscope:#{name} in a test file: a test file cannot name the test principal"
     end
 
     def validate_namespace(argument)
@@ -155,7 +166,7 @@ module Declscope
       if group.any? { |other| other.name == name && other.rules.uniq.sort == directive.rules.uniq.sort }
         return "duplicate declscope:#{name} directive"
       end
-      if SCOPES.include?(name) && (other = group.find { |d| SCOPES.include?(d.name) })
+      if Directive.scope?(name) && (other = group.find { |d| Directive.scope?(d.name) })
         return "conflicting scope directives: # declscope:#{other.name} and # declscope:#{name}"
       end
       if %w[namespace core].include?(name) && identity

@@ -1,33 +1,81 @@
 # frozen_string_literal: true
 
+require "pathname"
+
 module Declscope
   class Subject
     DEFAULTS = { method: "private_methods", constant: "private_constants",
                  ivar: "instance_variables", cvar: "instance_variables" }.freeze
-    SCOPES = Scope::ALL.to_h { |scope| [scope.to_s, scope] }.freeze
-    attr_reader :decl, :uses, :chain, :directives, :scope, :default, :needed, :outside
+    attr_reader :decl, :uses, :chain, :directives, :scope, :default, :needed, :outside, :accesses
     attr_accessor :qualify
 
-    def initialize(decl, uses)
+    def initialize(decl, uses, index)
       @decl = decl
       @uses = uses
+      @index = index
       @chain = [[nil, decl.start.start_line], *decl.parents, [nil, nil]]
       @directives = chain.flat_map { |_, line| file.directives.fetch(line, []) }
       @default = if decl.visibility == :private
-                   SCOPES.fetch(file.config.fetch("defaults").fetch(DEFAULTS.fetch(decl.kind)))
+                   Scope.parse(file.config.fetch("defaults").fetch(DEFAULTS.fetch(decl.kind)))
                  else
                    Scope::SHARED
                  end
-      @scope = origin ? SCOPES.fetch(origin.name) : default
+      @scope = origin ? origin.scope : default
       @outside = uses.reject { |use| use.file.identity == file.identity }
-      @needed = Scope.narrowest(outside.map { |use| { from_test: use.file.test?, same_namespace: false } })
+      @accesses = outside.map { |use| access(use) }
+      @needed = Scope.narrowest(accesses, max_names:, classic: classic?)
     end
 
     def file = decl.file
     def rules = file.config["rules"]
-    def scopes = @scopes ||= directives.select { |d| SCOPES.key?(d.name) }
+    def scopes = @scopes ||= directives.select(&:scope)
     def origin = scopes.first
-    def fallback = scopes[1] ? SCOPES.fetch(scopes[1].name) : default
+    def fallback = scopes[1] ? scopes[1].scope : default
+    def classic? = file.config["compat"] == "declscope"
+    def max_names = rules.dig("scopes", "max_names")
+    def admits?(use) = scope.admits?(access(use))
+
+    # The narrowest scope inside the written one that still admits every use.
+    def sufficient
+      @sufficient ||= if classic? || (scope.classic? && fix_scope == "shared")
+                        Scope.narrowest(accesses, classic: true)
+                      else
+                        scope.trim(accesses, max_names:)
+                      end
+    end
+
+    def surplus? = sufficient != scope && sufficient <= scope
+
+    # The scope a boundary fix inserts.
+    def insertion = fix_scope == "shared" ? Scope.narrowest(accesses, classic: true) : needed
+    def fix_scope = rules.dig("scopes", "fix_scope")
+
+    # The module whose lineage relation scopes follow. A class constant stands for its class.
+    def holder
+      @holder ||= decl.kind == :constant && @index.module?(key) ? key : decl.owner
+    end
+
+    def access(use)
+      @access ||= {}.compare_by_identity
+      @access[use] ||= begin
+        identity = use.file.identity
+        Access.new(Subject.principal(file, identity), identity == file.identity, use.file.test?,
+                   @index.descends?(use.owner, holder), @index.descends?(holder, use.owner))
+      end
+    end
+
+    # A namespace's name as seen from a declaration's file. Core namespaces have no name.
+    def self.principal(file, identity)
+      dir, namespace = identity
+      return if namespace.empty?
+
+      relative = Pathname.new(dir).relative_path_from(File.dirname(file.path)).to_s
+      relative == "." ? namespace : "#{relative}/#{namespace}"
+    end
+
+    def self.identity(file, name)
+      [Pathname.new(File.dirname(file.path)).join(File.dirname(name)).cleanpath.to_s, File.basename(name)]
+    end
     def ignores = directives.select { |d| d.name == "ignore" }
 
     def key
@@ -55,7 +103,7 @@ module Declscope
                else
                  "#{scope} to namespace #{namespace.inspect}"
                end
-      "#{label} is #{reason}, but is used from namespace #{where.join(', ')}"
+      "#{label} is #{reason}, but is used from namespace #{where.join(', ')} (needs #{needed})"
     end
   end
 end

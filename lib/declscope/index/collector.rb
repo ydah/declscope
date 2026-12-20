@@ -26,7 +26,6 @@ module Declscope
       end
 
       def visit_class_node(node)
-        visit(node.superclass)
         body(node, :class, node.superclass)
       end
 
@@ -142,6 +141,12 @@ module Declscope
         visit(node)
       end
 
+      # The subclass references its superclass, so relation scopes see a descendant.
+      def enter_superclass(node, owner)
+        @owner = owner
+        visit(node)
+      end
+
       def enter_included(node)
         @included = true
         visit(node)
@@ -221,7 +226,10 @@ module Declscope
         node.locals.each { |name| @index.reserve(name) }
         path = node.constant_path
         raw = constant_path(path)
-        return dup.unknown(node.body) unless raw
+        unless raw
+          visit(superclass)
+          return dup.unknown(node.body)
+        end
 
         name = if path.is_a?(Prism::ConstantReadNode) && !@parents.empty?
                  "#{@owner}::#{raw}"
@@ -232,7 +240,10 @@ module Declscope
         location = path.respond_to?(:name_loc) ? path.name_loc : path.location
         declare(:constant, constant, :singleton, :public, location, node.location, owner)
         @index.define_module(name, kind)
-        @index.inherit(name, :superclass, constant_path(superclass), @parents) if superclass
+        if superclass
+          @index.inherit(name, :superclass, constant_path(superclass), @parents)
+          dup.enter_superclass(superclass, name)
+        end
         dup.enter_body(node.body, name, [[name, node.location.start_line]] + @parents)
       end
 

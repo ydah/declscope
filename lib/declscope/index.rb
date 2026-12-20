@@ -50,6 +50,8 @@ module Declscope
     def uses(declaration) = @uses.fetch(declaration, [])
     def ancestors(owner) = @resolver.chain([owner, :instance]).map(&:first)
     def mixin?(decl) = @modules[decl.owner] == :module
+    def module?(name) = @modules.key?(name)
+    def descends?(owner, ancestor) = owner != ancestor && @resolver.lineage(owner).include?(ancestor)
 
     def uncertain?(decl)
       @possible.include?(decl.name) || @resolver.related(decl).any? do |owner, _|

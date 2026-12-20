@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Write scopes as principal lists: `test`, `descendants`, `ancestors` and namespace names.
+  Boundary fixes insert the narrowest such scope, and surplus reports principals no use needs.
+- Add `rules.scopes.max_names`, `rules.scopes.fix_scope` and `compat: declscope`.
+
 ## 0.1.0
 
 - Check namespace boundaries for Ruby methods, variables and constants with Prism.

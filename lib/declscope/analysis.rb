@@ -22,7 +22,7 @@ module Declscope
       @shrink = shrink
       @gem = project.paths.any? { |path| path.end_with?(".gemspec") } if shrink
       @index = Index.new(sources, possible_names: project.excluded_names)
-      @sites = @index.declarations.map { |decl| Subject.new(decl, @index.uses(decl)) }
+      @sites = @index.declarations.map { |decl| Subject.new(decl, @index.uses(decl), @index) }
       nonempty = sources.reject { |f| f.result.value.statements.body.empty? }
       @multiple = [true, false].to_h do |tests|
         packages = (tests ? nonempty : nonempty.reject(&:test?)).group_by { |file| File.dirname(file.path) }
@@ -81,10 +81,12 @@ module Declscope
     end
 
     def check_boundary(site)
-      return unless site.scope < site.needed && site.rules[BOUNDARY] == "on"
+      return unless site.rules[BOUNDARY] == "on"
 
-      uses = site.outside.reject { |u| site.scope.admits?(from_test: u.file.test?, same_namespace: false) }
-      edits = @fixes && !site.origin ? Fix.insert(site.decl, site.needed) : []
+      uses = site.outside.reject { |u| site.admits?(u) }
+      return if uses.empty?
+
+      edits = @fixes && !site.origin ? Fix.insert(site.decl, site.insertion) : []
       report(site, BOUNDARY, site.boundary_message(uses), edits:, uses:)
     end
 
@@ -158,8 +160,9 @@ module Declscope
       end
       groups.each_value do |directives|
         directives.each do |d|
-          next unless Subject::SCOPES.key?(d.name)
+          next unless d.scope
 
+          check_names(file, d, groups)
           reaching = @dependents.fetch(d, []).select { |s| s.origin.equal?(d) }
           check_scope(file, d, reaching) unless @shrink == :only
         end
@@ -196,7 +199,7 @@ module Declscope
 
     def check_surplus(directive, reaching, mode)
       wide = reaching.select do |s|
-        s.default == Scope::PRIVATE && s.scope > s.needed && !@index.uncertain?(s.decl)
+        s.default == Scope::PRIVATE && s.surplus? && !@index.uncertain?(s.decl)
       end
       return if wide.empty?
 
@@ -205,10 +208,21 @@ module Declscope
                location: directive.location)
       elsif mode == "strict"
         wide.each do |site|
-          edits = @fixes ? Fix.insert(site.decl, site.needed) : []
-          report(site, SURPLUS, "surplus #{site.scope} scope on #{site.label}: #{site.needed} suffices", edits:)
+          edits = @fixes ? Fix.insert(site.decl, site.sufficient) : []
+          report(site, SURPLUS, "surplus #{site.scope} scope on #{site.label}: #{site.sufficient} suffices", edits:)
         end
       end
+    end
+
+    def check_names(file, directive, groups)
+      @identities ||= sources.map(&:identity).to_set
+      missing = directive.scope.names.reject { |name| @identities.include?(Subject.identity(file, name)) }
+      return if missing.empty?
+
+      target = file.bindings[directive.location.start_line]
+      issue(file, directive.location.start_line, directive.location.start_column + 1, DIRECTIVE,
+            "namespace #{missing.first.inspect} in # declscope:#{directive.name} does not exist",
+            groups[nil] + groups[target])
     end
 
     def unused(file, d, reason, edits = [])

@@ -261,8 +261,11 @@ class TestProject < Minitest::Test
 
   def test_scope
     assert_equal Scope::PRIVATE, Scope.narrowest([])
-    test_use = { same_namespace: false, from_test: true }
+    test_use = Access.new("user_spec", false, true, false, false)
     assert_equal Scope::SHARED_TEST, Scope.narrowest([test_use])
-    assert_equal Scope::SHARED, Scope.narrowest([test_use, test_use.merge(from_test: false)])
+    other = test_use.with(namespace: "user", from_test: false)
+    assert_equal Scope::SHARED, Scope.narrowest([test_use, other], classic: true)
+    assert_equal "shared(test, user)", Scope.narrowest([test_use, other]).to_s
+    assert_equal Scope::SHARED, Scope.narrowest([other.with(namespace: nil)])
   end
 end

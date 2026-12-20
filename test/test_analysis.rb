@@ -62,4 +62,47 @@ class AnalysisTest < Minitest::Test
     assert_equal ["qualify"], results.map(&:rule)
     assert_empty results.flat_map(&:edits)
   end
+
+  def test_relation_scopes_admit_subclasses_and_mixin_hosts
+    results = analyze("base.rb" => "class Base\n  # declscope:shared(descendants)\n  private def work = 1\nend",
+                      "child.rb" => "class Child < Base; def run = work; end",
+                      "mixin.rb" => "module Mixin\n  # declscope:shared(ancestors)\n  def run = host\nend",
+                      "host.rb" => "class Host\n  include Mixin\n  # declscope:shared(ancestors)\n  private def host = 1\nend")
+    assert_empty results.map(&:message)
+  end
+
+  def test_surplus_reports_a_name_without_uses
+    results = analyze("base.rb" => "class Base\n  # declscope:shared(descendants, billing)\n  private def work = 1\nend",
+                      "child.rb" => "class Child < Base; def run = work; end",
+                      "billing.rb" => "class Billing; end")
+    assert_equal ["surplus"], results.map(&:rule)
+    assert_includes results.first.message, "surplus # declscope:shared(descendants, billing)"
+  end
+
+  def test_scope_directive_validation
+    results = analyze("a.rb" => "class A\n  # declscope:shared(missing)\n  private def a = 1\n" \
+                                 "  # declscope:shared(Bad)\n  private def b = 1\nend",
+                      "a_test.rb" => "# declscope:shared(test, a)\nclass ATest; end")
+    messages = results.select { |d| d.rule == "directive" }.map(&:message)
+    assert_includes messages, 'namespace "missing" in # declscope:shared(missing) does not exist'
+    assert_includes messages, 'unknown principal "Bad" in # declscope:shared(Bad)'
+    assert(messages.any? { |m| m.include?("cannot name the test principal") })
+  end
+
+  def test_compat_keeps_go_scopes
+    files = { ".declscope.yaml" => "compat: declscope",
+              "base.rb" => "class Base\n  # declscope:shared(descendants)\n  private def work = 1\nend",
+              "child.rb" => "class Child < Base; def run = work; end" }
+    assert_includes analyze(files).map(&:message).join, "not available with compat: declscope"
+    files["base.rb"] = "class Base\n  private def work = 1\nend"
+    assert_equal ["# declscope:shared"], analyze(files).flat_map(&:edits).map { |e| e.text.strip }
+  end
+
+  def test_fix_scope_shared
+    files = { "base.rb" => "class Base\n  private def work = 1\nend",
+              "a.rb" => "Base.class_eval { }\nclass A < Base; def run = work; end" }
+    assert_equal ["# declscope:shared(descendants)"], analyze(files).flat_map(&:edits).map { |e| e.text.strip }
+    files[".declscope.yaml"] = "rules: {scopes: {fix_scope: shared}}"
+    assert_equal ["# declscope:shared"], analyze(files).flat_map(&:edits).map { |e| e.text.strip }
+  end
 end

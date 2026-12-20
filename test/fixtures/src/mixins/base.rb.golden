@@ -1,5 +1,5 @@
 class Base
-  # declscope:shared
+  # declscope:shared(descendants)
   private def persist # want "Base#persist"
     true
   end

@@ -1,4 +1,4 @@
-# declscope:shared
+# declscope:shared(descendants)
 class Base
   private
   def called = 1

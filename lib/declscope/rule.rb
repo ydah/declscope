@@ -16,7 +16,9 @@ module Declscope
       BOUNDARY => %w[on off],
       QUALIFY => %w[never always ondemand],
       SURPLUS => %w[strict loose off],
-      UNUSED => %w[strict loose off]
+      UNUSED => %w[strict loose off],
+      "fix_scope" => %w[narrowest shared],
+      "compat" => %w[none declscope]
     }.freeze
   end
 end

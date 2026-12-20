@@ -95,6 +95,32 @@ private def normalize(value) = value.strip
 and `shared` permits any caller. A bare ignore covers every analyzer rule.
 To suppress a shrink candidate, name `overpublic` explicitly.
 
+A scope can also list the principals that may use a declaration. Separate them with commas.
+
+| Principal | Admits uses from |
+| --- | --- |
+| `test` | Test files |
+| `descendants` | Modules whose ancestors include the declaring module: subclasses and classes that include a mixin |
+| `ancestors` | Ancestors of the declaring module: superclasses and included mixins |
+| a namespace | That namespace. Write a namespace in another directory as a relative path, such as `../billing/invoice` |
+
+```ruby
+class ApplicationController
+  # declscope:shared(descendants) -- before_action in each controller
+  private def require_user! = redirect_to(login_path) unless current_user
+end
+
+module User::Authentication
+  # declscope:shared(billing) -- also builds the billing address
+  private def normalize(value) = value.to_s.strip
+end
+```
+
+A boundary fix inserts the narrowest scope that admits every use. It prefers
+`test`, then `descendants`, then `ancestors`, then namespace names. A scope
+that would need more than `rules.scopes.max_names` names becomes `shared`.
+Surplus reports a principal that no use needs.
+
 ## Configuration
 
 Read .declscope.yaml or .declscope.yml from the project root down to each
@@ -111,6 +137,9 @@ rules:
   boundary: on
   surplus: strict
   unused: strict
+  scopes:
+    max_names: 3
+    fix_scope: narrowest
   naming:
     qualify: never
     public: false
@@ -128,6 +157,7 @@ tests:
 uses:
   callbacks: []
 internal: []
+compat: none
 ```
 
 - **boundary** reports references outside the allowed scope. Its fix inserts
@@ -137,6 +167,10 @@ internal: []
 - **unused** reports ineffective ignores and redundant scopes. Strict mode
   can remove redundant scopes under the current settings. Both surplus and
   unused accept `off`, `loose` and `strict`.
+- **scopes** controls the scope a boundary fix inserts. Set `fix_scope: shared`
+  to insert only `shared(test)` or `shared`.
+- **compat** `declscope` rejects principal lists and inserts only the three
+  scopes the Go version understands.
 - **qualify** checks whether names carry their namespace. Choose `always`
   or `ondemand` (multiple namespaces). Rename fixes require `fix: true`.
 - **directive** and **filter** report invalid directives and a nested only

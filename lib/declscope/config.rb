@@ -11,6 +11,7 @@ module Declscope
       "defaults" => %w[private_methods instance_variables private_constants].to_h { |key| [key, "private"] },
       "rules" => {
         Rule::BOUNDARY => "on", Rule::SURPLUS => "strict", Rule::UNUSED => "strict",
+        "scopes" => { "max_names" => 3, "fix_scope" => "narrowest" },
         "naming" => { Rule::QUALIFY => "never", "public" => false, "mixins" => false,
                       "fix" => false, "vocabulary" => {} }
       },
@@ -19,7 +20,8 @@ module Declscope
                    "roots" => { "spec" => %w[app lib .], "test" => %w[app lib .] } },
       "uses" => { "callbacks" => [] },
       "internal" => [],
-      "baseline" => nil
+      "baseline" => nil,
+      "compat" => "none"
     }.freeze
 
     attr_reader :settings, :filters, :paths
@@ -69,6 +71,8 @@ module Declscope
           strings(value, path)
         when false
           raise ArgumentError, "expected true or false for #{path}" unless [true, false].include?(value)
+        when Integer
+          raise ArgumentError, "expected a non-negative integer for #{path}" unless value.is_a?(Integer) && value >= 0
         when String
           section[key] = mode(key, value, path)
         when nil
