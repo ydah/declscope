@@ -120,3 +120,19 @@ rest are standard library classes. Most method disagreements are methods that
 `module_function` methods that are private at runtime. Doctor found one analyzer
 error, now fixed: a mixin inside a concern's `included` block was attached to
 the concern instead of to each class that includes it.
+
+## Trace overhead
+
+Measured on 2026-12-20 with Ruby 4.0.10 on the Active Model test suite at the
+Rails commit above (1,255 tests, leaving out the secure password tests that
+need `argon2`), six interleaved runs each, under a load average near 20.
+
+| Recording | Wall time |
+| --- | ---: |
+| None | 2.21 s to 2.83 s |
+| One `:call` hook for every method, filtered in Ruby | 3.79 s to 4.67 s |
+| One hook per project method with `enable(target:)`, turned off at the first call of a public method | 2.14 s to 2.63 s |
+
+Both recorders found the same 947 calls. `declscope/trace` uses the per-method
+hooks. Methods made by `attr_reader` and similar calls cannot be a hook target,
+so they are left to the syntax.
