@@ -16,7 +16,10 @@ module Declscope
   def self.analyze(root: Project.root)
     project = Project.new(root:)
     digest = Digest::SHA256.new
-    project.paths.sort.each { |path| digest << path << "\0" << Digest::SHA256.file(path).digest }
+    # Lockfiles choose knowledge packs, and evidence files refine the index.
+    inputs = (%w[Gemfile.lock gems.locked] + [Evidence::SNAPSHOT, Evidence::TRACE])
+             .map { |name| File.join(project.root, name) }.select { |path| File.file?(path) }
+    (project.paths.sort + inputs).each { |path| digest << path << "\0" << Digest::SHA256.file(path).digest }
     sources = project.sources.to_h { |file| [File.join(project.root, file.path), file.content] }
 
     analysis = Analysis.new(project, fixes: :directives)

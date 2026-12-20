@@ -2,6 +2,7 @@
 
 require "minitest/autorun"
 require "tmpdir"
+require "fileutils"
 require "declscope"
 
 class ApiTest < Minitest::Test
@@ -26,6 +27,14 @@ class ApiTest < Minitest::Test
       updated = Declscope.analyze(root:)
       refute_equal result.checksum, updated.checksum
       assert_empty updated.findings
+      FileUtils.mkdir_p(File.join(root, "tmp/declscope"))
+      { "Gemfile.lock" => "GEM\n  specs:\n    rails (7.0.0)\n",
+        "tmp/declscope/trace.json" => '{"version":1,"files":{},"calls":[]}' }.each do |name, text|
+        File.write(File.join(root, name), text)
+        checksum = Declscope.analyze(root:).checksum
+        refute_equal updated.checksum, checksum, name
+        updated = Declscope::Result.new(checksum, nil, nil)
+      end
     end
   end
 

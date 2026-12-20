@@ -32,7 +32,7 @@ module Declscope
       return {} unless path
 
       @lockfiles ||= {}
-      @lockfiles[path] ||= File.read(path).scan(/^    ([^\s(]+) \(([^)\s-]+)(?:-[^)]*)?\)$/).to_h
+      @lockfiles[[path, File.mtime(path), File.size(path)]] ||= File.read(path).scan(/^    ([^\s(]+) \(([^)\s-]+)(?:-[^)]*)?\)$/).to_h
     end
 
     def self.for(config, root = nil)
