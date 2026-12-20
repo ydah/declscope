@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ydah/declscope/blob/master/docs/output.schema.json",
+  "title": "declscope --format json",
+  "description": "Findings printed by declscope with --format json. Version 1 only gains optional properties.",
+  "type": "object",
+  "required": ["version", "findings"],
+  "properties": {
+    "version": { "const": 1 },
+    "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } }
+  },
+  "$defs": {
+    "position": {
+      "type": "object",
+      "required": ["path", "line", "column"],
+      "properties": {
+        "path": { "type": "string", "description": "Path relative to the working directory." },
+        "line": { "type": "integer", "minimum": 1 },
+        "column": { "type": "integer", "minimum": 1, "description": "1-based byte column." }
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "items": { "enum": ["static", "observed"] },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "finding": {
+      "allOf": [{ "$ref": "#/$defs/position" }],
+      "type": "object",
+      "required": ["rule", "message", "related", "fix"],
+      "properties": {
+        "rule": { "enum": ["boundary", "qualify", "surplus", "unused", "directive", "filter", "overpublic"] },
+        "message": { "type": "string" },
+        "fix": { "type": "boolean", "description": "Whether --fix can resolve the finding." },
+        "related": {
+          "type": "array",
+          "items": {
+            "allOf": [{ "$ref": "#/$defs/position" }],
+            "type": "object",
+            "required": ["message"],
+            "properties": {
+              "message": { "type": "string" },
+              "evidence": { "$ref": "#/$defs/evidence" }
+            }
+          }
+        },
+        "declaration": { "type": "string", "description": "Kind, owner and name, such as \"method User#token\"." },
+        "scope": { "type": "string", "description": "The declaration's scope as written or implied." },
+        "needs": { "type": "string", "description": "The narrowest scope that admits every use." },
+        "evidence": { "$ref": "#/$defs/evidence" }
+      }
+    }
+  }
+}

@@ -74,7 +74,8 @@ The Go executable and Ruby executable share a name. Use Bundler to select this o
 | `skill install --agent codex` | Install the Ruby authoring and adoption skills. Preview with `--dry-run` |
 
 JSON output is `{"version": 1, "findings": [...]}`. A finding about a declaration also
-carries `declaration`, `scope`, `needs` and `evidence`.
+carries `declaration`, `scope`, `needs` and `evidence`. [docs/output.schema.json](docs/output.schema.json)
+describes version 1, which only gains optional properties.
 
 Exit statuses are 0 for success, 1 for a read or parse failure, 2 for usage
 or configuration errors, and 3 for findings remaining after any requested fixes.

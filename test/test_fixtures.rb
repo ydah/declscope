@@ -5,6 +5,11 @@ require "open3"
 require "tmpdir"
 require "json"
 require "fileutils"
+begin
+  require "json_schemer"
+rescue LoadError
+  nil
+end
 
 class FixturesTest < Minitest::Test
   EXE = File.expand_path("../exe/declscope", __dir__)
@@ -16,8 +21,13 @@ class FixturesTest < Minitest::Test
     out
   end
 
+  SCHEMA = defined?(JSONSchemer) &&
+           JSONSchemer.schema(JSON.parse(File.read(File.expand_path("../docs/output.schema.json", __dir__))))
+
   def findings
-    JSON.parse(command("--format", "json")).fetch("findings")
+    output = JSON.parse(command("--format", "json"))
+    assert_empty SCHEMA.validate(output).map { |error| error["error"] } if SCHEMA
+    output.fetch("findings")
   end
 
   def check_wants(actual)
