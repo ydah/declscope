@@ -106,8 +106,12 @@ A scope can also list the principals that may use a declaration. Separate them w
 
 ```ruby
 class ApplicationController
+  private
+
   # declscope:shared(descendants) -- before_action in each controller
-  private def require_user! = redirect_to(login_path) unless current_user
+  def require_user!
+    redirect_to login_path unless current_user
+  end
 end
 
 module User::Authentication
