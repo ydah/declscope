@@ -64,17 +64,31 @@ module Declscope
 
     def check(site)
       site.directives.each { |d| (@dependents[d] ||= []) << site }
-      if @shrink && internal?(site.file) && site.decl.kind == :method && site.decl.visibility == :public &&
-         site.uses.all? { |use| use.via.nil? && use.owner == site.decl.owner } && !@index.uncertain?(site.decl)
-        report(site, OVERPUBLIC, "#{site.label} has no visible callers outside its owner; consider making it private")
-      end
+      check_overpublic(site) if @shrink
       return if @shrink == :only
 
-      if site.scope < site.needed && site.rules[BOUNDARY] == "on"
-        uses = site.outside.reject { |u| site.scope.admits?(from_test: u.file.test?, same_namespace: false) }
-        edits = @fixes && !site.origin ? Fix.insert(site.decl, site.needed) : []
-        report(site, BOUNDARY, site.boundary_message(uses), edits:, uses:)
-      end
+      check_boundary(site)
+      check_qualify(site)
+    end
+
+    def check_overpublic(site)
+      decl = site.decl
+      return unless internal?(site.file) && decl.kind == :method && decl.visibility == :public
+      return unless site.uses.all? { |use| use.via.nil? && use.owner == decl.owner }
+      return if @index.uncertain?(decl)
+
+      report(site, OVERPUBLIC, "#{site.label} has no visible callers outside its owner; consider making it private")
+    end
+
+    def check_boundary(site)
+      return unless site.scope < site.needed && site.rules[BOUNDARY] == "on"
+
+      uses = site.outside.reject { |u| site.scope.admits?(from_test: u.file.test?, same_namespace: false) }
+      edits = @fixes && !site.origin ? Fix.insert(site.decl, site.needed) : []
+      report(site, BOUNDARY, site.boundary_message(uses), edits:, uses:)
+    end
+
+    def check_qualify(site)
       naming = site.rules["naming"]
       site.qualify = naming_target?(site, naming)
       return unless site.qualify
@@ -102,8 +116,8 @@ module Declscope
       return false if naming[QUALIFY] == "ondemand" && !@multiple[site.file.test?][File.dirname(site.file.path)]
       return false unless site.decl.visibility == :private || naming["public"]
 
-      owner = site.decl.owner.split("::").last
-      owner.nil? || owner == "Object" || Namespace.normalize(owner) != site.namespace ||
+      owner = site.decl.owner.rpartition("::").last
+      owner == "Object" || Namespace.normalize(owner) != site.namespace ||
         (naming["mixins"] && @index.mixin?(site.decl))
     end
 
@@ -175,10 +189,12 @@ module Declscope
         reason = reaching.empty? ? "it reaches no declaration" : "it already has #{directive.name} scope"
         edits = @fixes && mode == "strict" ? Fix.remove(file, directive) : []
         unused(file, directive, ": #{reason}", edits)
-        return
+      elsif rules[SURPLUS] != "off" && !reaching.empty?
+        check_surplus(directive, reaching, rules[SURPLUS])
       end
-      return if rules[SURPLUS] == "off" || reaching.empty?
+    end
 
+    def check_surplus(directive, reaching, mode)
       wide = reaching.select do |s|
         s.default == Scope::PRIVATE && s.scope > s.needed && !@index.uncertain?(s.decl)
       end
@@ -187,7 +203,7 @@ module Declscope
       if wide.size == reaching.size
         report(wide.first, SURPLUS, "surplus # declscope:#{directive.name}: narrower scope is sufficient",
                location: directive.location)
-      elsif rules[SURPLUS] == "strict"
+      elsif mode == "strict"
         wide.each do |site|
           edits = @fixes ? Fix.insert(site.decl, site.needed) : []
           report(site, SURPLUS, "surplus #{site.scope} scope on #{site.label}: #{site.needed} suffices", edits:)

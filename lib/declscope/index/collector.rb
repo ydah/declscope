@@ -75,12 +75,11 @@ module Declscope
 
       def visit_call_node(node)
         args = node.arguments&.arguments || []
-        if node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)
+        case node.receiver
+        when nil, Prism::SelfNode
           return if !@method && !@block && class_macro(node, args)
 
-          via = :self if node.receiver
-          use(:method, node.name, node.message_loc || node.location, @level, @included ? :included : via)
-          args = reflective_use(node, args)
+          args = local_call(node, args)
         else
           visit(node.receiver)
           @index.possible(node.name.to_s)
@@ -258,36 +257,48 @@ module Declscope
         @index.use(UseSite.new(kind, @owner, name.to_s, level, @file, location, @parents, via))
       end
 
+      def local_call(node, args)
+        via = :self if node.receiver
+        use(:method, node.name, node.message_loc || node.location, @level, @included ? :included : via)
+        reflective_use(node, args)
+      end
+
       def class_macro(node, args)
         case node.name
         when *VISIBILITIES then visibility(node, args)
         when *ATTRS then attributes(node, @visibility, node.location)
         when :include, :extend, :prepend
-          kind = @def_level == :singleton && node.name == :include ? :extend : node.name
-          args.reverse_each do |arg|
-            target = arg.is_a?(Prism::SelfNode) ? @owner : constant_path(arg)
-            @index.inherit(@owner, kind, target, @parents)
-            visit(arg)
-          end
+          mixins(node.name, args)
         when :alias_method
           visit(args.first)
           symbol_use(args.last, @def_level) if args.size > 1
-        when :included
+        when :included, :class_methods
           return false unless node.block.is_a?(Prism::BlockNode)
 
-          dup.enter_included(node.block.body)
-        when :class_methods
-          return false unless node.block.is_a?(Prism::BlockNode)
-
-          name = "#{@owner}::ClassMethods"
-          @index.define_module(name, :module)
-          dup.enter_body(node.block.body, name, @parents)
+          concern_block(node.name, node.block.body)
         else
           return false unless callback(node.name, args)
 
           handle_block(node) if node.block
         end
         true
+      end
+
+      def mixins(kind, args)
+        kind = :extend if @def_level == :singleton && kind == :include
+        args.reverse_each do |arg|
+          target = arg.is_a?(Prism::SelfNode) ? @owner : constant_path(arg)
+          @index.inherit(@owner, kind, target, @parents)
+          visit(arg)
+        end
+      end
+
+      def concern_block(macro, body)
+        return dup.enter_included(body) if macro == :included
+
+        name = "#{@owner}::ClassMethods"
+        @index.define_module(name, :module)
+        dup.enter_body(body, name, @parents)
       end
 
       def visibility(node, args)
