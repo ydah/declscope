@@ -75,3 +75,27 @@ Two planned speedups did not pay off and were removed. Marshal-loading all
 parsed sources took 0.40 s against 0.33 s to parse, bind and collect them again,
 so neither a disk cache nor forked parsers that send sources back can beat
 parsing in one process. Raw Prism parsing took 0.24 s of that.
+
+## Relation scope expressiveness
+
+Measured on 2026-12-20 with Ruby 4.0.10. For each private declaration with a
+use from another file, the narrowest scope was computed with no limit on names.
+Mastodon is the app and lib copy above. The Rails libraries are taken from
+rails/rails at 9fd9f601e0e294d4d09c333e6e7837a037f10867.
+
+| Corpus | Crossing declarations | One relation | Two relations | One name | Two or more names |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Mastodon `app/` and `lib/` | 270 | 257 (95.2%) | 2 | 11 | 0 (0.0%) |
+| `activerecord/lib` | 328 | 201 (61.3%) | 4 | 94 | 29 (8.8%) |
+| `actionpack/lib` | 41 | 24 (58.5%) | 0 | 17 | 0 (0.0%) |
+| `activesupport/lib` | 80 | 65 (81.3%) | 2 | 13 | 0 (0.0%) |
+| `activemodel/lib` | 21 | 18 (85.7%) | 0 | 2 | 1 (4.8%) |
+
+Active Record misses the 5% target. Most of its two-name cases are adapter
+modules, such as `PostgreSQL::SchemaStatements`, that call private methods of
+the abstract module, such as `SchemaStatements`. The two modules are siblings:
+neither chain contains the other, although every class that includes the
+adapter module descends from the abstract one. Treating a module as a
+descendant when every class that includes it descends from the owner brings
+Active Record to 1 name and 0 two-name declarations, and Mastodon to 8 and 0.
+That rule is not adopted, because `descendants` is defined by chains.
