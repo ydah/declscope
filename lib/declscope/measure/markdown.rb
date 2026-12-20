@@ -73,18 +73,7 @@ module Declscope
          naming && !ns[:core] ? ns[:qualifyTargets] : "-"]
       end
       sections << "## Namespaces" << table([*%w[namespace files declarations], "qualify targets"], rows)
-      sections << "## Crossings"
-      crossings = pkg[:crossings]
-      if crossings.empty?
-        sections << (pkg[:edges].empty? ? "Nothing crosses a namespace in this package." : "All crossings are shared by default.")
-      else
-        sections << diagram(crossings)
-        sections << crossing_table(crossings, pkg[:findings][Rule::BOUNDARY][:asked])
-        open_count = pkg[:edges].count { |edge| edge[:state] == :open }
-        sections << "#{open_count} open edges omitted from the diagram and table." if open_count.positive?
-        reached = most_reached(pkg)
-        sections << "## Most-reached declarations except `(core)`" << reached if reached
-      end
+      sections << "## Crossings" << crossings_markdown(pkg)
       sections << "## Qualify"
       if naming
         rows = qualify_rows(pkg).map do |row|
@@ -96,6 +85,20 @@ module Declscope
       else
         sections << "`rules.naming.qualify` does not apply to this package."
       end
+      sections.join("\n\n")
+    end
+
+    def crossings_markdown(pkg)
+      crossings = pkg[:crossings]
+      if crossings.empty?
+        return pkg[:edges].empty? ? "Nothing crosses a namespace in this package." : "All crossings are shared by default."
+      end
+
+      sections = [diagram(crossings), crossing_table(crossings, pkg[:findings][Rule::BOUNDARY][:asked])]
+      open_count = pkg[:edges].count { |edge| edge[:state] == :open }
+      sections << "#{open_count} open edges omitted from the diagram and table." if open_count.positive?
+      reached = most_reached(pkg)
+      sections << "## Most-reached declarations except `(core)`" << reached if reached
       sections.join("\n\n")
     end
 

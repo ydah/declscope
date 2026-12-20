@@ -6,15 +6,8 @@ require "json"
 module Declscope
   class CLI
     def run(argv)
-      @command = argv.shift if %w[baseline survey inspect shrink].include?(argv.first)
-      @tests = true
-      @shrink = @command == "shrink" ? :only : @command == "baseline"
-      @format = measuring? ? "markdown" : "text"
-      options = parser
-      options.parse!(argv)
+      parse!(argv)
       return 0 if @done
-      raise ArgumentError, "--diff requires --fix" if @diff && !@fix
-      raise ArgumentError, "inspect expects one directory" if @command == "inspect" && !(argv.one? && File.directory?(argv.first))
 
       @project = Project.new(config: @config, tests: @tests, allow_errors: @allow_errors)
       @paths = (argv.empty? ? ["."] : argv).map { |path| File.realpath(path) }
@@ -22,24 +15,10 @@ module Declscope
       baseline = @command == "baseline"
       fixes = @command == "inspect" ? :preview : @command.nil?
       analysis = Analysis.new(@project, baseline: !baseline, fixes:, shrink: @shrink)
-      if measuring?
-        require_relative "measure"
-        dirs = @project.packages.keys.select { |dir| selected?(dir, directory: true) }
-        measure = Measure.new(analysis, @sources, packages: dirs)
-        puts @command == "survey" ? measure.survey(@format) : measure.inspect_package(@format)
-        return 0
-      end
+      return measure(analysis) if measuring?
 
       results = analysis.diagnostics.select { |d| selected?(d.path) }
-      return record(results) if baseline
-
-      analysis.verify(results)
-      if @fix
-        apply(results)
-        results.reject! { |d| d.edits.any? }
-      end
-      display(results) unless @diff
-      results.empty? ? 0 : 3
+      baseline ? record(results) : report(analysis, results)
     rescue OptionParser::ParseError, ArgumentError => e
       warn "declscope: #{e.message}"
       2
@@ -49,6 +28,35 @@ module Declscope
     end
 
     private
+
+    def parse!(argv)
+      @command = argv.shift if %w[baseline survey inspect shrink].include?(argv.first)
+      @tests = true
+      @shrink = @command == "shrink" ? :only : @command == "baseline"
+      @format = measuring? ? "markdown" : "text"
+      parser.parse!(argv)
+      return if @done
+      raise ArgumentError, "--diff requires --fix" if @diff && !@fix
+      raise ArgumentError, "inspect expects one directory" if @command == "inspect" && !(argv.one? && File.directory?(argv.first))
+    end
+
+    def measure(analysis)
+      require_relative "measure"
+      dirs = @project.packages.keys.select { |dir| selected?(dir, directory: true) }
+      measure = Measure.new(analysis, @sources, packages: dirs)
+      puts @command == "survey" ? measure.survey(@format) : measure.inspect_package(@format)
+      0
+    end
+
+    def report(analysis, results)
+      analysis.verify(results)
+      if @fix
+        apply(results)
+        results.reject! { |d| d.edits.any? }
+      end
+      display(results) unless @diff
+      results.empty? ? 0 : 3
+    end
 
     def measuring? = %w[survey inspect].include?(@command)
 
