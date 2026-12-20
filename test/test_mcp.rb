@@ -1,0 +1,48 @@
+# frozen_string_literal: true
+
+require "minitest/autorun"
+require "tmpdir"
+require "json"
+
+begin
+  require "mcp"
+rescue LoadError
+  warn "skipping MCP tests: the mcp gem is not installed"
+  return
+end
+
+class MCPTest < Minitest::Test
+  EXE = File.expand_path("../exe/declscope", __dir__)
+
+  def test_tools_through_the_sdk_client
+    Dir.mktmpdir do |dir|
+      root = File.realpath(dir)
+      File.write(File.join(root, "Gemfile"), "")
+      File.write(File.join(root, "a.rb"), "class A\n  private def work = 1\nend\n")
+      File.write(File.join(root, "b.rb"), "class B < A; def run = work; end\n")
+      File.write(File.join(root, "c.rb"), "class C; end\n")
+      transport = MCP::Client::Stdio.new(command: RbConfig.ruby, args: [EXE, "mcp", "--root", root],
+                                         inherit_env: true, read_timeout: 60)
+      client = MCP::Client.new(transport:)
+      client.connect
+      assert_equal %w[can_use check contract scope_of uses_of], client.tools.map(&:name).sort
+      call = lambda do |name, arguments|
+        result = client.call_tool(name:, arguments:)
+        JSON.parse(result.dig("result", "content", 0, "text"))
+      end
+      scope = call.call("scope_of", { path: "a.rb", line: 2 })
+      assert_equal ["private", "shared(descendants)"], scope.values_at("scope", "needs")
+      assert_equal [["descendants", false]], scope["uses"].map { |u| u.values_at("relation", "admitted") }
+      assert_equal "b.rb:1:24", call.call("uses_of", { path: "a.rb", line: 2 }).dig("uses", 0, "location")
+      can = call.call("can_use", { path: "a.rb", line: 2, from: "c.rb" })
+      assert_equal [false, "# declscope:shared(descendants, c)"], can.values_at("allowed", "directive")
+      check = call.call("check", { files: ["b.rb"] })
+      assert_equal ["boundary"], check["findings"].map { |d| d["rule"] }
+      assert_includes check["proposedDiff"], "+  # declscope:shared(descendants)"
+      assert_includes call.call("contract", { path: "a.rb" })["summary"], "A#work  private, used from b, crossing"
+      assert_equal "class A\n  private def work = 1\nend\n", File.read(File.join(root, "a.rb"))
+    ensure
+      transport&.close
+    end
+  end
+end

@@ -232,6 +232,44 @@ Use `--merge` to preserve entries for packages outside the run. Entries track
 package, rule, namespace and declaration, so moving code between lines is safe.
 Ignores take precedence. A recorded name blocks automatic renaming.
 
+## Editors and agents
+
+`bundle exec declscope lsp` is a language server over stdio. It publishes
+diagnostics for unsaved buffers, offers the narrowest scope and `shared` as
+quick fixes, explains a use or declaration on hover and lists cross-file uses as
+references. Point any LSP client at the command with the project as its root.
+
+`bundle exec declscope mcp` serves five read-only MCP tools over stdio:
+`scope_of`, `can_use`, `uses_of`, `check` and `contract`. `check` returns
+proposed directive edits as a diff instead of writing files. Add
+`gem "mcp", "~> 1.14"` to the Gemfile first. For example, register it with
+Claude Code.
+
+```sh
+claude mcp add declscope -- bundle exec declscope mcp
+```
+
+To report crossings right after an agent edits a file, run `check` from a
+post-edit hook. This Claude Code hook in `.claude/settings.json` returns the
+findings to the agent through exit status 2.
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [{
+      "matcher": "Edit|Write",
+      "hooks": [{
+        "type": "command",
+        "command": "f=$(jq -r '.tool_input.file_path'); case \"$f\" in *.rb) bundle exec declscope check \"$f\" >&2 || exit 2;; esac"
+      }]
+    }]
+  }
+}
+```
+
+Start `bundle exec declscope server` in the project to keep these checks fast.
+`declscope skill install` also installs a skill for resolving reports.
+
 ## Ruby API
 
 `Declscope.analyze` reads the project on disk without applying fixes. It uses the

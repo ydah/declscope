@@ -9,6 +9,7 @@
 - Add `check`, `explain`, `contract` and `map`, the `--since` diff mode and the `sarif`,
   `gitlab` and `rdjson` formats. JSON output gains a version and scope details.
 - Add `declscope server`, which keeps parsed files in memory for later commands.
+- Add `declscope lsp`, the read-only `declscope mcp` tools and a skill for resolving reports.
 - Add `rules.scopes.max_names`, `rules.scopes.fix_scope` and `compat: declscope`.
 
 ## 0.1.0

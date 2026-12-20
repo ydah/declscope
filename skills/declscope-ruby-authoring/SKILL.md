@@ -13,8 +13,11 @@ Keep a private helper with its callers. Follow bare calls, self, super, callback
 included modules and inherited methods. When two files implement one concern,
 join their namespaces explicitly with a header such as
 `# declscope:namespace ../user` in `user/authentication.rb`.
-For an intentional crossing, put `# declscope:shared -- reason` directly above
-the declaration. Prefer `# declscope:shared(test)` when only tests cross.
+Before calling a private method, reading an instance variable or using a constant
+from another file, run `bundle exec declscope contract FILE` on the file you edit.
+For an intentional crossing, put the narrowest scope directly above the
+declaration with a reason, such as `# declscope:shared(descendants) -- hook for
+subclasses`. Use `shared(test)` when only tests cross. See the resolution skill.
 Ruby visibility stays unchanged. A class directive also affects its body.
 
 Run `bundle exec declscope --fix --diff path`. Check all referenced paths before

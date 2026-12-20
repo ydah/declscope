@@ -13,6 +13,19 @@ require_relative "../lib/declscope"
 require_relative "../lib/declscope/cli"
 require_relative "../lib/declscope/server"
 
+if ARGV.first == "mcp"
+  require_relative "../lib/declscope/mcp_server"
+  root = ARGV[1] == "--root" ? ARGV[2] : Declscope::Project.root
+  Declscope::MCPServer.serve(Declscope::Workspace.new(root:))
+  exit
+end
+
+if ARGV.first == "lsp"
+  require_relative "../lib/declscope/lsp"
+  Declscope::LSP.new.run
+  exit
+end
+
 if ARGV.first == "server"
   root = Declscope::Project.root
   trap("INT") { exit }
