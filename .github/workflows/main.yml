@@ -16,6 +16,7 @@ jobs:
             prism: '~> 1.7.0'
     env:
       PRISM_VERSION: ${{ matrix.prism || '>= 2' }}
+      CI_SKILL_EMBED_REF: de54c9db88681925dcecd99ec8545fd031546c0e
     steps:
       - uses: actions/checkout@v6
         with:
