@@ -69,8 +69,12 @@ module Declscope
       dir, namespace = identity
       return if namespace.empty?
 
-      relative = Pathname.new(dir).relative_path_from(File.dirname(file.path)).to_s
-      relative == "." ? namespace : "#{relative}/#{namespace}"
+      base = File.dirname(file.path)
+      return namespace if dir == base
+
+      @relative ||= {}
+      relative = @relative[[dir, base]] ||= Pathname.new(dir).relative_path_from(base).to_s
+      "#{relative}/#{namespace}"
     end
 
     def self.identity(file, name)

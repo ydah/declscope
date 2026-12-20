@@ -8,6 +8,7 @@
   `delegate ..., private: true` now declares the generated methods.
 - Add `check`, `explain`, `contract` and `map`, the `--since` diff mode and the `sarif`,
   `gitlab` and `rdjson` formats. JSON output gains a version and scope details.
+- Add `declscope server`, which keeps parsed files in memory for later commands.
 - Add `rules.scopes.max_names`, `rules.scopes.fix_scope` and `compat: declscope`.
 
 ## 0.1.0

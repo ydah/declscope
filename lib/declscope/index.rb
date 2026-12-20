@@ -25,6 +25,25 @@ module Declscope
   end
 
   class Index
+    # The index events one file produces. Recording them lets later indexes replay them.
+    class Facts
+      EVENTS = %i[define_module inherit declare visibility use reserve possible dynamic block_rename].freeze
+
+      attr_reader :events
+
+      def initialize = @events = []
+
+      EVENTS.each do |event|
+        define_method(event) { |*args, **options| @events << [event, args, options] }
+      end
+
+      def self.collect(file)
+        facts = new
+        Collector.new(facts, file).visit(file.result.value)
+        facts.events.freeze
+      end
+    end
+
     attr_reader :declarations
 
     def initialize(sources, possible_names: [])
@@ -40,7 +59,13 @@ module Declscope
       @pending_visibility = {}
       @visibility_sites = Hash.new { |h, k| h[k] = [] }
       @seen_initializers = Set.new
-      sources.each { |file| Collector.new(self, file).visit(file.result.value) }
+      sources.each do |file|
+        file.facts.each do |event, args, options|
+          # Declarations are mutable, so each index replays its own copy.
+          args = [args.first.dup] if event == :declare
+          public_send(event, *args, **options)
+        end
+      end
       @pending_visibility.each { |key, value| visibility(*key, value) }
       @resolver = Resolver.new(@modules, @edges, @definitions, @constants)
       @declarations = (@definitions.values.flat_map(&:values) + @constants.values)

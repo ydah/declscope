@@ -54,6 +54,13 @@ module Declscope
     def resolve(site)
       return resolve_constant(site) if site.kind == :constant
 
+      @resolved ||= {}
+      @resolved[[site.owner, site.level, site.name, site.kind, site.via]] ||= resolve_member(site)
+    end
+
+    private
+
+    def resolve_member(site)
       key = [site.owner, site.level]
       if site.via == :included
         dependents = @children[[site.owner, :instance]].map { |child, _| [child, :singleton] }
@@ -70,8 +77,6 @@ module Declscope
       end
       results
     end
-
-    private
 
     def add_edge(owner, kind, raw, parents)
       target = resolve_module(raw, parents)
@@ -119,6 +124,12 @@ module Declscope
     end
 
     def resolve_constant(site)
+      @constant_uses ||= {}.compare_by_identity
+      memo = @constant_uses[site.parents] ||= {}
+      memo[[site.owner, site.name]] ||= find_constant(site)
+    end
+
+    def find_constant(site)
       prefix, separator, name = site.name.rpartition("::")
       if separator.empty?
         site.parents.each do |owner, _|
@@ -140,17 +151,29 @@ module Declscope
     end
 
     def lookup(key, site)
-      search = chain(key)
-      if site.via == :super
-        position = search.index([site.owner, site.level])
-        return unless position
+      return search(key, site) if site.via == :super
 
-        search = search.drop(position + 1)
-      elsif site.kind != :method
-        search = search.reverse_each
+      table(key, site.kind == :method)[site.name]
+    end
+
+    # Every name visible from key: methods from the nearest ancestor, variables from the farthest.
+    def table(key, nearest)
+      @tables ||= {}
+      @tables[[key, nearest]] ||= begin
+        merged = {}
+        ancestors = nearest ? chain(key).reverse_each : chain(key)
+        ancestors.each { |ancestor| (defs = @definitions.fetch(ancestor, nil)) && merged.update(defs) }
+        merged
       end
-      search.each do |ancestor|
-        found = @definitions[ancestor][site.name]
+    end
+
+    def search(key, site)
+      search = chain(key)
+      position = search.index([site.owner, site.level])
+      return unless position
+
+      search.drop(position + 1).each do |ancestor|
+        found = @definitions.fetch(ancestor, nil)&.[](site.name)
         return found if found
       end
       nil

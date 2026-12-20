@@ -3,10 +3,12 @@
 require "prism"
 require_relative "directive"
 require_relative "namespace"
+require_relative "index"
 
 module Declscope
   class Source
-    attr_reader :root, :config_paths, :path, :config, :content, :result, :identity, :directives, :errors, :bindings
+    attr_reader :root, :config_paths, :path, :config, :content, :result, :identity, :directives, :errors, :bindings,
+                :facts
 
     def initialize(root, path, content, config, test, config_paths)
       @config_paths = config_paths
@@ -29,9 +31,16 @@ module Declscope
       @directives = binder.directives
       @identity = binder.identity if binder.identity
       @named = !binder.identity.nil?
+      @own = @identity
+      @empty = result.value.statements.body.empty?
+      @facts = Index::Facts.collect(self)
+      # Facts and directives hold all later analysis needs. Dropping the tree keeps sources small
+      # enough to cache and to pass between processes.
+      @result = nil
     end
 
     def test? = @test
+    def empty? = @empty
     def included? = !@generated
     def namespace = identity.last
     def core? = namespace.empty?
@@ -45,6 +54,8 @@ module Declscope
     def match_subject(subjects)
       return if @named
 
+      @subject = nil
+      @identity = @own
       dir = File.dirname(path)
       config.dig("tests", "roots").each do |from, targets|
         next unless dir == from || dir.start_with?("#{from}/")

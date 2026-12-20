@@ -11,5 +11,16 @@ end
 
 require_relative "../lib/declscope"
 require_relative "../lib/declscope/cli"
+require_relative "../lib/declscope/server"
+
+if ARGV.first == "server"
+  root = Declscope::Project.root
+  trap("INT") { exit }
+  trap("TERM") { exit }
+  Declscope::Server.new(root).serve(ready: ->(path) { warn "declscope: serving #{root} on #{path}" })
+end
+
+status = Declscope::Server.forward(ARGV)
+exit status if status
 
 exit Declscope::CLI.new.run(ARGV)

@@ -10,6 +10,7 @@ class IndexTest < Minitest::Test
   Source = Data.define(:path, :content, :result, :config) do
     def test? = false
     def root = nil
+    def facts = Declscope::Index::Facts.collect(self)
   end
 
   def build(*files, possible_names: [])

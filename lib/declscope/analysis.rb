@@ -28,7 +28,7 @@ module Declscope
       @gem = project.paths.any? { |path| path.end_with?(".gemspec") } if shrink
       @index = Index.new(sources, possible_names: project.excluded_names)
       @sites = @index.declarations.map { |decl| Subject.new(decl, @index.uses(decl), @index) }
-      nonempty = sources.reject { |f| f.result.value.statements.body.empty? }
+      nonempty = sources.reject(&:empty?)
       @multiple = [true, false].to_h do |tests|
         packages = (tests ? nonempty : nonempty.reject(&:test?)).group_by { |file| File.dirname(file.path) }
         [tests, packages.transform_values { |files| files.map(&:identity).uniq.size > 1 }]

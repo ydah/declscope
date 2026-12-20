@@ -51,3 +51,27 @@ On the app and lib copy alone, ordinary analysis found 270 crossings with no
 baseline. One CLI invocation with `--fix` followed by a fresh JSON analysis
 reduced that count to zero. This checks convergence. Runtime output comparisons
 use the executable test fixtures, since the corpus applications are never run.
+
+## Speed after the enhancement work
+
+Measured on 2026-12-20 on arm64 macOS with Ruby 3.4.9 and Prism 2.1.0, on the
+Mastodon app and lib copy above (1,388 sources). The machine's load average was
+22 to 26 throughout, so treat the times as upper bounds. Each figure is the
+minimum of ten runs unless stated.
+
+| Step | Time |
+| --- | ---: |
+| Cold project construction (walk, read, parse, bind, collect) | 0.36 s to 0.46 s over three runs |
+| Cold index, resolution and rules | 0.64 s to 0.81 s over three runs |
+| Workspace project after editing one file | 0.12 s |
+| Index replayed from facts after editing one file | 0.18 s |
+| Index, resolution and rules after editing one file | 0.34 s |
+| `check FILE --format json` through `declscope server`, including fix verification | 0.90 s to 1.06 s |
+
+The 200 ms target for one changed file is not met on this machine. Index
+construction and rule checks still run over the whole project.
+
+Two planned speedups did not pay off and were removed. Marshal-loading all
+parsed sources took 0.40 s against 0.33 s to parse, bind and collect them again,
+so neither a disk cache nor forked parsers that send sources back can beat
+parsing in one process. Raw Prism parsing took 0.24 s of that.

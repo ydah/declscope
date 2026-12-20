@@ -89,6 +89,7 @@ module Declscope
     # The narrowest scope that admits every use. Past max_names names, it is shared.
     # Classic scopes are the three spellings that the Go version understands.
     def self.narrowest(uses, max_names: 3, classic: false)
+      return PRIVATE if uses.empty?
       return CLASSIC.find { |scope| uses.all? { |use| scope.admits?(use) } } if classic
 
       principals = uses.flat_map { |use| explain(use) }.uniq
@@ -99,6 +100,7 @@ module Declscope
 
     # Drop every principal that no use needs, in drop order.
     def trim(uses, max_names: 3)
+      return PRIVATE if uses.empty?
       return Scope.narrowest(uses, max_names:) if everyone?
 
       kept = principals.to_a

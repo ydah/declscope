@@ -12,11 +12,17 @@ module Declscope
     # Commands whose arguments name one location, file or module instead of paths to report.
     QUESTIONS = %w[explain contract map].freeze
 
+    # caches: parsed files kept by a long-lived server, by project settings.
+    def initialize(caches: nil)
+      @caches = caches
+    end
+
     def run(argv)
       parse!(argv)
       return 0 if @done
 
-      @project = Project.new(config: @config, tests: @tests, allow_errors: @allow_errors)
+      cache = @caches&.[]([Project.root, @config && File.realpath(@config), @tests])
+      @project = Project.new(config: @config, tests: @tests, allow_errors: @allow_errors, cache:)
       @paths = select_paths(argv)
       @sources = @project.sources.select { |file| selected?(file.path) }
       @project.sources.map { |file| Packs.for(file.config, @project.root) }.uniq

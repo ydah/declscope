@@ -20,8 +20,13 @@ module Declscope
       Dir.pwd
     end
 
-    def initialize(root: Project.root, config: nil, tests: true, allow_errors: false)
+    # cache: a Hash that keeps parsed files between projects of one long-lived process.
+    # overlay: unsaved contents by project-relative path.
+    def initialize(root: Project.root, config: nil, tests: true, allow_errors: false, cache: nil, overlay: {})
       @root = File.realpath(root)
+      @cache, @overlay = cache, overlay
+      @queue = []
+      @pending = []
       @tests = tests
       @paths = []
       @sources = []
@@ -37,6 +42,7 @@ module Declscope
         settings = settings.load(@explicit)
       end
       visit(@root, settings, nil)
+      collect
       paths.uniq!
       sources.reject! do |file|
         next false unless failures.key?(File.dirname(file.path))
@@ -50,6 +56,63 @@ module Declscope
     end
 
     private
+
+    Job = Data.define(:relative, :content, :settings, :test, :config_paths)
+
+    def collect
+      parsed(@queue).each_with_index do |file, i|
+        if file.is_a?(Source) && file.included?
+          sources << file
+        else
+          remember_names(@queue[i].content)
+        end
+      end
+      included = sources.to_set(&:path)
+      @pending.each do |cancelled, only, jobs|
+        next if jobs.any? { |job| included.include?(job.relative) }
+
+        errors << [cancelled.first, 1, "filter.only stated in #{only.dir} matches " \
+                 "#{cancelled.size} file(s) here, but an only above it removes them all, so this package is read as empty"]
+      end
+    end
+
+    # Sources or errors in queue order.
+    def parsed(queue)
+      queue.map do |job|
+        hit = @cache&.[](job.relative)
+        hit = nil unless hit&.first == job
+        result = hit ? hit[1] : build(job)
+        if @cache && result.is_a?(Source)
+          @cache[job.relative] = [job, result, @stats&.delete(job.relative) || hit&.[](2)]
+        end
+        next result unless result.is_a?(Error)
+        raise result unless @allow_errors
+
+        failures[File.dirname(job.relative)] ||= result.message
+        nil
+      end
+    end
+
+    # With a cache, an unchanged stat reuses the cached content instead of reading the file.
+    def read(relative, path)
+      return File.binread(path) unless @cache
+
+      stat = File.stat(path)
+      key = [stat.mtime, stat.size, stat.ino]
+      hit = @cache[relative]
+      # Like git's racy check, trust the stat only once the file is older than timestamp granularity.
+      return hit.first.content if hit && hit[2] == key && stat.mtime < Time.now - 2
+
+      @stats ||= {}
+      @stats[relative] = key
+      File.binread(path)
+    end
+
+    def build(job)
+      Source.new(root, job.relative, job.content, job.settings, job.test, job.config_paths)
+    rescue Error => e
+      e
+    end
 
     def discover(dir, stem)
       %w[yaml yml].each do |extension|
@@ -77,14 +140,14 @@ module Declscope
       settings = settings.merge("baseline" => baseline) if baseline
 
       cancelled = []
-      accepted = false
+      jobs = []
       filters = config.filters
       nearest_only = filters.reverse_each.find(&:restricted?)
       each_source_path(dir, config, baseline) do |path, template|
         relative = path.delete_prefix(File.join(root, ""))
         test = settings.dig("tests", "patterns").any? { |glob| File.fnmatch?(glob, relative, File::FNM_PATHNAME) }
         paths << path
-        content = File.binread(path)
+        content = @overlay.fetch(relative) { read(relative, path) }
         next remember_names(content) if template || (test && !@tests)
 
         packages[File.dirname(relative)] = config
@@ -96,18 +159,10 @@ module Declscope
           next
         end
 
-        file = parse(relative, content, settings, test, config.paths)
-        if file&.included?
-          accepted = true
-          sources << file
-        else
-          remember_names(content)
-        end
+        jobs << Job.new(relative, content, settings, test, config.paths)
       end
-      return if cancelled.empty? || accepted
-
-      errors << [cancelled.first, 1, "filter.only stated in #{nearest_only.dir} matches " \
-               "#{cancelled.size} file(s) here, but an only above it removes them all, so this package is read as empty"]
+      @queue.concat(jobs)
+      @pending << [cancelled, nearest_only, jobs] unless cancelled.empty?
     end
 
     def each_source_path(dir, config, baseline)
@@ -126,15 +181,6 @@ module Declscope
 
         yield path, template
       end
-    end
-
-    def parse(relative, content, settings, test, config_paths)
-      Source.new(root, relative, content, settings, test, config_paths)
-    rescue Error => e
-      raise unless @allow_errors
-
-      failures[File.dirname(relative)] ||= e.message
-      nil
     end
 
     def remember_names(content)
