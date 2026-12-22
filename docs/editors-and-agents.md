@@ -1,0 +1,52 @@
+# Editors and agents
+
+## Editors
+
+`bundle exec declscope lsp` is a language server over stdio. It publishes
+diagnostics for unsaved buffers, offers the narrowest scope and `shared` as
+quick fixes, explains a use or declaration on hover and lists cross-file uses as
+references. Point any LSP client at the command with the project as its root.
+With Ruby LSP, the
+[ruby-lsp-declscope](https://github.com/ydah/declscope/tree/master/ruby-lsp-declscope)
+add-on shows the same hover. The
+[RuboCop plugin](https://github.com/ydah/rubocop-declscope) reports and fixes through RuboCop.
+
+## Agents
+
+`bundle exec declscope mcp` serves five read-only MCP tools over stdio:
+`scope_of`, `can_use`, `uses_of`, `check` and `contract`. `check` returns
+proposed directive edits as a diff instead of writing files. Add
+`gem "mcp", "~> 1.14"` to the Gemfile first. For example, register it with
+Claude Code.
+
+```sh
+claude mcp add declscope -- bundle exec declscope mcp
+```
+
+To report crossings right after an agent edits a file, run `check` from a
+post-edit hook. This Claude Code hook in `.claude/settings.json` returns the
+findings to the agent through exit status 2.
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [{
+      "matcher": "Edit|Write",
+      "hooks": [{
+        "type": "command",
+        "command": "f=$(jq -r '.tool_input.file_path'); case \"$f\" in *.rb) bundle exec declscope check \"$f\" >&2 || exit 2;; esac"
+      }]
+    }]
+  }
+}
+```
+
+`bundle exec declscope skill install --agent codex` installs skills for adopting
+declscope, writing code under it and resolving reports.
+
+## Server
+
+Start `bundle exec declscope server` in the project to keep these checks fast.
+Editors, MCP tools and commands then share it, and unsaved buffers stay with
+their editor. Large projects are read with up to four processes. Set
+`DECLSCOPE_WORKERS` to change that.

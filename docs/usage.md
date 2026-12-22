@@ -1,0 +1,130 @@
+# Usage
+
+## Project and paths
+
+The nearest enclosing directory with a Gemfile or gems.rb is the project root.
+Without one, the working directory is the root. Paths limit the reports.
+The index includes callers elsewhere in the project. A rename may edit those files too.
+Review the preview and run the project's tests after applying changes.
+The Go executable and Ruby executable share a name. Use Bundler to select this one.
+
+## Commands and options
+
+| Command or option | Behavior |
+| --- | --- |
+| `--format FORMAT` | Print `text`, `json`, `github` annotations, `sarif` 2.1.0, `gitlab` Code Quality or `rdjson` for reviewdog |
+| `--since REV` | Report only findings whose declaration or use is on a line changed since a git revision, including untracked files |
+| `--no-test` | Skip test files during resolution |
+| `--config PATH` | Use one YAML file in place of configuration discovery |
+| `--fix` | Apply edits after rechecking the proposed changes in memory |
+| `--fix --diff` | Print a unified diff without changing files |
+| `survey [paths]` | Summarize packages, enabled rules, crossings and suppressions. Use `--allow-errors` to list and skip packages with syntax errors |
+| `inspect DIR` | Show namespace edges and declarations in one directory. Both reports accept `--format json` or `--format markdown` |
+| `shrink` | Suggest public methods to review for private visibility. Never edits code |
+| `baseline [paths]` | Regenerate baseline files for the selected packages |
+| `check FILES` | Report findings at the files or reached from them. Use after editing files |
+| `explain PATH:LINE[:COL]` | Show how a use resolves and why it is admitted, or a declaration's scope and uses |
+| `contract FILE` | Summarize a file's private declarations, who uses them and what it borrows |
+| `map MODULE` | Print a Mermaid flowchart of private uses between the files around a module |
+| `snapshot`, `doctor`, `trace merge` | Record and check runtime evidence. See [runtime evidence](runtime-evidence.md) |
+| `server` | Keep the project in memory. Later commands in the project run on it and reread only changed files. Set `DECLSCOPE_SERVER=0` to bypass it |
+| `skill install --agent codex` | Install the Ruby authoring and adoption skills. Preview with `--dry-run` |
+
+## Output and exit status
+
+JSON output is `{"version": 1, "findings": [...]}`. A finding about a declaration also
+carries `declaration`, `scope`, `needs` and `evidence`. [output.schema.json](output.schema.json)
+describes version 1, which only gains optional properties.
+
+Exit statuses are 0 for success, 1 for a read or parse failure, 2 for usage
+or configuration errors, and 3 for findings remaining after any requested fixes.
+Survey and inspect succeed regardless of finding counts.
+
+## Namespaces and directives
+
+A directory is a package. Each file gets a namespace from its snake_case stem.
+A test such as `spec/models/user_spec.rb` looks for `models/user.rb` under
+`app`, `lib`, then the root. Put `# declscope:namespace ../user` at the top of
+`models/user/authentication.rb` to join `models/user.rb`. Use
+`# declscope:core` for a package's unnamed namespace, exempt from naming checks.
+
+Place a directive on the declaration line or in the preceding comment group.
+A blank line between a header group and the first statement gives it file scope.
+The nearest directive wins, from declaration through enclosing class or module
+bodies to the file. Reopening a class starts a new body.
+
+```ruby
+# declscope:shared(test) -- used by fixtures
+private def token = @token
+
+# declscope:ignore boundary,qualify -- legacy mixin contract
+private def normalize(value) = value.strip
+```
+
+`private` permits the same namespace, `shared(test)` also permits tests,
+and `shared` permits any caller. A bare ignore covers every analyzer rule.
+To suppress a shrink candidate, name `overpublic` explicitly.
+
+A scope can also list the principals that may use a declaration. Separate them with commas.
+
+| Principal | Admits uses from |
+| --- | --- |
+| `test` | Test files |
+| `descendants` | Modules whose ancestors include the declaring module: subclasses and classes that include a mixin. Also a mixin that only such classes include, unless `ancestors` covers it |
+| `ancestors` | The reverse: superclasses, included mixins. For a mixin, also what every class that includes it descends from |
+| a namespace | That namespace. Write a namespace in another directory as a relative path, such as `../billing/invoice` |
+
+```ruby
+class ApplicationController
+  private
+
+  # declscope:shared(descendants) -- before_action in each controller
+  def require_user!
+    redirect_to login_path unless current_user
+  end
+end
+
+module User::Authentication
+  # declscope:shared(billing) -- also builds the billing address
+  private def normalize(value) = value.to_s.strip
+end
+```
+
+A boundary fix inserts the narrowest scope that admits every use. It prefers
+`test`, then `descendants`, then `ancestors`, then namespace names. A scope
+that would need more than `rules.scopes.max_names` names becomes `shared`.
+Surplus reports a principal that no use needs.
+
+## Baselines
+
+Run `bundle exec declscope baseline` to record current boundary, surplus, qualify
+and overpublic findings. Pass `--no-shrink` to omit the last group.
+An explicit `baseline` setting names a path relative to its config. Otherwise
+declscope looks up .declscope-baseline.yaml from each directory.
+Use `-o PATH` for one output file. Regeneration replaces the file.
+Use `--merge` to preserve entries for packages outside the run. Entries track
+package, rule, namespace and declaration, so moving code between lines is safe.
+Ignores take precedence. A recorded name blocks automatic renaming.
+
+## Ruby API
+
+`Declscope.analyze` reads the project on disk without applying fixes. It uses the
+same project discovery as the CLI. Pass `root:` to analyze a specific directory.
+
+```ruby
+require "declscope"
+
+result = Declscope.analyze(root: Dir.pwd)
+result.findings.each do |path, findings|
+  findings.each do |finding|
+    puts "#{path}:#{finding.line}:#{finding.column}: [#{finding.rule}] #{finding.message}"
+  end
+end
+```
+
+Both `result.sources` (source text) and `result.findings` (diagnostics) use
+absolute paths as keys. Lines and byte columns start at one. A finding's
+`edit` is either nil or a verified directive insertion or deletion in that file.
+Replace the zero-based byte range `edit.start...edit.finish` with `edit.text`
+only if the file still matches the analyzed source. Renames stay in the CLI.
+Use `result.checksum` to invalidate cached results when project inputs change.
