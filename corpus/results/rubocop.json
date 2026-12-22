@@ -1,0 +1,21 @@
+{
+  "files": 1814,
+  "rules": {
+    "boundary": 370
+  },
+  "fix": {
+    "fixable": 370,
+    "passes": 1,
+    "left_fixable": 0,
+    "new": 0,
+    "invalid": 0
+  },
+  "all_fixes": {
+    "fixable": 418,
+    "passes": 1,
+    "left_fixable": 0,
+    "new": 0,
+    "invalid": 0
+  },
+  "after_baseline": 0
+}

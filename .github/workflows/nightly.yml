@@ -1,0 +1,63 @@
+name: Nightly
+on:
+  schedule:
+    - cron: '17 18 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  prism:
+    name: Prism main branch
+    runs-on: ubuntu-latest
+    env:
+      PRISM_VERSION: main
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: '4.0'
+      - run: bundle install
+      - run: bundle exec rake
+
+  corpus:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write # pushes the branch with changed results
+      pull-requests: write # opens its pull request
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: '4.0'
+      - run: bundle install
+      - run: ruby corpus/fetch.rb "$RUNNER_TEMP/corpora"
+      - name: Analyze
+        run: |
+          set -o pipefail
+          bundle exec ruby corpus/run.rb "$RUNNER_TEMP/corpora" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Open a pull request if results changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.ref_name }}
+        run: |
+          if [ -z "$(git status --porcelain corpus/results)" ]; then exit; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c corpus-results
+          git add corpus/results
+          git commit -m "Update corpus results"
+          gh auth setup-git
+          git push --force origin corpus-results
+          if [ "$(gh pr list --head corpus-results --state open --json number --jq length)" = 0 ]; then
+            gh pr create --base "$BASE" --head corpus-results --title "Update corpus results" \
+              --body "The nightly run found other counts than the recorded ones. Check that each difference is intended."
+          fi

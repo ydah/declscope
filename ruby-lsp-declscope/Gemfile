@@ -7,4 +7,5 @@ gemspec
 gem "declscope", path: ".."
 gem "minitest", "~> 5.25"
 gem "rake", ">= 13.0"
-gem "skill_embed", git: "https://github.com/ydah/skill_embed.git", ref: ENV["CI_SKILL_EMBED_REF"] if ENV["CI_SKILL_EMBED_REF"]
+# Not on rubygems.org yet.
+gem "skill_embed", git: "https://github.com/ydah/skill_embed.git", ref: "de54c9db88681925dcecd99ec8545fd031546c0e"

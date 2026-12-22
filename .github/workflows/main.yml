@@ -19,7 +19,6 @@ jobs:
             prism: '~> 1.7.0'
     env:
       PRISM_VERSION: ${{ matrix.prism }}
-      CI_SKILL_EMBED_REF: de54c9db88681925dcecd99ec8545fd031546c0e
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,8 +38,6 @@ jobs:
       fail-fast: false
       matrix:
         ruby: ['3.3', '3.4', '4.0']
-    env:
-      CI_SKILL_EMBED_REF: de54c9db88681925dcecd99ec8545fd031546c0e
     defaults:
       run:
         working-directory: ruby-lsp-declscope

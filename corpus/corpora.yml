@@ -1,0 +1,22 @@
+# Public code bases the nightly job analyzes, each at a pinned commit.
+mastodon:
+  repository: https://github.com/mastodon/mastodon.git
+  commit: 404178eb7d9a31ea55464c1811dff2eb26fcafe5
+rails:
+  repository: https://github.com/rails/rails.git
+  commit: 9fd9f601e0e294d4d09c333e6e7837a037f10867
+discourse:
+  repository: https://github.com/discourse/discourse.git
+  commit: 2ac79af3b9fb14939d34bb3f7ae25262e368190f
+gitlab:
+  repository: https://gitlab.com/gitlab-org/gitlab.git
+  commit: 76ad39f8754f76753e98aab4710cf9aa5ed7b3f2
+rubocop:
+  repository: https://github.com/rubocop/rubocop.git
+  commit: 653809ce3e19674a1fa62f91ae24919f476983a6
+puma:
+  repository: https://github.com/puma/puma.git
+  commit: 93d85949c0b22221b5e315b19370b92ad0e5de42
+jekyll:
+  repository: https://github.com/jekyll/jekyll.git
+  commit: 97c3bdc822df9d5bea4c269b29a28de5a5e29d70
