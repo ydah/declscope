@@ -36,7 +36,12 @@ local, move it to the caller's file or move the caller into the same namespace.
 Use Ruby 3.3 or newer. Add `gem "declscope", require: false` to your
 application's development dependencies. The gem depends on
 [skill_embed](https://github.com/ydah/skill_embed). Before publication,
-build and install both gems locally as described under Development.
+take both from GitHub.
+
+```ruby
+gem "declscope", git: "https://github.com/ydah/declscope.git", require: false
+gem "skill_embed", git: "https://github.com/ydah/skill_embed.git", require: false
+```
 
 ```sh
 bundle install
@@ -245,7 +250,7 @@ records each project module's ancestors and methods in
 environment unless `snapshot.require` lists files, and gives up after
 `snapshot.timeout` seconds. The application's code runs, so run it explicitly,
 for example in CI. Rails applications should do so: on Active Support and
-Active Model, 95% to 98% of the chains read from syntax match the runtime ones. Analysis then uses the runtime ancestor chains and
+Active Model, 97% of the chains read from syntax match the runtime ones. Analysis then uses the runtime ancestor chains and
 visibility, and adds methods such as those `define_method` creates in a loop.
 Renames become possible below gem ancestors when no ancestor defines the new name.
 
@@ -281,7 +286,7 @@ disagree. Add `--packs` to compare knowledge pack claims with runtime visibility
 diagnostics for unsaved buffers, offers the narrowest scope and `shared` as
 quick fixes, explains a use or declaration on hover and lists cross-file uses as
 references. Point any LSP client at the command with the project as its root.
-With Ruby LSP, the [ruby-lsp-declscope](ruby-lsp-declscope) add-on shows the
+With Ruby LSP, the [ruby-lsp-declscope](https://github.com/ydah/declscope/tree/master/ruby-lsp-declscope) add-on shows the
 same hover.
 
 `bundle exec declscope mcp` serves five read-only MCP tools over stdio:
@@ -313,6 +318,9 @@ findings to the agent through exit status 2.
 ```
 
 Start `bundle exec declscope server` in the project to keep these checks fast.
+Editors, MCP tools and commands then share it, and unsaved buffers stay with
+their editor. Large projects are read with up to four processes. Set
+`DECLSCOPE_WORKERS` to change that.
 `declscope skill install` also installs a skill for resolving reports.
 
 ## Ruby API
@@ -347,15 +355,17 @@ bundle exec exe/declscope --config .declscope-strict.yaml lib
 gem build declscope.gemspec
 ```
 
-Before the first release, build `skill_embed` in its own checkout with
-`gem build skill_embed.gemspec` and install the resulting gem locally.
-Then use `bundle install --local` here with the other dependencies already
-installed. Install the built declscope gem before developing the
-[RuboCop plugin](https://github.com/ydah/rubocop-declscope).
+To check a change against public code bases, fetch them and compare
+`corpus/results` afterwards. `corpus/sample.rb` prints random findings to judge.
+
+```sh
+ruby corpus/fetch.rb tmp/corpora rubocop mastodon
+bundle exec ruby corpus/run.rb tmp/corpora rubocop mastodon
+```
 
 The release workflow expects RubyGems Trusted Publishing for
 `ydah/declscope`, workflow `release.yml`, environment `rubygems` and a tag
 matching `vX.Y.Z`. Publish skill_embed first, then declscope, then the plugin.
 
-See the [port ledger](docs/upstream.md) and [measurements](docs/measurements.md).
+See [what stays stable](docs/stability.md), the [port ledger](docs/upstream.md) and [measurements](docs/measurements.md).
 MIT licensed. See [LICENSE.txt](LICENSE.txt).

@@ -35,9 +35,12 @@ module Declscope
     end
 
     # Bind the evidence to the sources being analyzed. Returns self.
-    def bind(sources)
+    # stale: paths to treat as changed since the recording.
+    def bind(sources, stale: @stale || [])
+      @stale = stale
       @sources = sources.to_h { |file| [file.path, file] }
       @digests = Hash.new { |h, path| h[path] = (file = @sources[path]) && Digest::SHA256.hexdigest(file.content) }
+      stale.each { |path| @digests[path] = :stale }
       self
     end
 

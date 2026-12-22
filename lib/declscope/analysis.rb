@@ -88,10 +88,12 @@ module Declscope
         changes = Fix.changes(selected)
         return if changes.empty?
 
-        paths = unexpected(applied(changes).diagnostics, selected).to_set(&:path)
+        paths = unexpected(applied(changes).diagnostics, selected, changes).flat_map do |d|
+          [d.path, *d.related.map { |use| use[:path] }]
+        end.to_set
         return if paths.empty?
 
-        # Give up the edits in the files where they went wrong, and check the rest again.
+        # Give up the edits in the files that new findings name, and check the rest again.
         suspects = selected.select { |d| d.edits.any? { |edit| paths.include?(edit.file.path) } }
         (suspects.empty? ? selected : suspects).each { |d| d.edits = [] }
       end
@@ -103,10 +105,21 @@ module Declscope
     private
 
     # Findings after the edits that were not there before and left alone.
-    def unexpected(after, selected)
+    def unexpected(after, selected, changes)
       edited = selected.select { |d| d.edits.any? }.to_set.compare_by_identity
       allowed = diagnostics.reject { |d| edited.include?(d) }.map(&:signature).tally
+      if @evidence
+        fixed = edited.to_set(&:signature)
+        outdated = without_evidence_on(changes.keys.map(&:path)).diagnostics.map(&:signature)
+        allowed.merge!(outdated.reject { |signature| fixed.include?(signature) }.tally) { |_, *counts| counts.max }
+      end
       after.reject { |d| (allowed[d.signature] = allowed.fetch(d.signature, 0) - 1) >= 0 }
+    end
+
+    # Any edit outdates the records about its file, and what they hid is not the edit's doing.
+    def without_evidence_on(paths)
+      evidence = Evidence.new(@evidence.snapshot, @evidence.trace).bind(sources, stale: paths)
+      Analysis.new(project, sources:, fixes: false, evidence:)
     end
 
     def analyze(project, sources, evidence)

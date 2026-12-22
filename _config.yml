@@ -1,0 +1,5 @@
+title: declscope for Ruby
+description: Check which Ruby files depend on each other's private declarations
+theme: jekyll-theme-primer
+include: [README.md, docs, CHANGELOG.md]
+exclude: [corpus, exe, lib, pkg, ruby-lsp-declscope, skills, test, vendor, tmp, Gemfile, Gemfile.lock, Rakefile, declscope.gemspec]

@@ -64,6 +64,27 @@ class EvidenceTest < Minitest::Test
     end
   end
 
+  # Editing child.rb outdates the record that hides the crossing into base.rb. That is no fault of the edit.
+  def test_fixes_survive_the_records_they_outdate
+    Dir.mktmpdir do |dir|
+      @root = File.realpath(dir)
+      write("Gemfile", "")
+      write("base.rb", "class Base\n  private def work = 1\nend\n")
+      write("child.rb", "class Child < Base\n  def run = work\n  private def own = 1\nend\n")
+      write("grand.rb", "class Grand < Child; def go = own; end\n")
+      require "digest"
+      FileUtils.mkdir_p(File.join(@root, "tmp/declscope"))
+      write("tmp/declscope/snapshot.json", JSON.generate(
+        "version" => 1, "others" => {},
+        "files" => %w[base.rb child.rb grand.rb].to_h { |f| [f, Digest::SHA256.file(File.join(@root, f)).hexdigest] },
+        "modules" => { "Base" => %w[Base Object], "Child" => %w[Child Object], "Grand" => %w[Grand Child Object] }
+          .transform_values { |chain| { "ancestors" => chain, "singleton" => [], "methods" => {} } }
+      ))
+      found = JSON.parse(cli(3, "--format", "json"))["findings"].map { |d| [d["declaration"], d["fix"]] }
+      assert_equal [["method Child#own", true]], found
+    end
+  end
+
   def test_snapshot_allows_renames_below_gem_ancestors
     Dir.mktmpdir do |dir|
       @root = File.realpath(dir)

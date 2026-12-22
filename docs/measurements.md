@@ -1,5 +1,24 @@
 # Measurements
 
+## Targets
+
+| Goal | Target | Measured |
+| --- | --- | --- |
+| Reports are correct | 95% of a sample | 108 of 110 (98%), judged by a coding agent. A person has yet to confirm it |
+| Ancestor chains match Ruby | 99% | 96.7% and 96.8%. Rails applications should build the snapshot in CI |
+| Crossings that need two or more names | at most 5% per code base | 0% to 4.8% |
+| Whole Mastodon `app/` and `lib/`, cold | 2 s | 1.0 s |
+| The same after editing one file, through the server | 200 ms | 119 ms median, 133 ms at most |
+| 50,000 files, cold, four processes | 60 s | 43 s for 60,736 files |
+| 50,000 files, cached, unchanged | 5 s | 3.0 s |
+| Code bases a baseline clears without configuration | 3 | 7 of 7 |
+| Fixes that break or do not settle | 0 | 0 in 7 code bases |
+
+Sections below give the conditions. Those dated 2026-12-23 ran on arm64 macOS
+with 12 cores and Ruby 4.0.10, under a load average of 3 to 8.
+
+## First port
+
 Measured on 2026-12-19 on arm64 macOS with Ruby 3.4.13 and Prism 2.1.0.
 Each tree was copied into a separate temporary root. No application dependencies
 were installed and no application code was loaded.
@@ -52,74 +71,111 @@ baseline. One CLI invocation with `--fix` followed by a fresh JSON analysis
 reduced that count to zero. This checks convergence. Runtime output comparisons
 use the executable test fixtures, since the corpus applications are never run.
 
-## Speed after the enhancement work
+## Code bases
 
-Measured on 2026-12-20 on arm64 macOS with Ruby 3.4.9 and Prism 2.1.0, on the
-Mastodon app and lib copy above (1,388 sources). The machine's load average was
-22 to 26 throughout, so treat the times as upper bounds. Each figure is the
-minimum of ten runs unless stated.
+Checked on 2026-12-23 with `corpus/run.rb` on the commits in
+[corpora.yml](https://github.com/ydah/declscope/blob/master/corpus/corpora.yml), without configuration. A nightly
+job repeats this. "All fixes" adds strict surplus and unused checks and renames
+with `qualify: always`. Passes are the runs of `--fix` until nothing is left to
+fix. Only one declaration at a time takes a given new name, so Rails, where six
+unrelated classes need the same one, takes six.
 
-| Step | Time |
-| --- | ---: |
-| Cold project construction (walk, read, parse, bind, collect) | 0.36 s to 0.46 s over three runs |
-| Cold index, resolution and rules | 0.64 s to 0.81 s over three runs |
-| Workspace project after editing one file | 0.12 s |
-| Index replayed from facts after editing one file | 0.18 s |
-| Index, resolution and rules after editing one file | 0.34 s |
-| `check FILE --format json` through `declscope server`, including fix verification | 0.90 s to 1.06 s |
+| Code base | Files | Crossings | Fixed | Fixed with all fixes | Passes | Invalid files | After a baseline |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| GitLab | 60,736 | 5,124 | 5,114 | 5,843 | 1 | 0 | 0 |
+| Discourse | 13,504 | 633 | 631 | 1,222 | 1 | 0 | 0 |
+| Rails | 3,582 | 983 | 953 | 1,654 | 6 | 0 | 0 |
+| Mastodon | 3,398 | 270 | 270 | 369 | 1 | 0 | 0 |
+| RuboCop | 1,814 | 370 | 370 | 418 | 1 | 0 | 0 |
+| Puma | 254 | 100 | 100 | 201 | 1 | 0 | 0 |
+| Jekyll | 173 | 15 | 15 | 58 | 1 | 0 | 0 |
 
-The 200 ms target for one changed file is not met on this machine. Index
-construction and rule checks still run over the whole project.
+RuboCop's own suite passed before the fixes, after the default fixes and after
+all fixes: 38,573 examples each time. Active Support and Active Model load with
+the same output after all fixes.
 
-Two planned speedups did not pay off and were removed. Marshal-loading all
-parsed sources took 0.40 s against 0.33 s to parse, bind and collect them again,
-so neither a disk cache nor forked parsers that send sources back can beat
-parsing in one process. Raw Prism parsing took 0.24 s of that.
+The first run found that one fix that did not settle made declscope drop every
+fix, so none applied to Rails or Discourse. Now only the files a new finding
+names keep their code. What did not settle was a directive above a `delegate`
+call, a principal for a file whose name starts with a digit, `shared(test)`
+suggested inside a test file, and one line that declares two things. All four
+are fixed. What remains are directives on a private constant's class, which
+also reach the declarations inside it.
+
+`--since` was compared with full analyses over 128 consecutive commits: 60 of
+RuboCop, 50 of Mastodon and 18 of Discourse. It reported all 16 crossings the
+commits added, and one that was there before on a line a commit changed.
+
+## Speed
+
+Measured on 2026-12-23. "Edit" is one changed file in a process that has the
+project in memory, with fixes verified.
+
+| Project | Cold, fixes verified | Unchanged | Edit, median |
+| --- | ---: | ---: | ---: |
+| Mastodon `app/` and `lib/` | 1.0 s | 32 ms | 54 ms to 89 ms |
+| GitLab | 37 s to 43 s | 3.0 s | 4.2 s to 8.0 s |
+
+`declscope check FILE --format json` through `declscope server`, from process
+start to exit, took 119 ms after an edit on Mastodon at the median of ten and
+133 ms at most. Starting Ruby alone takes 36 ms of that. `declscope --format json`
+on GitLab took 43 s with a peak of 3.0 GB in the main process.
+
+Reading and parsing Discourse took 5.3 s with one process, 3.7 s with two, 2.6 s
+with four and 1.9 s with eight.
+
+The server is the only cache. On GitLab, a file with everything read from the
+sources would be 144 MB and take 6.5 s to load, against 11 s to read them again
+with four processes. With the index and the rules, which need the whole project,
+that leaves about 17 s, too far from 5 s to be worth keeping such a file valid.
 
 ## Relation scope expressiveness
 
-Measured on 2026-12-20 with Ruby 4.0.10. For each private declaration with a
-use from another file, the narrowest scope was computed with no limit on names.
-Mastodon is the app and lib copy above. The Rails libraries are taken from
-rails/rails at 9fd9f601e0e294d4d09c333e6e7837a037f10867.
+Measured on 2026-12-23. For each private declaration with a use from another
+file, the narrowest scope was computed with no limit on names.
 
-| Corpus | Crossing declarations | One relation | Two relations | One name | Two or more names |
+| Code | Crossing declarations | One relation | Two relations | One name | Two or more names |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Mastodon `app/` and `lib/` | 270 | 257 (95.2%) | 2 | 11 | 0 (0.0%) |
-| `activerecord/lib` | 328 | 201 (61.3%) | 4 | 94 | 29 (8.8%) |
-| `actionpack/lib` | 41 | 24 (58.5%) | 0 | 17 | 0 (0.0%) |
-| `activesupport/lib` | 80 | 65 (81.3%) | 2 | 13 | 0 (0.0%) |
-| `activemodel/lib` | 21 | 18 (85.7%) | 0 | 2 | 1 (4.8%) |
+| Mastodon `app/` and `lib/` | 270 | 259 | 3 | 8 | 0 (0.0%) |
+| Rails `activerecord/lib` | 327 | 315 | 12 | 0 | 0 (0.0%) |
+| Rails `activesupport/lib` | 80 | 77 | 2 | 1 | 0 (0.0%) |
+| Rails `actionpack/lib` | 42 | 42 | 0 | 0 | 0 (0.0%) |
+| Rails `activemodel/lib` | 21 | 18 | 0 | 2 | 1 (4.8%) |
+| Discourse `app/` | 88 | 87 | 1 | 0 | 0 (0.0%) |
+| Discourse `lib/` | 230 | 225 | 1 | 4 | 0 (0.0%) |
+| GitLab `app/` | 1,742 | 1,680 | 27 | 28 | 7 (0.4%) |
+| GitLab `lib/` | 775 | 762 | 10 | 3 | 0 (0.0%) |
+| RuboCop `lib/` | 366 | 360 | 2 | 4 | 0 (0.0%) |
 
-Active Record misses the 5% target. Most of its two-name cases are adapter
-modules, such as `PostgreSQL::SchemaStatements`, that call private methods of
-the abstract module, such as `SchemaStatements`. The two modules are siblings:
-neither chain contains the other, although every class that includes the
-adapter module descends from the abstract one. Treating a module as a
-descendant when every class that includes it descends from the owner brings
-Active Record to 1 name and 0 two-name declarations, and Mastodon to 8 and 0.
-That rule is not adopted, because `descendants` is defined by chains.
+With relations decided by ancestor chains alone, Active Record needed two or
+more names for 29 declarations (8.8%). Most were adapter modules, such as
+`PostgreSQL::SchemaStatements`, that call private methods of the abstract module.
+Neither chain contains the other, although every class that includes the adapter
+module descends from the abstract one. Mixins that no chain relates now follow
+the classes that include them.
 
 ## Agreement with the runtime structure
 
-Measured on 2026-12-20 with Ruby 4.0.10 by `declscope snapshot` and
-`declscope doctor` on the Rails libraries above, each loaded with
-`active_support/all` and eager loading. Chains are compared over project
-modules, up to `Object`, leaving out core classes the project only reopens.
+Measured on 2026-12-23 by `declscope snapshot` and `declscope doctor` with every
+loadable file of each library loaded. Chains are compared over project modules,
+up to `Object`, leaving out core classes the project only reopens.
 
-| Corpus | Modules compared | Chains that agree | Method disagreements |
+| Library | Modules compared | Chains that agree | Method disagreements |
 | --- | ---: | ---: | ---: |
-| `activesupport/lib` | 210 | 199 (94.8%) | 162 |
-| `activemodel/lib` | 41 | 40 (97.6%) | 6 |
+| Active Support | 123 | 119 (96.7%) | 107 |
+| Active Model | 126 | 122 (96.8%) | 13 |
 
-Both are below 99%, so Rails applications should build the snapshot in CI. In
-Active Support, 8 of the 11 remaining chains get
-`ToJsonWithActiveSupportEncoder`, which a loop prepends to core classes, and the
-rest are standard library classes. Most method disagreements are methods that
-`class_attribute`, `singleton_class.attr_accessor` and similar calls define, and
-`module_function` methods that are private at runtime. Doctor found one analyzer
-error, now fixed: a mixin inside a concern's `included` block was attached to
-the concern instead of to each class that includes it.
+Both are below 99%, so Rails applications should build the snapshot in CI. Two
+of the remaining eight chains, `Date` and `DateTime`, depend on the order in
+which files load. Two more differ in where a mixin that `Object` and its
+subclasses share appears. Three include `Type.new(...)` with a subclass of
+`Module`, and one leaves out a mixin on a condition in an `included` hook.
+Most method
+disagreements are methods that `class_attribute`, `singleton_class.attr_accessor`
+and similar calls define, and `module_function` methods that are private at runtime.
+
+A concern that includes another leaves it to the class that includes both.
+Doctor counts such a chain as agreeing.
 
 ## Trace overhead
 
@@ -153,42 +209,23 @@ method and uses another took the declaration even with the cursor on the use.
 
 ## Report accuracy
 
-Sampled on 2026-12-21: 30 boundary findings from each corpus, drawn with a fixed
-seed, each checked by reading the declaration, its visibility and the use.
+Boundary findings drawn with a fixed seed, each checked by reading the
+declaration, its visibility and the use. The second sample is
+`corpus/sample.rb ROOT 10 20261223`.
 
-| Corpus | Correct | Wrong |
-| --- | ---: | ---: |
-| Mastodon `app/` and `lib/` | 29 | 1 |
-| `activerecord/lib` | 30 | 0 |
+| Date | Code | Correct | Wrong |
+| --- | --- | ---: | ---: |
+| 2026-12-21 | Mastodon `app/` and `lib/` | 29 | 1 |
+| 2026-12-21 | Rails `activerecord/lib` | 30 | 0 |
+| 2026-12-23 | Discourse | 9 | 1 |
+| 2026-12-23 | GitLab, Rails, RuboCop and Puma, 10 each | 40 | 0 |
 
-That is 59 of 60 (98%). The wrong one reads an instance variable across two
-files that define the same class, `Paperclip::LazyThumbnail`, as alternatives:
-only one of them is ever loaded.
+That is 108 of 110 (98%). Both wrong ones join files that are never loaded
+together: two alternative definitions of `Paperclip::LazyThumbnail`, and two
+scripts that each set `@username` at the top level.
 
 On Active Model, the trace recorded during its tests confirmed 7 of the 21
 static boundary findings and contradicted none. It also showed 26 crossings
 that the syntax misses. Most are calls from a base class to a private method
 that a subclass overrides, such as `Type::Value#cast` calling `cast_value`:
 static resolution stops at the base class's own definition.
-
-## Speed at 50,000 files
-
-Measured on 2026-12-21 with Ruby 4.0.10 on 50,504 parsable Ruby files: the
-installed gems of Ruby 4.0.10, some of Ruby 3.4.9, Mastodon and the Rails
-libraries above. 47,388 files remained after the default exclusions. The load
-average was 10 to 13.
-
-| Step | Time |
-| --- | ---: |
-| Cold project construction | 60.5 s |
-| Cold index, resolution and rules (49,574 findings) | 29.7 s |
-| Workspace project, nothing changed | 6.9 s |
-| Workspace project after editing one file | 8.3 s |
-| Index, resolution and rules after editing one file | 24.5 s |
-| `declscope --format json`, end to end | 186 s, 8.6 GB peak RSS |
-
-Neither target is met: 60 seconds cold and 5 seconds with a warm cache. Before
-the narrowest scope was computed lazily, index, resolution and rules took 80 to
-93 seconds. Parsing takes a fifth of project construction, reading files an
-eighth and recording uses a tenth. Warm runs still rebuild the index and check
-every declaration.
