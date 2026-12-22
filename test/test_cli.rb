@@ -126,6 +126,16 @@ class CLITest < Minitest::Test
     git.call("add", ".")
     assert_includes cli(3, "--since", "HEAD"), "A#work"
     cli(2, "--since", "no-such-rev")
+
+    # Settings of the user's git must not hide a path.
+    git.call("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "use")
+    git.call("config", "diff.mnemonicPrefix", "true")
+    write("c.rb", "class C < A; end\n")
+    write("\u00e9.rb", "class E < A; end\n")
+    git.call("add", ".")
+    git.call("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "more")
+    write("\u00e9.rb", "class E < A; def call = work; end\n")
+    assert_includes cli(3, "--since", "HEAD"), "\u00e9.rb:1"
   end
 
   def test_explain_contract_and_map

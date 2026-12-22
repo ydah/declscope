@@ -57,7 +57,13 @@ module Declscope
 
     # Subjects for the declarations in one file.
     def sites_in(path)
-      @sites[path] ||= @index.declarations_in(path).map { |decl| Subject.new(decl, @index.uses(decl), @index) }
+      @sites[path] ||= begin
+        sites = @index.declarations_in(path).map { |decl| Subject.new(decl, @index.uses(decl), @index) }
+        sites.group_by { |site| site.decl.start.start_line }.each_value do |line|
+          line.each { |site| site.line = line } if line.size > 1
+        end
+        sites
+      end
     end
 
     def site_of(decl) = sites_in(decl.file.path).find { |site| site.decl.equal?(decl) }
@@ -78,20 +84,30 @@ module Declscope
 
     # Validate exactly the edits selected by the caller, including interactions across rules.
     def verify(selected = diagnostics)
-      changes = Fix.changes(selected)
-      return if changes.empty?
+      5.times do
+        changes = Fix.changes(selected)
+        return if changes.empty?
 
-      after = applied(changes).diagnostics
-      edited = selected.select { |d| d.edits.any? }.to_set.compare_by_identity
-      allowed = diagnostics.reject { |d| edited.include?(d) }.map(&:signature).tally
-      return if after.all? { |d| (allowed[d.signature] = allowed.fetch(d.signature, 0) - 1) >= 0 }
+        paths = unexpected(applied(changes).diagnostics, selected).to_set(&:path)
+        return if paths.empty?
 
+        # Give up the edits in the files where they went wrong, and check the rest again.
+        suspects = selected.select { |d| d.edits.any? { |edit| paths.include?(edit.file.path) } }
+        (suspects.empty? ? selected : suspects).each { |d| d.edits = [] }
+      end
       selected.each { |d| d.edits = [] }
     rescue Error
       selected.each { |d| d.edits = [] }
     end
 
     private
+
+    # Findings after the edits that were not there before and left alone.
+    def unexpected(after, selected)
+      edited = selected.select { |d| d.edits.any? }.to_set.compare_by_identity
+      allowed = diagnostics.reject { |d| edited.include?(d) }.map(&:signature).tally
+      after.reject { |d| (allowed[d.signature] = allowed.fetch(d.signature, 0) - 1) >= 0 }
+    end
 
     def analyze(project, sources, evidence)
       @broken = true

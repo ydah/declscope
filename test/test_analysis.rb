@@ -118,6 +118,33 @@ class AnalysisTest < Minitest::Test
     assert_equal ["shared(descendants)"], results.map { |d| d.subject.needed.to_s }
   end
 
+  # Each case once made a fix that did not settle, and with it every other fix of the run was dropped.
+  def test_fixes_settle
+    { "shared(caller)" => { "kit_test.rb" => "class Kit\n  private def go = 1\nend",
+                            "caller_test.rb" => "class Kit; def run = go; end" },
+      "shared(20180917_create)" => { "a.rb" => "class A\n  private def go = 1\nend",
+                                     "20180917_create.rb" => "class A; def run = go; end" },
+      "shared(descendants)" => { "a.rb" => "class A\n  delegate :go, to: :b, private: true\nend",
+                                 "b.rb" => "class B < A; def run = go; end" },
+      "shared(b, c)" => { "a.rb" => "class A\n  private attr_reader :x, :y\nend",
+                          "b.rb" => "class A; def b = x; end", "c.rb" => "class A; def c = y; end" },
+      "shared(b)" => { "a.rb" => "class A\n  private\n  def go = @go ||= 1\nend",
+                       "b.rb" => "class A; def run = go; end" } }.each do |scope, files|
+      edits = analyze(files).flat_map(&:edits).uniq
+      assert_equal ["# declscope:#{scope}"], edits.map { |e| e.text.strip }
+      path = edits.first.file.path
+      assert_empty analyze(files.merge(path => Declscope::Fix.changes([Struct.new(:edits).new(edits)]).values.first))
+    end
+  end
+
+  def test_a_fix_that_does_not_settle_leaves_the_others
+    files = { "a.rb" => "class A\n  class Low\n    private def go = 1\n    def run = go\n  end\n  private_constant :Low\nend",
+              "b.rb" => "class A; X = Low; end", "c.rb" => "class C\n  private def go = 1\nend",
+              "d.rb" => "class D < C; def run = go; end" }
+    fixed = analyze(files).to_h { |d| [d.path, d.edits.any?] }
+    assert_equal({ "a.rb" => false, "c.rb" => true }, fixed)
+  end
+
   def test_surplus_reports_a_name_without_uses
     results = analyze("base.rb" => "class Base\n  # declscope:shared(descendants, billing)\n  private def work = 1\nend",
                       "child.rb" => "class Child < Base; def run = work; end",

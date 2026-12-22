@@ -92,6 +92,7 @@ module Declscope
       when Prism::CallNode
         return false if node.receiver && !node.receiver.is_a?(Prism::SelfNode)
         return true if %i[attr attr_reader attr_writer attr_accessor define_method].include?(node.name)
+        return true if packs.macro(node.name)&.defines
 
         %i[public private protected private_class_method public_class_method module_function].include?(node.name) &&
           node.arguments&.arguments&.any? { |arg| declaration?(arg) }
@@ -99,6 +100,8 @@ module Declscope
         /\A(?:class_variable|instance_variable|constant(?:_path)?)_(?:\w+_)?(?:write|target)_node\z/.match?(node.type)
       end
     end
+
+    def packs = @packs ||= Packs.for(@source.config, @source.root)
 
     def validate(directive, line)
       name, argument = directive.name, directive.argument

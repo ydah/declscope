@@ -86,8 +86,8 @@ module Declscope
       end.max_by { |u| site.admits?(u) ? 1 : 0 }
       access = site.access(use)
       allowed = site.scope.admits?(access)
-      needs = allowed ? site.scope : Scope.narrowest(site.accesses + [access], max_names: site.max_names,
-                                                                            classic: site.classic?)
+      needs = allowed ? site.scope : Scope.narrowest(site.line_accesses + site.nameable([access]),
+                                                              max_names: site.max_names, classic: site.classic?)
       { declaration: site.key, scope: site.scope.to_s, allowed:, relation: relation(access),
         directive: allowed ? nil : "# declscope:#{needs}" }
     end

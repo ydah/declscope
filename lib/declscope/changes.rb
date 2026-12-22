@@ -14,7 +14,8 @@ module Declscope
       @prefix = Pathname.new(File.realpath(root)).relative_path_from(File.realpath(top)).to_s
       @lines = Hash.new { |h, k| h[k] = Set.new }
       path = nil
-      git(root, "diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-renames", revision, "--", ".").each_line do |line|
+      git(root, "diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-renames",
+          "--src-prefix=a/", "--dst-prefix=b/", revision, "--", ".").each_line do |line|
         case line
         when %r{\A\+\+\+ (?:b/(.*)|/dev/null)$} then path = Regexp.last_match(1) && relative(Regexp.last_match(1))
         when /\A@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/
@@ -48,7 +49,7 @@ module Declscope
     end
 
     def git(root, *args)
-      out, err, status = Open3.capture3("git", "-C", root, *args)
+      out, err, status = Open3.capture3("git", "-C", root, "-c", "core.quotePath=false", *args)
       raise ArgumentError, "--since: #{err.strip}" unless status.success?
 
       out

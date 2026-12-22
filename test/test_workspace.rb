@@ -183,6 +183,9 @@ end
 class ServerTest < Minitest::Test
   EXE = File.expand_path("../exe/declscope", __dir__)
 
+  def setup = @setting = ENV.delete("DECLSCOPE_SERVER")
+  def teardown = ENV["DECLSCOPE_SERVER"] = @setting
+
   def test_cli_forwards_to_a_running_server
     Dir.mktmpdir do |dir|
       root = File.realpath(dir)

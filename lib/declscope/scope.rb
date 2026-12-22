@@ -17,7 +17,7 @@ module Declscope
     EVERYONE = :everyone
     # Names drop at 1: relations describe intent and survive new subclasses.
     DROP_ORDER = { test: 0, ancestors: 2, descendants: 3 }.freeze
-    NAME = %r{\A(?:[[:alnum:]_.-]+/)*[a-z][a-z0-9]*(?:_[a-z0-9]+)*\z}
+    NAME = %r{\A(?:[[:alnum:]_.-]+/)*[a-z0-9]+(?:_[a-z0-9]+)*\z}
 
     attr_reader :principals
 

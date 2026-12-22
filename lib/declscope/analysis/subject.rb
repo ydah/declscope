@@ -8,6 +8,8 @@ module Declscope
                  ivar: "instance_variables", cvar: "instance_variables" }.freeze
     attr_reader :decl, :uses, :chain, :directives, :scope, :default, :outside, :accesses
     attr_accessor :qualify
+    # Every declaration that starts on this line. A directive above it binds to all of them.
+    attr_writer :line
 
     def initialize(decl, uses, index)
       @decl = decl
@@ -25,7 +27,11 @@ module Declscope
       @accesses = outside.map { |use| access(use) }
     end
 
-    def needed = @needed ||= Scope.narrowest(accesses, max_names:, classic: classic?)
+    def needed = @needed ||= Scope.narrowest(line_accesses, max_names:, classic: classic?)
+
+    # What a directive on this line must admit. In a test file it cannot name the test principal.
+    def line_accesses = @line_accesses ||= nameable(@line ? @line.flat_map(&:accesses) : accesses)
+    def nameable(accesses) = file.test? ? accesses.map { |access| access.with(from_test: false) } : accesses
 
     def file = decl.file
     def rules = file.config["rules"]
@@ -39,16 +45,16 @@ module Declscope
     # The narrowest scope inside the written one that still admits every use.
     def sufficient
       @sufficient ||= if classic? || (scope.classic? && fix_scope == "shared")
-                        Scope.narrowest(accesses, classic: true)
+                        Scope.narrowest(line_accesses, classic: true)
                       else
-                        scope.trim(accesses, max_names:)
+                        scope.trim(line_accesses, max_names:)
                       end
     end
 
     def surplus? = sufficient != scope && sufficient <= scope
 
     # The scope a boundary fix inserts.
-    def insertion = fix_scope == "shared" ? Scope.narrowest(accesses, classic: true) : needed
+    def insertion = fix_scope == "shared" ? Scope.narrowest(line_accesses, classic: true) : needed
     def fix_scope = rules.dig("scopes", "fix_scope")
 
     # The module whose lineage relation scopes follow. A class constant stands for its class.
@@ -68,17 +74,19 @@ module Declscope
       end
     end
 
-    # A namespace's name as seen from a declaration's file. Core namespaces have no name.
+    # A namespace's name as seen from a declaration's file. Core namespaces have no name, and
+    # some paths cannot be spelled in a directive.
     def self.principal(file, identity)
       dir, namespace = identity
       return if namespace.empty?
 
       base = File.dirname(file.path)
-      return namespace if dir == base
+      return namespace[Scope::NAME] if dir == base
 
       @relative ||= {}
       relative = @relative[[dir, base]] ||= Pathname.new(dir).relative_path_from(base).to_s
-      "#{relative}/#{namespace}"
+      name = "#{relative}/#{namespace}"
+      name if name.match?(Scope::NAME)
     end
 
     def self.identity(file, name)
