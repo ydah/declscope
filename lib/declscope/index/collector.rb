@@ -67,6 +67,7 @@ module Declscope
         node.locals.each { |name| @facts.reserve(name) }
         @method = node.name
         @included = nil
+        @includer = node.parameters&.requireds&.first if level == :singleton && node.name == :included
         visit(node.parameters)
         visit(node.body)
       end
@@ -79,6 +80,7 @@ module Declscope
 
           args = local_call(node, args)
         else
+          mixins_into(node, args) if %i[include extend prepend].include?(node.name)
           visit(node.receiver)
           @facts.possible_use(node.name.to_s)
           @facts.dynamic_use(@owner, :all) if @packs.rebind?(node.name) && !args.empty?
@@ -133,6 +135,12 @@ module Declscope
         @level = level
         visit(node.parameters)
         visit(node.body)
+      end
+
+      # A block that receives each module of a literal list.
+      def enter_listed(block, modules)
+        @listed = { block.parameters.parameters.requireds.first.name => modules }
+        enter_block(block, !@method)
       end
 
       def unknown(node)
@@ -250,8 +258,11 @@ module Declscope
         location = path.respond_to?(:name_loc) ? path.name_loc : path.location
         declare(:constant, constant, :singleton, :public, location, node.location, owner)
         @facts.define_module(name, kind)
+        # What Ruby says about its own classes and a project that reopens them does not repeat.
+        @packs.ancestry(name).each { |relation, target| @facts.inherit(name, relation, target, nil) }
         if superclass
-          @facts.inherit(name, :superclass, constant_path(superclass), @nesting)
+          parent = superclass.is_a?(Prism::SelfNode) ? "::#{@owner}" : constant_path(superclass)
+          @facts.inherit(name, :superclass, parent, @nesting)
           dup.enter_superclass(superclass, name)
         end
         dup.enter_body(node.body, name, [[name, node.location.start_line]] + @parents)
@@ -320,6 +331,41 @@ module Declscope
         end
       end
 
+      # Klass.include Mixin outside methods, where loading the file runs it. A resolver finds Klass.
+      # In def self.included(base), base.include Mixin goes to each includer.
+      def mixins_into(node, args)
+        if @includer.is_a?(Prism::RequiredParameterNode) && node.receiver.is_a?(Prism::LocalVariableReadNode) &&
+           node.receiver.name == @includer.name
+          args.reverse_each do |arg|
+            target = constant_path(arg)
+            @facts.inherit(@owner, :"includer_#{node.name}", target, @nesting) if target
+          end
+        end
+        return if @method
+
+        receivers = if node.receiver.is_a?(Prism::LocalVariableReadNode)
+                      @listed&.fetch(node.receiver.name, nil)
+                    elsif !@block && (path = constant_path(node.receiver))
+                      [path]
+                    end
+        receivers&.each do |receiver|
+          args.reverse_each do |arg|
+            target = constant_path(arg)
+            @facts.inherit([receiver], node.name, target, @nesting) if target
+          end
+        end
+      end
+
+      # The modules in [A, B].each { |mod| ... }, if the call is of that form.
+      def listed_modules(node)
+        return unless %i[each reverse_each].include?(node.name) && node.receiver.is_a?(Prism::ArrayNode)
+        return unless node.block.parameters.is_a?(Prism::BlockParametersNode)
+        return unless node.block.parameters.parameters&.requireds&.first.is_a?(Prism::RequiredParameterNode)
+
+        paths = node.receiver.elements.map { |element| constant_path(element) }
+        paths if paths.all?
+      end
+
       def concern_block(self_is, body)
         return dup.enter_included(body) if self_is == :includer_body
 
@@ -375,6 +421,9 @@ module Declscope
       def handle_block(node)
         block = node.block
         return visit(block) unless block.is_a?(Prism::BlockNode)
+
+        listed = listed_modules(node)
+        return dup.enter_listed(block, listed) if listed
 
         self_is = @packs.block(node.name, node.receiver && constant_path(node.receiver))
         if self_is == :instance

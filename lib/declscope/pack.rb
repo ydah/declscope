@@ -13,7 +13,7 @@ module Declscope
     KINDS = %i[method ivar].freeze
 
     attr_reader :name, :version, :gem, :requirement, :rebinds, :macros, :blocks, :reflections,
-                :evaluators
+                :evaluators, :ancestry
 
     def self.define(name, version:, &)
       pack = new(name, version)
@@ -30,7 +30,7 @@ module Declscope
 
       @name, @version = name.to_s, version
       @hooks, @rebinds, @evaluators = [], [], []
-      @macros, @blocks, @reflections = [], [], {}
+      @macros, @blocks, @reflections, @ancestry = [], [], {}, {}
     end
 
     def applies_to(gem:, versions: ">= 0")
@@ -54,6 +54,12 @@ module Declscope
       names.each { |name| @reflections[name] = kind }
     end
 
+    # What a class or module defined outside the project inherits, for projects that reopen it.
+    def inherits(name, superclass: nil, include: [])
+      edges = Array(include).map { |mod| [:include, mod] }
+      @ancestry[name] = superclass ? [[:superclass, superclass], *edges] : edges
+    end
+
     def block(name, self_is:, receivers: nil)
       raise ArgumentError, "unknown self_is #{self_is.inspect}" unless SELVES.include?(self_is)
 
@@ -74,6 +80,7 @@ module Declscope
       { name:, version:, gem:, requirement: requirement&.to_s, hooks: hooks.map(&:to_s).sort,
         rebinds: rebinds.map(&:to_s).sort, evaluators: evaluators.map(&:to_s).sort,
         reflections: reflections.to_a.map { |n, k| [n.to_s, k.to_s] }.sort,
+        ancestry: ancestry.sort.map { |name, edges| [name, edges.map { |edge| edge.map(&:to_s) }] },
         blocks: blocks.map { |b| [b.name.to_s, b.receivers, b.self_is.to_s] },
         macros: macros.map { |m| [m.pattern.is_a?(Regexp) ? m.pattern.source : m.pattern.to_s, m.positional, m.keywords, m.defines, m.private_if] } }
     end

@@ -65,6 +65,7 @@ module Declscope
       @evaluators = @packs.flat_map(&:evaluators).to_set
       @reflections = @packs.map(&:reflections).reduce({}, :merge)
       @blocks = @packs.flat_map(&:blocks)
+      @ancestry = @packs.map(&:ancestry).reduce({}, :merge)
       @macros = @packs.flat_map(&:macros)
       @macro_cache = {}
     end
@@ -72,6 +73,7 @@ module Declscope
     def hook?(name) = @hooks.include?(name)
     def rebind?(name) = @rebinds.include?(name)
     def evaluates?(name) = @evaluators.include?(name)
+    def ancestry(name) = @ancestry.fetch(name, [])
     def reflection(name) = @reflections[name]
     def digest = Digest::SHA256.hexdigest(@packs.map(&:digest).join)
 

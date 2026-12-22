@@ -13,4 +13,11 @@ Declscope::Pack.define("ruby", version: 1) do
   block :define_method, self_is: :instance
   block :new, receivers: %w[Class Module Struct], self_is: :unknown
   block :define, receivers: %w[Data], self_is: :unknown
+
+  %w[Integer Float Rational Complex BigDecimal].each { |name| inherits name, superclass: "Numeric" }
+  %w[Array Hash Range Struct Set Dir IO Enumerator].each { |name| inherits name, include: "Enumerable" }
+  %w[String Numeric Time Date].each { |name| inherits name, include: "Comparable" }
+  inherits "DateTime", superclass: "Date"
+  inherits "File", superclass: "IO"
+  inherits "Class", superclass: "Module"
 end

@@ -100,6 +100,24 @@ class AnalysisTest < Minitest::Test
     assert_equal ["boundary"], analyze(files).map(&:rule)
   end
 
+  # How a class can get a mixin other than by naming it in its own body.
+  def test_mixins_added_from_outside_the_class
+    mixin = "module Sign\n  private def token = 1\nend"
+    { "Host.include Sign" => "class Host; def run = token; end",
+      "[Host, Other].each { |k| k.prepend(Sign) }" => "class Host; def run = token; end\nclass Other; end",
+      "module Hook; def self.included(base) = base.include(Sign); end" => "class Host; include Hook; def run = token; end",
+      "class Sign::Base; include Sign; class Low < self; def run = token; end; end" => "" }.each do |setup, host|
+      results = analyze("sign.rb" => mixin, "setup.rb" => setup, "host.rb" => host)
+      assert_equal ["shared(descendants)"], results.map { |d| d.subject.needed.to_s }, setup
+    end
+  end
+
+  def test_core_classes_a_project_reopens_keep_their_ancestors
+    results = analyze("num.rb" => "class Numeric\n  private def scale = 1\nend",
+                      "int.rb" => "class Integer; def run = scale; end")
+    assert_equal ["shared(descendants)"], results.map { |d| d.subject.needed.to_s }
+  end
+
   def test_surplus_reports_a_name_without_uses
     results = analyze("base.rb" => "class Base\n  # declscope:shared(descendants, billing)\n  private def work = 1\nend",
                       "child.rb" => "class Child < Base; def run = work; end",

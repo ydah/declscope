@@ -82,6 +82,7 @@ module Declscope
     def chain(owner, level) = @resolver.chain([owner, level])
     def children(owner, level) = @resolver.children([owner, level])
     def descends?(owner, ancestor) = owner != ancestor && @resolver.lineage(owner).include?(ancestor)
+    def handed_over(owner) = @resolver.handed_over(owner)
     def relation(owner, holder) = @resolver.relation(owner, holder)
 
     # Files that define or reopen each module.

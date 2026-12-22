@@ -82,6 +82,9 @@ module Declscope
       :ancestor if hosts_lineage(holder).include?(owner)
     end
 
+    # Modules that owner's included hook mixes into its includers.
+    def handed_over(owner) = @deferred.fetch([owner, :instance], []).map { |_, (target, _)| target }
+
     def related(decl)
       key = [decl.owner, decl.level]
       @related ||= {}
@@ -156,9 +159,13 @@ module Declscope
       results
     end
 
+    # owner: a module name, or the constant path of a module in an array. Without parents the edge
+    # is known from a pack and matters only if the project reopens its target.
     def add_edge(owner, kind, raw, parents)
-      target = resolve_module(raw, parents)
+      owner = resolve_module(owner.first, parents) or return if owner.is_a?(Array)
+      target = resolve_module(raw, parents || [])
       unless target
+        return unless parents
         @unknown << owner unless %w[Object BasicObject Kernel].include?(raw) || @runtime.key?([owner, :instance])
         return
       end

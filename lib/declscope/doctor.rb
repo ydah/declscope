@@ -28,7 +28,7 @@ module Declscope
         static = @index.chain(name, :instance).map(&:first).select { |n| @modules.include?(n) }
         runtime = @fresh[name].fetch("ancestors").take_while { |n| !IMPLICIT.include?(n) || static.include?(n) }
                               .select { |n| @modules.include?(n) }
-        { module: name, agree: static == runtime, static:, runtime: }
+        { module: name, agree: static == runtime || deferred?(name, static, runtime), static:, runtime: }
       end
       methods = @fresh.flat_map do |owner, data|
         data.fetch("methods").filter_map do |key, (visibility, path, line)|
@@ -57,6 +57,18 @@ module Declscope
     # A core class or module the project only reopens. Syntax never sees its ancestors.
     def core?(name)
       !name.include?("::") && Object.const_defined?(name) && Object.const_source_location(name) == []
+    end
+
+    # A concern that includes concerns leaves them, and what they hand over, to the class that includes it.
+    def deferred?(name, static, runtime)
+      missing = static - runtime
+      left = missing.select { |mod| concern?(mod) }
+      concern?(name) && static - missing == runtime &&
+        (missing - left - left.flat_map { |mod| @index.chain(mod, :instance).map(&:first) + @index.handed_over(mod) }).empty?
+    end
+
+    def concern?(name)
+      @fresh.dig(name, "singleton")&.any? { |mod, _| mod == "ActiveSupport::Concern" }
     end
 
     def hook?(path, name)

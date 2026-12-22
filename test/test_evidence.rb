@@ -25,7 +25,7 @@ class EvidenceTest < Minitest::Test
       @root = File.realpath(dir)
       write("Gemfile", "")
       write(".declscope.yaml", "snapshot: {require: [app.rb]}")
-      write("app.rb", "%w[helpers base child worker].each { |f| require_relative f }\nBase.include(Helpers)\n")
+      write("app.rb", "%w[helpers base child worker].each { |f| require_relative f }\nBase.send(:include, Helpers)\n")
       write("helpers.rb", "module Helpers\n  private def help = 1\nend\n")
       write("base.rb", <<~RUBY)
         class Base
