@@ -21,7 +21,8 @@ module Declscope
 
   class Analysis
     include Rule
-    attr_reader :sources, :project, :index, :evidence
+    # revision: changes whenever update moves the analysis.
+    attr_reader :sources, :project, :index, :evidence, :revision
 
     # evidence: runtime evidence. By default it is loaded from the project.
     def initialize(project, sources: project.sources, baseline: true, fixes: true, shrink: false,
@@ -106,6 +107,7 @@ module Declscope
 
     # Take over what checks read besides the index. Returns the paths whose checks read a changed part.
     def refresh(project, sources)
+      @revision = @revision.to_i + 1
       @findings = @diagnostics = nil
       @project, @sources = project, sources
       gem = @shrink && project.paths.any? { |path| path.end_with?(".gemspec") }

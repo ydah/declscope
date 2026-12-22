@@ -12,7 +12,8 @@ module RubyLsp
     # Diagnostics stay with `declscope lsp` and RuboCop.
     class Addon < ::RubyLsp::Addon
       # Files besides Ruby sources that change results. Ruby LSP already watches **/*.rb.
-      WATCHED = "{**/.declscope.yaml,**/.declscope.yml,**/.declscope-baseline.json,tmp/declscope/*.json}"
+      WATCHED = "{**/.declscope.yaml,**/.declscope.yml,**/.declscope-baseline.yaml,**/.declscope-baseline.yml," \
+                "Gemfile.lock,gems.locked,tmp/declscope/*.json}"
 
       def activate(global_state, outgoing_queue)
         @workspace = ::Declscope::Workspace.new(root: global_state.workspace_path)

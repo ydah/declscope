@@ -6,6 +6,7 @@ require "fileutils"
 require "declscope/workspace"
 require "declscope/server"
 require "json"
+require "open3"
 
 class WorkspaceTest < Minitest::Test
   CLASSES = %w[Base Child Other Mixin].freeze
@@ -178,7 +179,6 @@ class ServerTest < Minitest::Test
   EXE = File.expand_path("../exe/declscope", __dir__)
 
   def test_cli_forwards_to_a_running_server
-    require "open3"
     Dir.mktmpdir do |dir|
       root = File.realpath(dir)
       File.write(File.join(root, "Gemfile"), "")
@@ -196,7 +196,7 @@ class ServerTest < Minitest::Test
         File.write(File.join(root, "b.rb"), "class B; end\n")
         _, _, status = Open3.capture3(env, RbConfig.ruby, EXE, chdir: root)
         assert_equal 0, status.exitstatus
-        socket = Declscope::Server.socket_path(root)
+        socket = Declscope::Client.socket_path(root)
         assert File.socket?(socket)
         response = UNIXSocket.open(socket) { |s| s.puts("{}"); JSON.parse(s.gets) }
         assert response["error"]
@@ -204,7 +204,46 @@ class ServerTest < Minitest::Test
         Process.kill("TERM", pid)
         Process.wait(pid)
       end
-      refute File.exist?(Declscope::Server.socket_path(root))
+      refute File.exist?(Declscope::Client.socket_path(root))
+    end
+  end
+
+  def test_an_editor_an_agent_and_the_cli_share_a_server
+    Dir.mktmpdir do |dir|
+      root = File.realpath(dir)
+      File.write(File.join(root, "Gemfile"), "")
+      File.write(File.join(root, "a.rb"), "class A\n  private def work = 1\nend\n")
+      File.write(File.join(root, "b.rb"), "class B; end\n")
+      ready = Queue.new
+      thread = Thread.new { Declscope::Server.new(root).serve(ready: ->(path) { ready << path }) }
+      ready.pop
+      input, editor = IO.pipe
+      screen, output = IO.pipe
+      session = Thread.new { Declscope::Client.attach(input:, output:, root:) }
+      send = ->(message) { JSON.generate(message).then { |body| editor.write("Content-Length: #{body.bytesize}\r\n\r\n#{body}") } }
+      receive = -> { JSON.parse(screen.read(screen.gets[/\d+/].to_i.tap { screen.gets })) }
+      uri = "file://#{root}/b.rb"
+      send.call(jsonrpc: "2.0", id: 1, method: "initialize", params: { rootUri: "file://#{root}", capabilities: {} })
+      assert_equal "declscope", receive.call.dig("result", "serverInfo", "name")
+      send.call(jsonrpc: "2.0", method: "textDocument/didOpen",
+                params: { textDocument: { uri:, text: "class B < A; def run = work; end\n" } })
+      assert_equal ["boundary"], receive.call.dig("params", "diagnostics").map { |d| d["code"] }
+
+      # The unsaved buffer stays with the editor.
+      assert_empty Declscope::Client.answer(root, "check", { files: ["b.rb"] })["findings"]
+      _, _, status = Open3.capture3({ "DECLSCOPE_SERVER" => nil }, RbConfig.ruby, EXE, chdir: root)
+      assert_equal 0, status.exitstatus
+      send.call(jsonrpc: "2.0", id: 2, method: "textDocument/hover",
+                params: { textDocument: { uri: }, position: { line: 0, character: 24 } })
+      assert_includes receive.call.dig("result", "contents", "value"), "relation: descendants"
+
+      error = assert_raises(ArgumentError) { Declscope::Client.answer(root, "scope_of", { path: "b.rb", line: 9 }) }
+      assert_equal "no declaration or use at b.rb:9", error.message
+      send.call(jsonrpc: "2.0", method: "exit")
+      assert_equal true, session.value
+    ensure
+      thread&.kill&.join
+      [input, editor, screen, output].compact.each(&:close)
     end
   end
 end

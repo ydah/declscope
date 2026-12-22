@@ -17,6 +17,9 @@ module Declscope
       @analyses = {}
     end
 
+    # A workspace with its own unsaved contents that shares everything else.
+    def session = dup.tap { |copy| copy.overlay = {} }
+
     # Analyze unsaved content in place of the file on disk, by project-relative path.
     def open(path, content) = @overlay[path] = content
     def close(path) = @overlay.delete(path)
@@ -25,15 +28,20 @@ module Declscope
       Project.new(root:, config: @config, tests: @tests, allow_errors:, cache: @cache, overlay: @overlay.dup)
     end
 
-    # The analysis with the given options. The next call moves the same object to the next state.
-    def analyze(project, **options)
-      analysis = @analyses[options]
-      return analysis.update(project) if analysis
+    # The analysis with the given options. Reports and questions use the same one, and the next call
+    # moves it to the next state. Other options are rare and start afresh.
+    def analyze(project, baseline: true, fixes: :directives, shrink: false)
+      fixes = :directives if fixes == true && project.sources.none? { |file| file.config.dig("rules", "naming", "fix") }
+      return Analysis.new(project, baseline:, fixes:, shrink:) unless baseline && fixes == :directives && !shrink
 
-      @analyses[options] = Analysis.new(project, **options)
+      @analyses[:reports] = @analyses[:reports]&.update(project) || Analysis.new(project, fixes:)
     end
 
-    def analysis(fixes: :directives) = analyze(project, fixes:).tap(&:verify)
+    def analysis = analyze(project).tap(&:verify)
     def query = Query.new(analysis)
+
+    protected
+
+    attr_writer :overlay
   end
 end

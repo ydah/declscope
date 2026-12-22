@@ -1,0 +1,44 @@
+# frozen_string_literal: true
+
+require_relative "workspace"
+require_relative "report"
+
+module Declscope
+  # The read-only questions agents ask about a project. Fixes come back as proposed diffs.
+  module Answers
+    NAMES = %w[scope_of can_use uses_of check contract].freeze
+
+    module_function
+
+    # arguments: path, line and column of a location, from, or files, by symbol.
+    # Raises ArgumentError for a question the project cannot answer.
+    def call(workspace, name, arguments)
+      query = workspace.query
+      relative = ->(path) { File.expand_path(path, workspace.root).delete_prefix(File.join(workspace.root, "")) }
+      case name
+      when "scope_of" then query.scope_of(site(query, relative, arguments))
+      when "uses_of" then query.scope_of(site(query, relative, arguments)).slice(:declaration, :scope, :uses)
+      when "can_use" then query.can_use(site(query, relative, arguments), relative.call(arguments.fetch(:from)))
+      when "check" then check(query, arguments.fetch(:files).map(&relative))
+      when "contract"
+        contract = query.contract(relative.call(arguments.fetch(:path)))
+        contract.merge(summary: query.contract_text(contract))
+      else raise ArgumentError, "unknown question #{name}"
+      end
+    end
+
+    def site(query, relative, arguments)
+      path = relative.call(arguments.fetch(:path))
+      query.subject_at(path, arguments.fetch(:line), arguments[:column]) ||
+        raise(ArgumentError, "no declaration or use at #{path}:#{arguments[:line]}")
+    end
+
+    def check(query, files)
+      findings = query.analysis.diagnostics.select do |d|
+        files.include?(d.path) || d.related.any? { |u| files.include?(u[:path]) }
+      end
+      edits = findings.flat_map(&:edits).group_by(&:file).map { |file, group| Fix.diff(file, group) }.join
+      { version: Report::JSON_VERSION, findings: findings.map(&:as_json), proposedDiff: edits }
+    end
+  end
+end

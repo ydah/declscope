@@ -9,14 +9,21 @@ if ARGV.first == "skill"
   exit SkillEmbed::Installer.new(skills, tool_name: "declscope-ruby", version: Declscope::VERSION).intercept(ARGV)
 end
 
+require_relative "../lib/declscope/client"
+
+if ARGV.first == "lsp"
+  exit if Declscope::Client.attach
+elsif (status = Declscope::Client.forward(ARGV))
+  exit status
+end
+
 require_relative "../lib/declscope"
 require_relative "../lib/declscope/cli"
-require_relative "../lib/declscope/server"
 
 if ARGV.first == "mcp"
   require_relative "../lib/declscope/mcp_server"
   root = ARGV[1] == "--root" ? ARGV[2] : Declscope::Project.root
-  Declscope::MCPServer.serve(Declscope::Workspace.new(root:))
+  Declscope::MCPServer.serve(root)
   exit
 end
 
@@ -27,13 +34,11 @@ if ARGV.first == "lsp"
 end
 
 if ARGV.first == "server"
+  require_relative "../lib/declscope/server"
   root = Declscope::Project.root
   trap("INT") { exit }
   trap("TERM") { exit }
   Declscope::Server.new(root).serve(ready: ->(path) { warn "declscope: serving #{root} on #{path}" })
 end
-
-status = Declscope::Server.forward(ARGV)
-exit status if status
 
 exit Declscope::CLI.new.run(ARGV)

@@ -2,6 +2,7 @@
 
 require "pathname"
 require "set"
+require_relative "client"
 require_relative "config"
 require_relative "source"
 require_relative "readers"
@@ -15,12 +16,7 @@ module Declscope
     # excluded: identifiers in each file the analysis leaves out, by path.
     attr_reader :root, :sources, :paths, :excluded, :errors, :failures, :packages
 
-    def self.root
-      Pathname.pwd.ascend do |dir|
-        return dir.to_s if dir.join("Gemfile").file? || dir.join("gems.rb").file?
-      end
-      Dir.pwd
-    end
+    def self.root = Client.root
 
     # cache: a Hash that keeps files between projects of one long-lived process.
     # overlay: unsaved contents by project-relative path.

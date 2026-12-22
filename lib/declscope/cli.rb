@@ -14,17 +14,21 @@ module Declscope
     # Commands whose arguments name one location, file or module instead of paths to report.
     QUESTIONS = %w[explain contract map].freeze
 
-    # caches: parsed files kept by a long-lived server, by project settings.
-    def initialize(caches: nil)
-      @caches = caches
+    # workspaces: returns the workspace a long-lived server keeps for a root and options.
+    def initialize(workspaces: nil)
+      @workspaces = workspaces
     end
 
     def run(argv)
       parse!(argv)
       return 0 if @done
 
-      cache = @caches&.[]([Project.root, @config && File.realpath(@config), @tests])
-      @project = Project.new(config: @config, tests: @tests, allow_errors: @allow_errors, cache:)
+      workspace = @workspaces&.call(File.realpath(Project.root), @config && File.realpath(@config), @tests)
+      @project = if workspace
+                   workspace.project(allow_errors: @allow_errors)
+                 else
+                   Project.new(config: @config, tests: @tests, allow_errors: @allow_errors)
+                 end
       return evidence(argv) if EVIDENCE.include?(@command)
 
       @paths = select_paths(argv)
@@ -33,8 +37,9 @@ module Declscope
               .flat_map(&:warnings).uniq.each { |message| warn "declscope: #{message}" }
       baseline = @command == "baseline"
       fixes = @command == "inspect" ? :preview : [nil, "check"].include?(@command)
-      fixes = false if QUESTIONS.include?(@command)
-      analysis = Analysis.new(@project, baseline: !baseline, fixes:, shrink: @shrink)
+      fixes = !workspace.nil? if QUESTIONS.include?(@command)
+      options = { baseline: !baseline, fixes:, shrink: @shrink }
+      analysis = workspace ? workspace.analyze(@project, **options) : Analysis.new(@project, **options)
       return measure(analysis) if measuring?
       return answer(Query.new(analysis), argv) if QUESTIONS.include?(@command)
 

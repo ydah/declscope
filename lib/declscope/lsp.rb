@@ -7,14 +7,16 @@ require_relative "workspace"
 module Declscope
   # A language server over stdio: diagnostics, scope code actions, hover and cross-file references.
   class LSP
-    def initialize(input: $stdin, output: $stdout)
-      @input, @output = input, output
+    # workspaces: returns a workspace for a root. lock: held while handling a message, for a
+    # workspace that shares its state.
+    def initialize(input: $stdin, output: $stdout, workspaces: ->(root) { Workspace.new(root:) }, lock: Mutex.new)
+      @input, @output, @workspaces, @lock = input, output, workspaces, lock
       @published = []
     end
 
     def run
       while (message = read)
-        response = handle(message)
+        response = @lock.synchronize { handle(message) }
         write(response) if response
         break if message["method"] == "exit"
       end
@@ -45,7 +47,7 @@ module Declscope
     def initialize_server(params)
       uri = params["rootUri"] || (params["workspaceFolders"] || []).first&.fetch("uri")
       root = uri ? path_of(uri) : params["rootPath"] || Project.root
-      @workspace = Workspace.new(root:)
+      @workspace = @workspaces.call(File.realpath(root))
       encodings = params.dig("capabilities", "general", "positionEncodings") || []
       @utf8 = encodings.include?("utf-8")
       { capabilities: { positionEncoding: @utf8 ? "utf-8" : "utf-16",
@@ -66,8 +68,7 @@ module Declscope
     end
 
     def publish
-      @query = @workspace.query
-      groups = @query.analysis.diagnostics.group_by(&:path)
+      groups = refresh.analysis.diagnostics.group_by(&:path)
       (@published - groups.keys).each { |path| notify(path, []) }
       groups.each do |path, findings|
         notify(path, findings.map { |d| diagnostic(d) })
@@ -90,7 +91,14 @@ module Declscope
         message: finding.message, relatedInformation: related }
     end
 
-    def query = @query ||= @workspace.query
+    # Another client of the same server may have moved the shared analysis.
+    def query = @query && @query.analysis.revision == @revision ? @query : refresh
+
+    def refresh
+      @query = @workspace.query
+      @revision = @query.analysis.revision
+      @query
+    end
 
     def hover(params)
       path, line, column = location(params)
