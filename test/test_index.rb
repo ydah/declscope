@@ -7,10 +7,11 @@ require "prism"
 require_relative "../lib/declscope/index"
 
 class IndexTest < Minitest::Test
-  Source = Data.define(:path, :content, :result, :config) do
+  Source = Struct.new(:path, :content, :result, :config) do
     def test? = false
     def root = nil
-    def facts = Declscope::Index::Facts.collect(self)
+    def identity = [".", path]
+    def facts = @facts ||= Declscope::Index::Facts.collect(self)
   end
 
   def build(*files, possible_names: [])
@@ -19,7 +20,7 @@ class IndexTest < Minitest::Test
       assert result.success?, result.errors.map(&:message).join(", ")
       Source.new("#{i}.rb", content, result, {"uses" => {"callbacks" => ["register"]}})
     end
-    @index = Declscope::Index.new(sources, possible_names:)
+    @index = Declscope::Index.new(sources, excluded: { "view.erb" => possible_names })
   end
 
   def declaration(owner, name, level = :instance)

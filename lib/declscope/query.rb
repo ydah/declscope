@@ -10,13 +10,11 @@ module Declscope
     def initialize(analysis)
       @analysis = analysis
       @index = analysis.index
-      @sites = analysis.sites.group_by { |site| site.file.path }
-      @uses = Hash.new { |h, k| h[k] = [] }
-      analysis.sites.each { |site| site.uses.each { |use| @uses[[use.file.path, use.line]] << [use, site] } }
+      @uses = {}
     end
 
     def declaration_at(path, line, column = nil)
-      candidates = @sites.fetch(path, []).select { |site| site.decl.line == line }
+      candidates = sites_in(path).select { |site| site.decl.line == line }
       return candidates.first unless column
 
       candidates.find { |site| covers?(site.decl, column) } || candidates.first
@@ -24,7 +22,7 @@ module Declscope
 
     # Each [use, subject] pair whose use sits at the location.
     def uses_at(path, line, column = nil)
-      pairs = @uses.fetch([path, line], [])
+      pairs = uses_in(path).fetch(line, [])
       return pairs unless column
 
       exact = pairs.select { |use, _| covers?(use, column) }
@@ -34,19 +32,19 @@ module Declscope
     # The subject of the declaration or use under the column, else of any on the line.
     def subject_at(path, line, column = nil)
       if column
-        decl = @sites.fetch(path, []).find { |site| site.decl.line == line && covers?(site.decl, column) }
-        use = @uses.fetch([path, line], []).find { |u, _| covers?(u, column) }
+        decl = sites_in(path).find { |site| site.decl.line == line && covers?(site.decl, column) }
+        use = uses_in(path).fetch(line, []).find { |u, _| covers?(u, column) }
         return decl || use.last if decl || use
       end
       declaration_at(path, line) || uses_at(path, line).first&.last
     end
 
-    def sites_in(path) = @sites.fetch(path, [])
+    def sites_in(path) = source(path) ? analysis.sites_in(path) : []
+    def source(path) = analysis.source(path)
 
     # Uses in path that reach a declaration of another namespace.
     def borrowed(path)
-      @uses.select { |(file, _), _| file == path }.values.flatten(1)
-           .reject { |use, site| use.file.identity == site.file.identity }
+      uses_in(path).values.flatten(1).reject { |use, site| use.file.identity == site.file.identity }
     end
 
     def explain_use(use, site)
@@ -57,7 +55,7 @@ module Declscope
                   []
                 else
                   @index.children(use.owner, use.level).map(&:first)
-                        .select { |child| @index.chain(child, use.level).any? { |owner, _| owner == site.decl.owner } }
+                        .select { |child| @index.chain(child, use.level).any? { |owner, _| owner == site.decl.owner } }.sort
                 end
       { location: location(use), name: use.name, kind: use.kind, owner: use.owner, level: use.level,
         ancestors: chain.map(&:first), through:, declaration: declaration(site),
@@ -78,13 +76,13 @@ module Declscope
 
     # Would a use from path be admitted? If not, which scope would admit it as well.
     def can_use(site, path)
-      file = analysis.sources.find { |source| source.path == path }
+      file = source(path)
       raise ArgumentError, "#{path} is not a source of this project" unless file
 
-      owners = @sites.fetch(path, []).map { |s| s.decl.owner }.uniq
+      owners = sites_in(path).map { |s| s.decl.owner }.uniq
       owners = ["Object"] if owners.empty?
       use = owners.map do |owner|
-        UseSite.new(site.decl.kind, owner, site.decl.name, site.decl.level, file, site.decl.location, [], nil)
+        UseSite.new(site.decl.kind, owner, site.decl.name, site.decl.level, file, site.decl.location, nil, STATIC)
       end.max_by { |u| site.admits?(u) ? 1 : 0 }
       access = site.access(use)
       allowed = site.scope.admits?(access)
@@ -95,7 +93,7 @@ module Declscope
     end
 
     def contract(path)
-      file = analysis.sources.find { |source| source.path == path }
+      file = source(path)
       raise ArgumentError, "#{path} is not a source of this project" unless file
 
       own = sites_in(path).select { |site| site.decl.visibility == :private || site.origin }.map do |site|
@@ -181,6 +179,18 @@ module Declscope
     end
 
     private
+
+    # [use, subject] pairs of one file, by line.
+    def uses_in(path)
+      @uses[path] ||= if source(path)
+                        @index.targets(path).map { |decl| analysis.site_of(decl) }
+                              .sort_by { |site| [site.file.path, site.decl.location.start_offset] }
+                              .flat_map { |site| site.uses.select { |use| use.file.path == path }.map { |use| [use, site] } }
+                              .group_by { |use, _| use.line }
+                      else
+                        {}
+                      end
+    end
 
     def covers?(site, column)
       start = site.location.start_column + 1

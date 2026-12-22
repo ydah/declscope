@@ -21,33 +21,54 @@ module Declscope
 
   class Analysis
     include Rule
-    attr_reader :sources, :sites, :findings, :project, :index, :evidence
+    attr_reader :sources, :project, :index, :evidence
 
-    # evidence: runtime evidence bound to sources. By default it is loaded from the project.
+    # evidence: runtime evidence. By default it is loaded from the project.
     def initialize(project, sources: project.sources, baseline: true, fixes: true, shrink: false,
-                   evidence: Evidence.load(project.root)&.bind(sources))
-      @project, @sources, @fixes = project, sources, fixes
-      @shrink = shrink
-      @evidence = evidence
-      @gem = project.paths.any? { |path| path.end_with?(".gemspec") } if shrink
-      @index = Index.new(sources, possible_names: project.excluded_names, evidence:)
-      @sites = @index.declarations.map { |decl| Subject.new(decl, @index.uses(decl), @index) }
-      nonempty = sources.reject(&:empty?)
-      @multiple = [true, false].to_h do |tests|
-        packages = (tests ? nonempty : nonempty.reject(&:test?)).group_by { |file| File.dirname(file.path) }
-        [tests, packages.transform_values { |files| files.map(&:identity).uniq.size > 1 }]
+                   evidence: Evidence.load(project.root))
+      @baseline, @fixes, @shrink = baseline, fixes, shrink
+      analyze(project, sources, evidence)
+    end
+
+    # Move to a later state of the project, checking again only what the difference reaches.
+    # The outcome equals that of a new analysis. Findings handed out before stay as they were.
+    def update(project, sources: project.sources, evidence: Evidence.load(project.root))
+      return analyze(project, sources, evidence) if @broken || evidence || @evidence || renames?(sources)
+
+      @broken = true
+      dirty = @index.update(sources, project.excluded)
+      stale = refresh(project, sources)
+      if dirty == :all
+        @checked.clear
+        @sites.clear
+      else
+        (dirty | stale).each do |path|
+          @checked.delete(path)
+          @sites.delete(path)
+        end
       end
-      @records = Hash.new { |cache, path| cache[path] = baseline ? Baseline.load(path).to_set : Set.new }
-      @reserved = Set.new
-      @used = {}.compare_by_identity
-      @dependents = {}.compare_by_identity
-      @findings = []
-      sites.each { |site| check(site) }
-      sources.each { |file| check_directives(file) }
-      project.errors.each do |path, line, message|
-        findings << Finding.new(path, line, 1, FILTER, message, [], nil, :reported, [])
+      @broken = false
+      self
+    end
+
+    def source(path) = @index.file(path)
+    def sites = sources.flat_map { |file| sites_in(file.path) }
+
+    # Subjects for the declarations in one file.
+    def sites_in(path)
+      @sites[path] ||= @index.declarations_in(path).map { |decl| Subject.new(decl, @index.uses(decl), @index) }
+    end
+
+    def site_of(decl) = sites_in(decl.file.path).find { |site| site.decl.equal?(decl) }
+
+    def findings
+      @findings ||= begin
+        found = sources.flat_map { |file| @checked[file.path] ||= check_file(file) }.map(&:dup)
+        project.errors.each do |path, line, message|
+          found << Finding.new(path, line, 1, FILTER, message, [], nil, :reported, [])
+        end
+        project.errors.empty? ? found : ordered(found)
       end
-      findings.sort_by! { |d| [d.path, d.line, d.column, d.rule] }
     end
 
     def diagnostics
@@ -59,10 +80,9 @@ module Declscope
       changes = Fix.changes(selected)
       return if changes.empty?
 
-      updated = sources.map { |file| changes.key?(file) ? file.with_content(changes[file]) : file }
-      evidence = @evidence && Evidence.new(@evidence.snapshot, @evidence.trace).bind(updated)
-      after = Analysis.new(@project, sources: updated, fixes: false, evidence:).diagnostics
-      allowed = (diagnostics - selected.select { |d| d.edits.any? }).map(&:signature).tally
+      after = applied(changes).diagnostics
+      edited = selected.select { |d| d.edits.any? }.to_set.compare_by_identity
+      allowed = diagnostics.reject { |d| edited.include?(d) }.map(&:signature).tally
       return if after.all? { |d| (allowed[d.signature] = allowed.fetch(d.signature, 0) - 1) >= 0 }
 
       selected.each { |d| d.edits = [] }
@@ -71,6 +91,88 @@ module Declscope
     end
 
     private
+
+    def analyze(project, sources, evidence)
+      @broken = true
+      @evidence = evidence&.bind(sources)
+      @index = Index.new(sources, excluded: project.excluded, evidence: @evidence)
+      @checked, @sites = {}, {}
+      @reserved = Set.new
+      @records = {}
+      refresh(project, sources)
+      @broken = false
+      self
+    end
+
+    # Take over what checks read besides the index. Returns the paths whose checks read a changed part.
+    def refresh(project, sources)
+      @findings = @diagnostics = nil
+      @project, @sources = project, sources
+      gem = @shrink && project.paths.any? { |path| path.end_with?(".gemspec") }
+      @checked.clear if gem != @gem
+      @gem = gem
+      identities, multiple, records = @identities, @multiple, @records
+      @identities = sources.to_set(&:identity)
+      nonempty = sources.reject(&:empty?)
+      @multiple = [true, false].to_h do |tests|
+        packages = (tests ? nonempty : nonempty.reject(&:test?)).group_by { |file| File.dirname(file.path) }
+        [tests, packages.transform_values { |files| files.map(&:identity).uniq.size > 1 }]
+      end
+      @records = sources.map { |file| file.config["baseline"] }.uniq.to_h do |path|
+        [path, @baseline ? Baseline.records(path) : Baseline::NONE]
+      end
+      renamed = identities != @identities
+      stale = sources.select do |file|
+        path = file.config["baseline"]
+        dir = File.dirname(file.path)
+        (renamed && file.directives.any? { |_, group| group.any? { |d| d.scope&.names&.any? } }) ||
+          multiple&.dig(file.test?, dir) != @multiple.dig(file.test?, dir) || !records[path].equal?(@records[path])
+      end
+      stale.to_set(&:path)
+    end
+
+    # Names a rename fix picks depend on every rename before it.
+    def renames?(sources)
+      @fixes == :preview || (@fixes == true && sources.any? { |file| file.config.dig("rules", "naming", "fix") })
+    end
+
+    # The analysis after changes, a hash of new contents by source. It is kept, so that checking
+    # the fixes again after an edit is as cheap as the edit.
+    def applied(changes)
+      @fixed = (@fixed || {}).select { |file, _| changes.key?(file) }
+      updated = sources.map do |file|
+        next file unless (text = changes[file])
+
+        identity, content, copy = @fixed[file]
+        next copy if identity == file.identity && content == text
+
+        copy = file.with_content(text)
+        @fixed[file] = [file.identity, text, copy]
+        copy
+      end
+      if @evidence
+        evidence = Evidence.new(@evidence.snapshot, @evidence.trace)
+        Analysis.new(project, sources: updated, fixes: false, evidence:)
+      elsif @after
+        @after.update(project, sources: updated, evidence: nil)
+      else
+        @after = Analysis.new(project, sources: updated, fixes: false, evidence: nil)
+      end
+    end
+
+    def ordered(findings)
+      findings.sort_by.with_index { |d, i| [d.path, d.line, d.column, d.rule, i] }
+    end
+
+    # Directives act within their file, so a file's findings depend only on its own checks.
+    def check_file(file)
+      @used = {}.compare_by_identity
+      @dependents = {}.compare_by_identity
+      @found = []
+      sites_in(file.path).each { |site| check(site) }
+      check_directives(file)
+      ordered(@found)
+    end
 
     def check(site)
       site.directives.each { |d| (@dependents[d] ||= []) << site }
@@ -147,7 +249,7 @@ module Declscope
         { path: u.file.path, line: u.line, column: u.column + 1, evidence: u.evidence,
           message: "used here, in namespace #{u.file.namespace.inspect}" }
       end
-      findings << Finding.new(file.path, location.start_line, location.start_column + 1, rule, message,
+      @found << Finding.new(file.path, location.start_line, location.start_column + 1, rule, message,
                               related, key, state, edits, site)
     end
 
@@ -226,7 +328,6 @@ module Declscope
     end
 
     def check_names(file, directive, groups)
-      @identities ||= sources.map(&:identity).to_set
       missing = directive.scope.names.reject { |name| @identities.include?(Subject.identity(file, name)) }
       return if missing.empty?
 
@@ -242,13 +343,13 @@ module Declscope
       chain = @dependents[d]&.first&.chain
       levels = chain ? chain.map(&:last).drop_while { |line| line != target } : [target, nil]
       ignores = levels.flat_map { |line| file.directives[line] }
-      label = loc.slice.partition(" -- ").first.strip
+      label = loc.slice(file.content).partition(" -- ").first.strip
       issue(file, loc.start_line, loc.start_column + 1, UNUSED, "unused #{label}#{reason}", ignores, d, edits)
     end
 
     def issue(file, line, column, rule, message, ignores, except = nil, edits = [])
       state = suppressed?(ignores, rule, except:) ? :ignored : :reported
-      findings << Finding.new(file.path, line, column, rule, message, [], nil, state, edits)
+      @found << Finding.new(file.path, line, column, rule, message, [], nil, state, edits)
     end
   end
 end

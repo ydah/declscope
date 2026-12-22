@@ -3,6 +3,7 @@
 require "prism"
 require "set"
 require_relative "packs"
+require_relative "index/facts"
 require_relative "index/collector"
 require_relative "resolver"
 
@@ -17,9 +18,8 @@ module Declscope
   end
 
   # evidence lists "static" for a use read from syntax and "observed" for one recorded by a trace.
-  UseSite = Data.define(:kind, :owner, :name, :level, :file, :location, :parents, :via, :evidence) do
+  UseSite = Struct.new(:kind, :owner, :name, :level, :file, :location, :via, :evidence) do
     include Site
-    def initialize(kind:, owner:, name:, level:, file:, location:, parents:, via:, evidence: STATIC) = super
     def static? = evidence.include?("static")
     def certain = true
     def from_test = file.test?
@@ -28,68 +28,52 @@ module Declscope
   STATIC = ["static"].freeze
 
   class Index
-    # The index events one file produces. Recording them lets later indexes replay them.
-    class Facts
-      EVENTS = %i[define_module inherit declare visibility use reserve possible dynamic block_rename generated].freeze
-
-      attr_reader :events
-
-      def initialize = @events = []
-
-      EVENTS.each do |event|
-        define_method(event) { |*args, **options| @events << [event, args, options] }
-      end
-
-      def self.collect(file)
-        facts = new
-        Collector.new(facts, file).visit(file.result.value)
-        facts.events.freeze
-      end
+    # excluded: names in files outside the analysis, by path. They may refer to any declaration.
+    def initialize(sources, excluded: {}, evidence: nil)
+      build(sources, excluded, evidence)
     end
 
-    attr_reader :declarations
-
-    def initialize(sources, possible_names: [], evidence: nil)
-      @definitions = Hash.new { |h, key| h[key] = {} }
-      @constants = {}
-      @modules = {}
-      @edges = []
-      @sites = []
-      @possible = Set.new(possible_names)
-      @dynamic = Hash.new { |h, key| h[key] = Set.new }
-      @blocked = Set.new
-      @reserved = Set.new
-      @pending_visibility = {}
-      @visibility_sites = Hash.new { |h, k| h[k] = [] }
-      @seen_initializers = Set.new
-      @module_files = Hash.new { |h, k| h[k] = [] }
-      @evidence = evidence
-      sources.each do |file|
-        @replaying = file
-        file.facts.each do |event, args, options|
-          # Declarations are mutable, so each index replays its own copy.
-          args = [args.first.dup] if event == :declare
-          public_send(event, *args, **options)
-        end
+    # Bring the index to a later set of sources, redoing only what the difference reaches.
+    # Returns the paths whose declarations, uses or relations may have changed, or :all.
+    def update(sources, excluded)
+      if @evidence
+        build(sources, excluded, @evidence)
+        return :all
       end
-      @replaying = nil
-      @pending_visibility.each { |key, value| visibility(*key, value) }
-      @runtime = evidence ? evidence.fresh_modules(@module_files) : {}
-      @by_path = sources.to_h { |file| [file.path, file] }
-      apply_runtime
-      @resolver = Resolver.new(@modules, @edges, @definitions, @constants, runtime: runtime_chains)
-      @declarations = (@definitions.values.flat_map(&:values) + @constants.values)
-                      .sort_by { |d| [d.file.path, d.location.start_offset] }
-      @uses = {}.compare_by_identity
-      @sites.each { |site| connect(site) }
-      @sites.clear
-      observe if evidence
+
+      previous, @files = @files, sources.to_h { |file| [file.path, file] }
+      changed = (previous.keys | @files.keys).select do |path|
+        old, new = previous[path], @files[path]
+        !old.equal?(new) || @identities[path] != new.identity
+      end
+      possible, dynamic = recount(previous, changed, excluded)
+      return Set.new if changed.empty? && possible.empty?
+
+      @identities = @files.transform_values(&:identity)
+      @blocked = @reserved = @declarations = nil
+      dirty = changed.to_set
+      relink = changed.to_set
+      names = replay_changed(previous, changed, dirty, relink)
+      moved, reached = restructure(previous, changed)
+      @resolver.forget unless names.empty?
+      unless names.empty? && reached.empty?
+        segments = moved.to_set { |owner| owner.rpartition("::").last }
+        @files.each do |path, file|
+          facts = file.facts
+          relink << path if facts.names.intersect?(names) || facts.owners.intersect?(reached) ||
+                            facts.prefixes.intersect?(segments)
+        end
+        reached.each { |owner| declared_by(owner) { |decl| dirty << decl.file.path } }
+      end
+      relink(relink, dirty, all: !reached.empty?)
+      possible.each { |name| @definitions.each_value { |own| dirty << own[name].file.path if own.key?(name) } }
+      dynamic ? :all : dirty
     end
 
     # Modules whose structure came from a fresh snapshot.
     def runtime?(owner) = @runtime.key?(owner)
-    def module_files = @module_files
 
+    def file(path) = @files[path]
     def uses(declaration) = @uses.fetch(declaration, [])
     def ancestors(owner) = @resolver.chain([owner, :instance]).map(&:first)
     def mixin?(decl) = @modules[decl.owner] == :module
@@ -99,88 +83,327 @@ module Declscope
     def children(owner, level) = @resolver.children([owner, level])
     def descends?(owner, ancestor) = owner != ancestor && @resolver.lineage(owner).include?(ancestor)
 
+    # Files that define or reopen each module.
+    def module_files
+      files = Hash.new { |h, k| h[k] = [] }
+      @files.each { |path, file| file.facts.modules.each { |name, _| files[name] << path } }
+      files
+    end
+
+    # Methods pack macros claim to generate.
+    def claims = @files.each_value.flat_map { |file| file.facts.claims }
+
+    # Every declaration, by path and position.
+    def declarations = @declarations ||= @files.each_key.flat_map { |path| declarations_in(path) }
+
+    def declarations_in(path)
+      file = @files[path]
+      own = file.facts.members.each_key.filter_map do |owner, level, name|
+        decl = @definitions.dig([owner, level], name)
+        decl if decl && decl.file.equal?(file)
+      end
+      own |= @added.fetch(path, []) unless @added.empty?
+      own.sort_by { |d| [d.location.start_offset, d.name, d.level] }
+    end
+
+    # Declarations of other files, or of its own, that a file uses.
+    def targets(path) = @targets.fetch(path, [])
+
     def uncertain?(decl)
-      @possible.include?(decl.name) || @resolver.related(decl).any? do |owner, _|
-        risks = @dynamic.fetch(owner, [])
-        risks.include?(:all) || risks.include?(decl.kind)
+      return true if @possible.key?(decl.name)
+      return false if @dynamic.empty?
+
+      @resolver.related(decl).any? do |owner, _|
+        @dynamic.key?([owner, :all]) || @dynamic.key?([owner, decl.kind])
       end
     end
 
     def renamable?(decl, new_name)
-      return false if uncertain?(decl) || @possible.include?(new_name) || @blocked.include?(decl.name)
-      return false if @reserved.include?(new_name) || @resolver.unknown?(decl)
+      return false if uncertain?(decl) || @possible.key?(new_name) || blocked.include?(decl.name)
+      return false if reserved.include?(new_name) || @resolver.unknown?(decl)
       return false if @evidence&.defined_names(decl.owner)&.include?(new_name)
       return false if decl.kind == :constant && @modules.key?([decl.owner, decl.name].reject(&:empty?).join("::"))
 
       if decl.kind == :constant
-        return false if @constants.any? { |(_, name), other| !other.equal?(decl) && [decl.name, new_name].include?(name) }
+        @constant_names ||= @definitions.select { |(_, level), _| level == :constant }.flat_map { |_, own| own.keys }.tally
+        return false if @constant_names.key?(new_name) || @constant_names.fetch(decl.name, 0) > 1
       end
 
       @resolver.related(decl).none? do |key|
-        prior = @definitions[key][decl.name]
-        (prior && !prior.equal?(decl)) || @definitions[key].key?(new_name) || @constants.key?([key.first, new_name])
+        own = @definitions.fetch(key, {})
+        prior = own[decl.name]
+        (prior && !prior.equal?(decl)) || own.key?(new_name) || @definitions.dig([key.first, :constant], new_name)
       end
     end
 
-    def define_module(name, kind)
-      @module_files[name] << @replaying.path if @replaying
-      @modules[name] = kind
-    end
-
-    def inherit(owner, kind, raw, parents)
-      @edges << [owner, kind, raw, parents]
-    end
-
-    def declare(decl, initializer: false)
-      key = [decl.owner, decl.level]
-      case decl.kind
-      when :constant
-        @blocked << decl.name if @constants.key?([decl.owner, decl.name])
-        @constants[[decl.owner, decl.name]] ||= decl
-      when :method
-        @blocked << decl.name if @definitions[key].key?(decl.name)
-        @definitions[key][decl.name] = decl
-      else
-        replace = initializer && @seen_initializers.add?([key, decl.name])
-        @definitions[key][decl.name] = decl if replace || !@definitions[key].key?(decl.name)
-      end
-    end
-
+    # Where private :name and similar calls name the declaration, as [file, location].
     def visibility_sites(decl)
-      level = decl.kind == :constant ? :constant : decl.level
-      @visibility_sites.fetch([decl.owner, level, decl.name], [])
-    end
-
-    def visibility(owner, level, name, visibility, site = nil)
-      @visibility_sites[[owner, level, name]] << site if site
-      decl = level == :constant ? @constants[[owner, name]] : @definitions[[owner, level]][name]
-      if decl
-        decl.visibility = visibility
-      else
-        @pending_visibility[[owner, level, name]] = visibility
+      key = [decl.owner, decl.kind == :constant ? :constant : decl.level, decl.name]
+      @member_paths.fetch(key, []).flat_map do |path|
+        file = @files[path]
+        file.facts.members[key].filter_map { |kind, _, location| [file, location] if kind == :visibility }
       end
     end
-
-    def use(site)
-      @sites << site
-      reserve(site.name)
-    end
-
-    def reserve(name) = @reserved << name.to_s
-
-    # A pack macro claims to generate a method with this visibility.
-    def generated(owner, level, name, visibility, macro)
-      (@generated ||= []) << [owner, level, name, visibility, macro]
-    end
-
-    def claims = @generated || []
-    def possible(name) = @possible << name
-    def dynamic(owner, kind) = @dynamic[owner] << kind
-    def block_rename(name) = @blocked << name
 
     private
 
     LEVELS = { "instance" => :instance, "singleton" => :singleton }.freeze
+
+    def build(sources, excluded, evidence)
+      @evidence = evidence
+      @files = sources.to_h { |file| [file.path, file] }
+      @identities = @files.transform_values(&:identity)
+      @blocked = @reserved = @declarations = @constant_names = nil
+      @definitions = {}
+      # Method and variable names, and constant names, that have a declaration.
+      @declared = Hash.new(0)
+      @uses = {}.compare_by_identity
+      @targets = {}
+      @added = {}
+      # Files with events about a member, in path order.
+      @member_paths = {}
+      @files.each { |path, file| file.facts.members.each_key { |key| (@member_paths[key] ||= []) << path } }
+      @member_paths.each_key { |key| replay(key) }
+      @possible, @dynamic, @excluded = {}, {}, {}
+      recount({}, @files.keys, excluded)
+      @modules, edges = structure
+      @runtime = evidence ? evidence.fresh_modules(module_files) : {}
+      apply_runtime
+      @resolver = Resolver.new(@modules, edges, @definitions, runtime: runtime_chains)
+      @files.each_key { |path| link(path) }
+      observe if evidence
+    end
+
+    def structure
+      modules = {}
+      edges = []
+      @files.each_value do |file|
+        file.facts.modules.each { |name, kind| modules[name] = kind }
+        edges.concat(file.facts.edges)
+      end
+      [modules, edges]
+    end
+
+    # Count the names and owners that possible or dynamic uses mention. Returns the names that
+    # appeared or vanished, and whether any dynamic owner did.
+    def recount(previous, changed, excluded)
+      names, owners = Hash.new(0), Hash.new(0)
+      changed.each do |path|
+        [[previous[path], -1], [@files[path], 1]].each do |file, step|
+          next unless file
+
+          file.facts.possible.each { |name| names[name] += step }
+          file.facts.dynamic.each { |owner| owners[owner] += step }
+        end
+      end
+      (@excluded.keys | excluded.keys).each do |path|
+        next if @excluded[path].equal?(excluded[path])
+
+        @excluded[path]&.each { |name| names[name] -= 1 }
+        excluded[path]&.each { |name| names[name] += 1 }
+      end
+      @excluded = excluded
+      [flips(@possible, names), !flips(@dynamic, owners).empty?]
+    end
+
+    def flips(counts, steps)
+      steps.filter_map do |key, step|
+        next if step.zero?
+
+        before = counts.fetch(key, 0)
+        after = before + step
+        after.zero? ? counts.delete(key) : counts[key] = after
+        key if before.zero? || after.zero?
+      end
+    end
+
+    # Replay every member the changed files mention. Returns the names that gained or lost a declaration.
+    def replay_changed(previous, changed, dirty, relink)
+      keys = Set.new
+      changed.each do |path|
+        old, new = previous[path], @files[path]
+        next if old.equal?(new)
+
+        before, after = [old, new].map { |file| file ? file.facts.members : {} }
+        before.each_key do |key|
+          keys << key
+          next if after.key?(key)
+
+          paths = @member_paths[key]
+          paths.delete(path)
+          @member_paths.delete(key) if paths.empty?
+        end
+        after.each_key do |key|
+          keys << key
+          next if before.key?(key)
+
+          paths = (@member_paths[key] ||= [])
+          paths.insert(paths.bsearch_index { |other| other > path } || paths.size, path)
+        end
+      end
+      keys.each_with_object(Set.new) do |key, names|
+        from = @definitions.dig(key.first(2), key.last)&.file&.path
+        change = replay(key)
+        next unless change
+
+        names << key.last if change == :presence
+        @constant_names = nil if change == :presence
+        to = @definitions.dig(key.first(2), key.last)&.file&.path
+        dirty << from if from
+        dirty << to if to
+        # A use at the declaration itself does not count, so a move changes both files' uses.
+        relink.merge([from, to].compact) if from != to
+      end
+    end
+
+    # Decide which declaration a member has. The declaration object survives while the member
+    # exists, so resolutions stay valid. Returns :presence, :content or nil.
+    def replay(key)
+      owner, level, name = key
+      winner = visibility = pending = nil
+      initialized = false
+      @member_paths.fetch(key, []).each do |path|
+        file = @files[path]
+        file.facts.members[key].each do |event, value, initializer|
+          if event == :visibility
+            winner ? visibility = value : pending = value
+            next
+          end
+          replace = case value.kind
+                    when :constant then winner.nil?
+                    when :method then true
+                    else
+                      first = initializer && !initialized
+                      initialized ||= initializer
+                      first || winner.nil?
+                    end
+          winner, visibility = [file, value], value.visibility if replace
+        end
+      end
+      own = @definitions[[owner, level]] ||= {}
+      existing = own[name]
+      unless winner
+        return unless existing
+
+        own.delete(name)
+        @uses.delete(existing)
+        @declared.delete(name) if (@declared[name] -= 1).zero?
+        return :presence
+      end
+      file, template = winner
+      visibility = pending || visibility
+      unless existing
+        own[name] = template.dup.tap { |decl| decl.file, decl.visibility = file, visibility }
+        @declared[name] += 1
+        return :presence
+      end
+      before = existing.to_a
+      template.each_pair { |field, value| existing[field] = value }
+      existing.file, existing.visibility = file, visibility
+      :content unless before.zip(existing.to_a).all? { |a, b| a.equal?(b) || (!a.is_a?(Source) && a == b) }
+    end
+
+    # Rebuild the ancestor chains if a changed file shapes them. Returns the owners whose chain
+    # changed, and those together with every module on such a chain, before or after. A use in a
+    # module may resolve through any module below it.
+    def restructure(previous, changed)
+      same = changed.all? { |path| previous[path]&.facts&.structure == @files[path]&.facts&.structure }
+      return [Set.new, Set.new] if same
+
+      modules = @modules
+      @modules, edges = structure
+      moved = (modules.keys | @modules.keys).reject { |name| modules[name] == @modules[name] }.to_set
+      reached = Set.new
+      @resolver.restructure(@modules, edges).each do |(owner, _), *chains|
+        moved << owner
+        chains.each { |chain| chain.each { |ancestor, _| reached << ancestor } }
+      end
+      [moved, reached.merge(moved)]
+    end
+
+    def declared_by(owner)
+      %i[instance singleton constant].each { |level| @definitions[[owner, level]]&.each_value { |decl| yield decl } }
+      prefix, _, name = owner.rpartition("::")
+      decl = @definitions.dig([prefix, :constant], name)
+      yield decl if decl
+    end
+
+    def relink(paths, dirty, all:)
+      before = {}.compare_by_identity
+      paths.each { |path| @targets.delete(path)&.each { |decl| before[decl] ||= @uses[decl] } }
+      before.each { |decl, uses| @uses[decl] = uses.reject { |use| paths.include?(use.file.path) } if @uses.key?(decl) }
+      paths.select { |path| @files.key?(path) }.sort.each do |path|
+        link(path) { |decl| before[decl] ||= @uses[decl].dup }
+      end
+      before.each do |decl, uses|
+        after = @uses[decl]
+        if after && after.each_cons(2).any? { |a, b| a.file.path > b.file.path }
+          after = @uses[decl] = after.sort_by.with_index { |use, i| [use.file.path, i] }
+        end
+        dirty << decl.file.path if all || uses != after
+        @uses.delete(decl) if after && after.empty?
+      end
+    end
+
+    # Add a file's uses to the declarations they reach. Yields each reached declaration first.
+    def link(path)
+      file = @files[path]
+      reached = {}.compare_by_identity
+      file.facts.references.each do |ref|
+        next unless @declared.key?(ref.base)
+
+        @resolver.resolve(ref).each { |decl| (reached[decl] ||= []) << ref }
+      end
+      return if reached.empty?
+
+      kept = reached.filter_map do |decl, refs|
+        at = decl.location.start_offset if decl.file.equal?(file)
+        sites = refs.flat_map do |ref|
+          ref.positions.each_slice(4).filter_map do |offset, length, line, column|
+            next if offset == at
+
+            UseSite.new(ref.kind, ref.owner, ref.name, ref.level, file, Location.new(offset, length, line, column, line),
+                        ref.via, STATIC)
+          end
+        end
+        next if sites.empty?
+
+        sites = sites.sort_by.with_index { |site, i| [site.location.start_offset, i] } if refs.size > 1
+        list = (@uses[decl] ||= [])
+        yield decl if block_given?
+        list.concat(sites)
+        decl
+      end
+      @targets[path] = kept unless kept.empty?
+    end
+
+    # Names whose declarations are defined twice, reached through super or resolved ambiguously.
+    def blocked
+      @blocked ||= @files.each_value.with_object(Set.new) do |file, names|
+        names.merge(file.facts.blocked)
+        file.facts.members.each do |key, events|
+          next unless %i[method constant].include?(@definitions.dig(key.first(2), key.last)&.kind)
+
+          declared = events.count { |event, _| event == :declare }
+          names << key.last if declared > 1 || (declared == 1 && duplicated?(key))
+        end
+        file.facts.references.each do |ref|
+          names << ref.name if ref.via == :super || (@declared.key?(ref.base) && @resolver.resolve(ref).size > 1)
+        end
+      end
+    end
+
+    def duplicated?(key)
+      paths = @member_paths[key]
+      paths.size > 1 && paths.count { |path| @files[path].facts.members[key].any? { |event, _| event == :declare } } > 1
+    end
+
+    def reserved
+      @reserved ||= @files.each_value.with_object(Set.new) do |file, names|
+        names.merge(file.facts.reserved)
+        file.facts.references.each { |ref| names << ref.name }
+      end
+    end
 
     # T1 wins for visibility, and adds methods only the runtime shows, such as define_method in a loop.
     def apply_runtime
@@ -189,12 +412,15 @@ module Declscope
         data.fetch("methods").each do |key, (visibility, path, line)|
           level, name = key.split(" ", 2)
           level = LEVELS.fetch(level)
-          decl = @definitions[[owner, level]][name]
+          decl = @definitions.dig([owner, level], name)
           if decl
             decl.visibility = visibility.to_sym
-          elsif (file = @by_path[path]) && line && !Packs.for(file.config, file.root).hook?(name.to_sym)
+          elsif (file = @files[path]) && line && !Packs.for(file.config, file.root).hook?(name.to_sym)
             location = line_location(file, line)
-            declare(Declaration.new(:method, owner, name, level, visibility.to_sym, file, location, location, []))
+            decl = Declaration.new(:method, owner, name, level, visibility.to_sym, file, location, location, [])
+            (@definitions[[owner, level]] ||= {})[name] = decl
+            @declared[name] += 1
+            (@added[path] ||= []) << decl
           end
         end
       end
@@ -210,46 +436,36 @@ module Declscope
     # Add calls observed in tests. A call at the same line as a static use adds to that use's evidence.
     def observe
       @evidence.calls.each do |path, line, owner, name, level|
-        file = @by_path[path]
-        decl = @definitions.fetch([owner, LEVELS.fetch(level)], {})[name]
+        file = @files[path]
+        decl = @definitions.dig([owner, LEVELS.fetch(level)], name)
         next unless file && decl && !file.equal?(decl.file)
 
         uses = (@uses[decl] ||= [])
-        if (i = uses.index { |u| u.file.equal?(file) && u.line == line })
-          uses[i] = uses[i].with(evidence: (uses[i].evidence + ["observed"]).uniq)
+        if (use = uses.find { |u| u.file.equal?(file) && u.line == line })
+          use.evidence = (use.evidence + ["observed"]).uniq
         else
-          uses << UseSite.new(kind: :method, owner: enclosing_owner(file, line), name:, level: decl.level, file:,
-                              location: line_location(file, line), parents: [], via: :observed,
-                              evidence: ["observed"])
+          uses << UseSite.new(:method, enclosing_owner(file, line), name, decl.level, file,
+                              line_location(file, line), :observed, ["observed"])
+          @targets[path] = targets(path) | [decl]
         end
       end
     end
 
     def enclosing_owner(file, line)
-      @methods_by_file ||= @declarations.select { |d| d.kind == :method }.group_by(&:file)
-      enclosing = @methods_by_file.fetch(file, []).select do |d|
-        d.start.start_line <= line && d.start.end_line >= line
+      enclosing = declarations_in(file.path).select do |d|
+        d.kind == :method && d.start.start_line <= line && d.start.end_line >= line
       end
       enclosing.max_by { |d| d.start.start_line }&.owner || "Object"
     end
 
     def line_location(file, line)
-      @prism_sources ||= {}
-      source = @prism_sources[file.path] ||= Prism.parse(file.content).source
-      start = source.offsets.fetch(line - 1)
-      text = file.content.byteslice(start..).to_s[/\A[^\n]*/]
+      @lines ||= {}.compare_by_identity
+      offset = 0
+      starts = @lines[file] ||= file.content.b.each_line.map { |text| [offset, text].tap { offset += text.bytesize } }
+      start, text = starts.fetch(line - 1)
+      text = text.chomp
       indent = text[/\A\s*/].bytesize
-      Prism::Location.new(source, start + indent, [text.bytesize - indent, 0].max)
-    end
-
-    def connect(site)
-      targets = @resolver.resolve(site)
-      @blocked << site.name if targets.length > 1 || site.via == :super
-      targets.each do |decl|
-        next if site.file.equal?(decl.file) && site.location.start_offset == decl.location.start_offset
-
-        (@uses[decl] ||= []) << site
-      end
+      Location.new(start + indent, text.bytesize - indent, line, indent, line)
     end
   end
 end

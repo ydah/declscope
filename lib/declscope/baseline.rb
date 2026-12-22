@@ -2,11 +2,28 @@
 
 require "yaml"
 require "tempfile"
+require "set"
 require_relative "rule"
 
 module Declscope
   module Baseline
+    NONE = Set.new.freeze
     module_function
+
+    # The recorded keys as a set, which stays the same object while the file does.
+    def records(path)
+      return NONE unless path && File.exist?(path)
+
+      stat = File.stat(path)
+      key = [stat.mtime, stat.size, stat.ino]
+      @records ||= {}
+      return @records[path].last if @records[path]&.first == key && stat.mtime < Time.now - 2
+
+      set = load(path).to_set
+      set = @records[path].last if @records[path]&.last == set
+      @records[path] = [key, set]
+      set
+    end
 
     def load(path)
       return [] unless path && File.exist?(path)

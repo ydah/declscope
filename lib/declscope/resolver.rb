@@ -2,39 +2,63 @@
 
 module Declscope
   class Resolver
-    # runtime: ancestor chains from a fresh snapshot, by [module, level]. They replace the syntax's.
-    def initialize(modules, edges, definitions, constants, runtime: {})
-      @runtime = runtime
-      @modules = modules
-      @definitions = definitions
-      @constants = constants
-      @chains = {}
-      @children = Hash.new { |h, k| h[k] = [] }
-      @unknown = Set.new
-      @parents = {}
-      @includes = Hash.new { |h, k| h[k] = [] }
-      @prepends = Hash.new { |h, k| h[k] = [] }
-      @deferred = Hash.new { |h, k| h[k] = [] }
-      edges.each { |edge| add_edge(*edge) }
-      apply_deferred unless @deferred.empty?
-      modules.each_key do |owner|
-        %i[instance singleton].each do |level|
-          key = [owner, level]
-          chain(key).each { |ancestor| @children[ancestor] << key }
-        end
-      end
+    # Direct relations of each [module, level], from the syntax.
+    Links = Struct.new(:parents, :includes, :prepends) do
+      def of(key) = [parents[key], includes.fetch(key, nil), prepends.fetch(key, nil)]
+      def keys = parents.keys | includes.keys | prepends.keys
     end
 
+    # definitions: declarations by [owner, level] and name.
+    # runtime: ancestor chains from a fresh snapshot, by [module, level]. They replace the syntax's.
+    def initialize(modules, edges, definitions, runtime: {})
+      @runtime = runtime
+      @definitions = definitions
+      read_edges(modules, edges)
+      place_all
+    end
+
+    # Move to other modules and edges, computing again only the chains the difference reaches.
+    # Returns [key, chain before, chain after] for each chain that changed.
+    def restructure(modules, edges)
+      old_modules, old = @modules, @links
+      read_edges(modules, edges)
+      forget
+      @lineage = @related = nil
+      changed = (old.keys | @links.keys).reject { |key| old.of(key) == @links.of(key) }
+      owners = (modules.keys - old_modules.keys) + (old_modules.keys - modules.keys)
+      changed.concat(owners.product(LEVELS))
+      # Nothing lists a key without a module, such as Object, below the modules on its chain.
+      changed.concat(@chains.keys.reject { |owner, _| modules.key?(owner) })
+      reached = changed.flat_map { |key| [key, *children(key)] }.uniq
+      before = reached.to_h { |key| [key, take(key)] }
+      reached.each { |key| place(key) if modules.key?(key.first) }
+      if @cyclic
+        # A cycle's chains depend on where the walk entered it, so walk everything in order.
+        before = @chains.merge(before)
+        place_all
+      end
+      before.filter_map { |key, chain| [key, chain, chain(key)] if chain && chain != chain(key) }
+    end
+
+    # Drop resolutions after a name gained or lost a declaration. Chains stay.
+    def forget = @resolved = @tables = nil
+
     def chain(key)
-      return @chains[key] if @chains.key?(key)
+      if @chains.key?(key)
+        @cyclic = true if @walking&.include?(key)
+        return @chains[key]
+      end
       return @chains[key] = @runtime[key] if @runtime.key?(key)
 
       # Stop cycles when a guessed constant path points back to a descendant.
       @chains[key] = []
-      result = @parents[key] ? chain(@parents[key]).dup : []
-      @includes[key].each { |mod| insert_chain(result, chain(mod)) }
+      (@walking ||= Set.new) << key
+      parent, includes, prepends = @links.of(key)
+      result = parent ? chain(parent).dup : []
+      includes&.each { |mod| insert_chain(result, chain(mod)) }
       result.unshift(key)
-      @prepends[key].each { |mod| insert_chain(result, chain(mod)) }
+      prepends&.each { |mod| insert_chain(result, chain(mod)) }
+      @walking.delete(key)
       @chains[key] = result.uniq
     end
 
@@ -49,15 +73,16 @@ module Declscope
     def related(decl)
       key = [decl.owner, decl.level]
       @related ||= {}
-      @related[key] ||= (chain(key) + @children[key].flat_map { |child| chain(child) }).uniq
+      @related[key] ||= (chain(key) + children(key).flat_map { |child| chain(child) }).uniq
     end
 
     def unknown?(decl)
       related(decl).any? { |owner, _| @unknown.include?(owner) }
     end
 
+    # Declarations a reference may reach.
     def resolve(site)
-      return resolve_constant(site) if site.kind == :constant
+      return find_constant(site) if site.kind == :constant
 
       @resolved ||= {}
       @resolved[[site.owner, site.level, site.name, site.kind, site.via]] ||= resolve_member(site)
@@ -65,19 +90,46 @@ module Declscope
 
     private
 
+    LEVELS = %i[instance singleton].freeze
+    private_constant :LEVELS
+
+    def read_edges(modules, edges)
+      @modules = modules
+      @unknown = Set.new
+      @links = Links.new({}, {}, {})
+      @deferred = Hash.new { |h, k| h[k] = [] }
+      edges.each { |edge| add_edge(*edge) }
+      apply_deferred unless @deferred.empty?
+    end
+
+    def place_all
+      @chains, @children, @cyclic = {}, {}, false
+      @modules.each_key { |owner| LEVELS.each { |level| place([owner, level]) } }
+    end
+
+    # Compute a chain and enter it below every module on it.
+    def place(key) = chain(key).each { |ancestor| (@children[ancestor] ||= Set.new) << key }
+
+    # Forget a chain and return it.
+    def take(key)
+      chain = @chains.delete(key)
+      chain&.each { |ancestor| @children[ancestor]&.delete(key) }
+      chain
+    end
+
     def resolve_member(site)
       key = [site.owner, site.level]
       if site.via == :included
-        dependents = @children[[site.owner, :instance]].map { |child, _| [child, :singleton] }
+        dependents = children([site.owner, :instance]).map { |child, _| [child, :singleton] }
       else
         found = lookup(key, site)
         return [found] if found
 
-        dependents = @children[key]
+        dependents = children(key)
       end
       results = dependents.filter_map { |child| lookup(child, site) }.uniq(&:object_id)
       if results.empty? && site.kind == :method && site.via != :super
-        fallback = @definitions[["Object", :instance]][site.name]
+        fallback = @definitions.dig(["Object", :instance], site.name)
         results << fallback if fallback
       end
       results
@@ -93,21 +145,23 @@ module Declscope
       when :includer_include, :includer_extend, :includer_prepend
         @deferred[[owner, :instance]] << [kind.to_s.delete_prefix("includer_").to_sym, [target, :instance]]
       when :superclass
-        %i[instance singleton].each { |side| @parents[[owner, side]] = [target, side] }
+        %i[instance singleton].each { |side| @links.parents[[owner, side]] = [target, side] }
       when :extend
-        @includes[[owner, :singleton]] << [target, :instance]
+        link(@links.includes, [owner, :singleton], [target, :instance])
       when :include, :prepend
-        collection = kind == :include ? @includes : @prepends
-        collection[[owner, :instance]] << [target, :instance]
+        link(kind == :include ? @links.includes : @links.prepends, [owner, :instance], [target, :instance])
         class_methods = "#{target}::ClassMethods"
-        @includes[[owner, :singleton]] << [class_methods, :instance] if @modules.key?(class_methods)
+        link(@links.includes, [owner, :singleton], [class_methods, :instance]) if @modules.key?(class_methods)
       end
     end
 
+    def link(table, key, target) = (table[key] ||= []) << target
+
     # A mixin inside a concern's included block goes to each includer, right after the concern.
     def apply_deferred
-      @includes.keys.select { |_, level| level == :instance }.each do |key|
-        @includes[key] = @includes[key].flat_map { |mod| expand_deferred(key, mod, Set[mod]) }
+      includes = @links.includes
+      includes.keys.select { |_, level| level == :instance }.each do |key|
+        includes[key] = includes[key].flat_map { |mod| expand_deferred(key, mod, Set[mod]) }
       end
     end
 
@@ -116,8 +170,8 @@ module Declscope
         case kind
         when :include
           result.concat(expand_deferred(key, target, seen << target)) unless seen.include?(target)
-        when :extend then @includes[[key.first, :singleton]] << target
-        when :prepend then @prepends[key] << target
+        when :extend then link(@links.includes, [key.first, :singleton], target)
+        when :prepend then link(@links.prepends, key, target)
         end
       end
     end
@@ -139,7 +193,7 @@ module Declscope
       return unless raw
 
       unless raw.start_with?("::")
-        parents.each do |owner, _|
+        parents.each do |owner|
           candidate = "#{owner}::#{raw}"
           return candidate if @modules.key?(candidate)
         end
@@ -148,32 +202,28 @@ module Declscope
       name if @modules.key?(name)
     end
 
-    def resolve_constant(site)
-      @constant_uses ||= {}.compare_by_identity
-      memo = @constant_uses[site.parents] ||= {}
-      memo[[site.owner, site.name]] ||= find_constant(site)
-    end
-
     def find_constant(site)
       prefix, separator, name = site.name.rpartition("::")
       if separator.empty?
-        site.parents.each do |owner, _|
-          found = @constants[[owner, name]]
+        site.parents.each do |owner|
+          found = constant(owner, name)
           return [found] if found
         end
         start = site.owner
       elsif prefix.empty?
-        return [@constants[["", name]]].compact
+        return [constant("", name)].compact
       else
         start = resolve_module(prefix, site.parents)
         return [] unless start
       end
       chain([start, :instance]).each do |owner, _|
-        found = @constants[[owner, name]]
+        found = constant(owner, name)
         return [found] if found
       end
-      separator.empty? ? [@constants[["", name]]].compact : []
+      separator.empty? ? [constant("", name)].compact : []
     end
+
+    def constant(owner, name) = @definitions.dig([owner, :constant], name)
 
     def lookup(key, site)
       return search(key, site) if site.via == :super

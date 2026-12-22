@@ -7,18 +7,19 @@ module Declscope
                         public_constant private_constant].freeze
       ATTRS = %i[attr_reader attr_writer attr_accessor].freeze
 
-      def initialize(index, file)
-        @index = index
+      def initialize(facts, file)
+        @facts = facts
         @file = file
         @packs = Packs.for(file.config, file.root)
         @owner = "Object"
         @parents = []
+        @nesting = []
         @level = @def_level = :instance
         @visibility = :private
       end
 
       def visit_program_node(node)
-        node.locals.each { |name| @index.reserve(name) }
+        node.locals.each { |name| @facts.reserve(name) }
         super
       end
 
@@ -41,6 +42,7 @@ module Declscope
       def enter_body(body, owner, parents, def_level = :instance)
         @owner = owner
         @parents = parents
+        @nesting = parents.map(&:first)
         @def_level = def_level
         @level = :singleton
         @visibility = :public
@@ -53,7 +55,7 @@ module Declscope
 
         level = node.receiver ? :singleton : @def_level
         visibility ||= node.receiver ? :public : @visibility
-        @index.dynamic(@owner, :all) if node.name == :method_missing
+        @facts.dynamic_use(@owner, :all) if node.name == :method_missing
         unless @packs.hook?(node.name)
           declare(:method, node.name, level, visibility, node.name_loc, start)
         end
@@ -62,7 +64,7 @@ module Declscope
 
       def enter_method(node, level)
         @level = level
-        node.locals.each { |name| @index.reserve(name) }
+        node.locals.each { |name| @facts.reserve(name) }
         @method = node.name
         @included = nil
         visit(node.parameters)
@@ -78,8 +80,8 @@ module Declscope
           args = local_call(node, args)
         else
           visit(node.receiver)
-          @index.possible(node.name.to_s)
-          @index.dynamic(@owner, :all) if @packs.rebind?(node.name) && !args.empty?
+          @facts.possible_use(node.name.to_s)
+          @facts.dynamic_use(@owner, :all) if @packs.rebind?(node.name) && !args.empty?
         end
         args.each { |argument| visit(argument) }
         handle_block(node) if node.block
@@ -102,13 +104,13 @@ module Declscope
 
       def visit_call_operator_write_node(node)
         if node.receiver.is_a?(Prism::SelfNode)
-          @index.block_rename(node.read_name.to_s)
-          @index.block_rename(node.write_name.to_s)
+          @facts.block_rename(node.read_name.to_s)
+          @facts.block_rename(node.write_name.to_s)
           use(:method, node.read_name, node.message_loc)
           use(:method, node.write_name, node.message_loc)
         else
-          @index.possible(node.read_name.to_s)
-          @index.possible(node.write_name.to_s)
+          @facts.possible_use(node.read_name.to_s)
+          @facts.possible_use(node.write_name.to_s)
           visit(node.receiver)
         end
         visit(node.value)
@@ -125,7 +127,7 @@ module Declscope
       end
 
       def enter_block(node, unknown, level = @level)
-        node.locals.each { |name| @index.reserve(name) }
+        node.locals.each { |name| @facts.reserve(name) }
         @block = true
         @unknown ||= unknown
         @level = level
@@ -150,7 +152,7 @@ module Declscope
       end
 
       def visit_symbol_node(node)
-        @index.possible(node.unescaped)
+        @facts.possible_use(node.unescaped)
       end
       alias visit_string_node visit_symbol_node
 
@@ -231,7 +233,7 @@ module Declscope
       end
 
       def body(node, kind, superclass = nil)
-        node.locals.each { |name| @index.reserve(name) }
+        node.locals.each { |name| @facts.reserve(name) }
         path = node.constant_path
         raw = constant_path(path)
         unless raw
@@ -240,16 +242,16 @@ module Declscope
         end
 
         name = if path.is_a?(Prism::ConstantReadNode) && !@parents.empty?
-                 "#{@owner}::#{raw}"
+                 -"#{@owner}::#{raw}"
                else
-                 raw.delete_prefix("::")
+                 -raw.delete_prefix("::")
                end
         owner, _, constant = name.rpartition("::")
         location = path.respond_to?(:name_loc) ? path.name_loc : path.location
         declare(:constant, constant, :singleton, :public, location, node.location, owner)
-        @index.define_module(name, kind)
+        @facts.define_module(name, kind)
         if superclass
-          @index.inherit(name, :superclass, constant_path(superclass), @parents)
+          @facts.inherit(name, :superclass, constant_path(superclass), @nesting)
           dup.enter_superclass(superclass, name)
         end
         dup.enter_body(node.body, name, [[name, node.location.start_line]] + @parents)
@@ -266,14 +268,17 @@ module Declscope
 
       def declare(kind, name, level, visibility, location, start, owner = @owner)
         visibility = :public if visibility == :module_function
-        decl = Declaration.new(kind, owner, name.to_s, level, visibility, @file, location, start, @parents)
-        @index.declare(decl, initializer: @method == :initialize)
+        name = name.is_a?(Symbol) ? name.name : -name
+        decl = Declaration.new(kind, owner, name, level, visibility, nil, Location.from(location),
+                               Location.from(start), @parents)
+        @facts.declare(decl, initializer: @method == :initialize)
       end
 
       def use(kind, name, location, level = @level, via = nil)
-        return @index.possible(name.to_s) if @unknown
+        name = name.is_a?(Symbol) ? name.name : -name
+        return @facts.possible_use(name) if @unknown
 
-        @index.use(UseSite.new(kind, @owner, name.to_s, level, @file, location, @parents, via))
+        @facts.use(kind, @owner, name, level, via, kind == :constant ? @nesting : nil, location)
       end
 
       def local_call(node, args)
@@ -310,7 +315,7 @@ module Declscope
         kind = :extend if @def_level == :singleton && kind == :include
         args.reverse_each do |arg|
           target = arg.is_a?(Prism::SelfNode) ? @owner : constant_path(arg)
-          @index.inherit(@owner, @included ? :"includer_#{kind}" : kind, target, @parents)
+          @facts.inherit(@owner, @included ? :"includer_#{kind}" : kind, target, @nesting)
           visit(arg)
         end
       end
@@ -319,7 +324,7 @@ module Declscope
         return dup.enter_included(body) if self_is == :includer_body
 
         name = "#{@owner}::ClassMethods"
-        @index.define_module(name, :module)
+        @facts.define_module(name, :module)
         dup.enter_body(body, name, @parents)
       end
 
@@ -340,7 +345,7 @@ module Declscope
           case arg
           when Prism::DefNode then visit_def_node(arg, value, node.location)
           when Prism::SymbolNode, Prism::StringNode
-            @index.visibility(@owner, level, arg.unescaped, value, [@file, literal_location(arg)])
+            @facts.visibility(@owner, level, arg.unescaped, value, Location.from(literal_location(arg)))
           when Prism::CallNode
             ATTRS.include?(arg.name) ? attributes(arg, value, node.location) : visit(arg)
           else visit(arg)
@@ -355,14 +360,14 @@ module Declscope
             next
           end
           name = arg.unescaped
-          @index.block_rename("@#{name}")
+          @facts.block_rename("@#{name}")
           use(:ivar, "@#{name}", literal_location(arg), @def_level)
           names = []
           names << name unless node.name == :attr_writer
           names << "#{name}=" unless node.name == :attr_reader
           names.each do |method|
             declare(:method, method, @def_level, visibility, literal_location(arg), start)
-            @index.block_rename(method)
+            @facts.block_rename(method)
           end
         end
       end
@@ -383,7 +388,7 @@ module Declscope
 
       def reflective_use(node, args)
         kind = @packs.reflection(node.name)
-        @index.dynamic(@owner, :all) if @packs.evaluates?(node.name) && !args.empty?
+        @facts.dynamic_use(@owner, :all) if @packs.evaluates?(node.name) && !args.empty?
         return args unless %i[method ivar].include?(kind) && !args.empty?
 
         first = args.first
@@ -391,7 +396,7 @@ module Declscope
           use(kind, first.unescaped, literal_location(first), @level, :reflection)
           args.drop(1)
         else
-          @index.dynamic(@owner, kind) unless first.is_a?(Prism::StringNode)
+          @facts.dynamic_use(@owner, kind) unless first.is_a?(Prism::StringNode)
           args
         end
       end
@@ -431,10 +436,10 @@ module Declscope
           next unless arg.is_a?(Prism::SymbolNode)
 
           name = "#{prefix}#{arg.unescaped}"
-          @index.block_rename(name)
+          @facts.block_rename(name)
           visibility = visibility == :private ? :private : :public
           declare(:method, name, @def_level, visibility, literal_location(arg), node.location)
-          @index.generated(@owner, @def_level, name, visibility, node.name)
+          @facts.generated(@owner, @def_level, name, visibility, node.name)
         end
       end
 

@@ -4,6 +4,7 @@ require "pathname"
 require "set"
 require_relative "config"
 require_relative "source"
+require_relative "readers"
 require_relative "scope"
 
 module Declscope
@@ -11,7 +12,8 @@ module Declscope
     RUBY_FILES = %w[.rb .rake .ru .gemspec .jbuilder].freeze
     TEMPLATES = %w[.erb .haml .slim .rhtml].freeze
 
-    attr_reader :root, :sources, :paths, :excluded_names, :errors, :failures, :packages
+    # excluded: identifiers in each file the analysis leaves out, by path.
+    attr_reader :root, :sources, :paths, :excluded, :errors, :failures, :packages
 
     def self.root
       Pathname.pwd.ascend do |dir|
@@ -20,17 +22,17 @@ module Declscope
       Dir.pwd
     end
 
-    # cache: a Hash that keeps parsed files between projects of one long-lived process.
+    # cache: a Hash that keeps files between projects of one long-lived process.
     # overlay: unsaved contents by project-relative path.
     def initialize(root: Project.root, config: nil, tests: true, allow_errors: false, cache: nil, overlay: {})
       @root = File.realpath(root)
-      @cache, @overlay = cache, overlay
+      @cache, @overlay = cache || {}, overlay
       @queue = []
       @pending = []
       @tests = tests
       @paths = []
       @sources = []
-      @excluded_names = Set.new
+      @excluded = {}
       @errors = []
       @failures = {}
       @packages = {}
@@ -47,7 +49,7 @@ module Declscope
       sources.reject! do |file|
         next false unless failures.key?(File.dirname(file.path))
 
-        remember_names(file.content)
+        remember_names(file.path, file.content)
         true
       end
       sources.sort_by!(&:path)
@@ -55,16 +57,21 @@ module Declscope
       sources.each { |file| file.match_subject(subjects) if file.test? }
     end
 
+    def excluded_names = excluded.each_value.reduce(Set.new) { |names, more| names.merge(more) }
+
     private
 
-    Job = Data.define(:relative, :content, :settings, :test, :config_paths)
+    Job = Struct.new(:relative, :content, :settings, :test, :config_paths, :packs)
+    # A file as last seen: its settled stat and content on disk, the job and result of reading it,
+    # and its identifiers.
+    Entry = Struct.new(:stat, :disk, :job, :result, :scanned, :names)
 
     def collect
       parsed(@queue).each_with_index do |file, i|
-        if file.is_a?(Source) && file.included?
+        if file&.included?
           sources << file
         else
-          remember_names(@queue[i].content)
+          remember_names(@queue[i].relative, @queue[i].content)
         end
       end
       included = sources.to_set(&:path)
@@ -76,15 +83,17 @@ module Declscope
       end
     end
 
-    # Sources or errors in queue order.
+    # Sources in queue order, with nil for a file that cannot be read.
     def parsed(queue)
+      stale = queue.reject { |job| entry(job.relative).job == job }
+      arguments = stale.map { |job| [root, job.relative, job.content, job.settings, job.test, job.config_paths] }
+      stale.zip(arguments, Readers.read(arguments)) do |job, args, reading|
+        entry = entry(job.relative)
+        entry.job = job
+        entry.result = reading.is_a?(Error) ? reading : Source.new(*args, reading:)
+      end
       queue.map do |job|
-        hit = @cache&.[](job.relative)
-        hit = nil unless hit&.first == job
-        result = hit ? hit[1] : build(job)
-        if @cache && result.is_a?(Source)
-          @cache[job.relative] = [job, result, @stats&.delete(job.relative) || hit&.[](2)]
-        end
+        result = entry(job.relative).result
         next result unless result.is_a?(Error)
         raise result unless @allow_errors
 
@@ -93,25 +102,17 @@ module Declscope
       end
     end
 
-    # With a cache, an unchanged stat reuses the cached content instead of reading the file.
-    def read(relative, path)
-      return File.binread(path) unless @cache
+    def entry(relative) = @cache[relative] ||= Entry.new
 
-      stat = File.stat(path)
+    def read(relative, path, stat)
+      entry = entry(relative)
       key = [stat.mtime, stat.size, stat.ino]
-      hit = @cache[relative]
-      # Like git's racy check, trust the stat only once the file is older than timestamp granularity.
-      return hit.first.content if hit && hit[2] == key && stat.mtime < Time.now - 2
+      return entry.disk if entry.stat == key
 
-      @stats ||= {}
-      @stats[relative] = key
-      File.binread(path)
-    end
-
-    def build(job)
-      Source.new(root, job.relative, job.content, job.settings, job.test, job.config_paths)
-    rescue Error => e
-      e
+      # Like git's racy check, trust a stat only if the file was older than timestamp granularity when read.
+      entry.stat = stat.mtime < Time.now - 2 ? key : nil
+      content = File.binread(path)
+      entry.disk = entry.disk == content ? entry.disk : content
     end
 
     def discover(dir, stem)
@@ -143,23 +144,25 @@ module Declscope
       jobs = []
       filters = config.filters
       nearest_only = filters.reverse_each.find(&:restricted?)
-      each_source_path(dir, config, baseline) do |path, template|
+      packs = Packs.for(settings, root)
+      patterns = settings.dig("tests", "patterns")
+      each_source_path(dir, config, baseline) do |path, template, stat|
         relative = path.delete_prefix(File.join(root, ""))
-        test = settings.dig("tests", "patterns").any? { |glob| File.fnmatch?(glob, relative, File::FNM_PATHNAME) }
+        test = patterns.any? { |glob| File.fnmatch?(glob, relative, File::FNM_PATHNAME) }
         paths << path
-        content = @overlay.fetch(relative) { read(relative, path) }
-        next remember_names(content) if template || (test && !@tests)
+        content = @overlay.fetch(relative) { read(relative, path, stat) }
+        next remember_names(relative, content) if template || (test && !@tests)
 
         packages[File.dirname(relative)] = config
-        next remember_names(content) if filters.any? { |filter| filter.omitted?(path) }
+        next remember_names(relative, content) if filters.any? { |filter| filter.omitted?(path) }
 
         unless filters.all? { |filter| filter.admits?(path) }
           cancelled << relative if nearest_only&.admits?(path)
-          remember_names(content)
+          remember_names(relative, content)
           next
         end
 
-        jobs << Job.new(relative, content, settings, test, config.paths)
+        jobs << Job.new(relative, content, settings, test, config.paths, packs)
       end
       @queue.concat(jobs)
       @pending << [cancelled, nearest_only, jobs] unless cancelled.empty?
@@ -168,26 +171,31 @@ module Declscope
     def each_source_path(dir, config, baseline)
       Dir.children(dir, encoding: Encoding::UTF_8).sort.each do |entry|
         path = File.join(dir, entry)
-        next if File.symlink?(path)
-        if File.directory?(path)
+        stat = File.lstat(path)
+        if stat.directory?
           visit(path, config, baseline) unless entry.start_with?(".") || %w[vendor node_modules tmp].include?(entry)
           next
         end
-        next unless File.file?(path)
+        next unless stat.file?
 
         extension = File.extname(entry)
         template = TEMPLATES.include?(extension)
         next unless template || RUBY_FILES.include?(extension) || %w[Gemfile Rakefile].include?(entry)
 
-        yield path, template
+        yield path, template, stat
       end
     end
 
-    def remember_names(content)
-      content.scan(/@{0,2}[a-zA-Z_][a-zA-Z_0-9]*[!?=]?/) do |name|
-        excluded_names << name
-        excluded_names << name.chop if name.end_with?("=")
+    def remember_names(relative, content)
+      entry = entry(relative)
+      unless entry.scanned.equal?(content)
+        entry.scanned = content
+        entry.names = content.scan(/@{0,2}[a-zA-Z_][a-zA-Z_0-9]*[!?=]?/).each_with_object(Set.new) do |name, names|
+          names << -name
+          names << -name.chop if name.end_with?("=")
+        end
       end
+      excluded[relative] = entry.names
     end
   end
 end

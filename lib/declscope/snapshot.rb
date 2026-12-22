@@ -23,7 +23,7 @@ module Declscope
 
     def run(project, output: File.join(project.root, Evidence::SNAPSHOT))
       settings = (project.sources.first&.config || Config::DEFAULTS).fetch("snapshot")
-      index = Index.new(project.sources, possible_names: project.excluded_names)
+      index = Index.new(project.sources, excluded: project.excluded)
       input = { root: project.root, require: requires(project.root, settings),
                 eager_load: settings.fetch("eager_load"), modules: index.modules }
       env = { "RAILS_ENV" => ENV.fetch("RAILS_ENV", "test") }

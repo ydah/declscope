@@ -49,7 +49,7 @@ module Declscope
 
       argument = argument.to_s.strip
       rules = name == "ignore" ? argument.split(",", -1).map(&:strip) : []
-      directive = Directive.new(name, argument, rules, location, reason.empty? ? nil : reason)
+      directive = Directive.new(name, argument, rules, Location.from(location), reason.empty? ? nil : reason)
       group = directives[target]
       problem = validate(directive, line) || conflict(directive, group)
       if problem

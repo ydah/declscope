@@ -9,55 +9,167 @@ require "json"
 
 class WorkspaceTest < Minitest::Test
   CLASSES = %w[Base Child Other Mixin].freeze
+  NAMES = %w[m0 m1 m2 m3 @v @w @@c].freeze
 
   def random_file(rng, name)
-    klass = name.capitalize
+    klass = name.delete_prefix("spec/").delete_suffix("_spec").capitalize
     lines = []
-    lines << "# declscope:shared(descendants)" if rng.rand < 0.2
-    header = case rng.rand(3)
+    lines << "# declscope:namespace base" << "" if rng.rand < 0.05
+    lines << "# declscope:shared(#{%w[descendants child ancestors].sample(random: rng)})" if rng.rand < 0.2
+    lines << case rng.rand(4)
              when 0 then "class #{klass} < #{CLASSES.sample(random: rng)}"
              when 1 then "module #{klass}"
+             when 2 then "class #{CLASSES.sample(random: rng)}"
              else "class #{klass}"
              end
-    lines << header
-    lines << "  include Mixin" if rng.rand < 0.3 && klass != "Mixin"
-    rng.rand(1..3).times do |i|
-      lines << "  # declscope:shared" if rng.rand < 0.15
-      lines << "  private def m#{rng.rand(4)}_#{i} = #{%w[m0_0 m1_1 m2_0 m3_2 @v].sample(random: rng)}"
+    lines << "  #{%w[include extend prepend].sample(random: rng)} #{CLASSES.sample(random: rng)}" if rng.rand < 0.4
+    lines << "  included do\n    include Other\n    before_save :m1\n  end" if rng.rand < 0.1
+    lines << "  LIMIT = 1" if rng.rand < 0.3
+    lines << "  private_constant :LIMIT" if rng.rand < 0.3
+    lines << "  class Inner; private def m2 = LIMIT; end" if rng.rand < 0.15
+    rng.rand(0..3).times do
+      lines << "  # declscope:#{%w[shared private ignore].sample(random: rng)}" if rng.rand < 0.2
+      lines << "  private def m#{rng.rand(4)} = #{NAMES.sample(random: rng)}"
     end
-    lines << "  def run = @v = m#{rng.rand(4)}_0" if rng.rand < 0.5
+    lines << "  def initialize = @w = 1" if rng.rand < 0.2
+    lines << "  private :m#{rng.rand(4)}" if rng.rand < 0.2
+    lines << "  def run = @v = #{%W[m#{rng.rand(4)} LIMIT #{CLASSES.sample(random: rng)}::LIMIT super].sample(random: rng)}" if rng.rand < 0.6
+    lines << "  def call(x) = #{%w[send(x) x.m1 eval(x) send(:m2)].sample(random: rng)}" if rng.rand < 0.15
     lines << "end"
     lines.join("\n") + "\n"
   end
 
+  def outcome(analysis)
+    analysis.verify
+    [analysis.diagnostics.map { |d| [d.as_json, d.edits.map { |e| [e.start, e.finish, e.text] }] },
+     analysis.findings.map { |d| [d.signature, d.state] },
+     analysis.sites.map { |s| [s.label, s.decl.visibility, s.uses.map { |u| [u.file.path, u.location.to_a, u.via] }] }]
+  end
+
+  # DECLSCOPE_SEEDS=1..200 runs more sequences than the default.
+  def seeds
+    first, last = ENV.fetch("DECLSCOPE_SEEDS", "1..4").split("..").map { |n| Integer(n) }
+    first..last
+  end
+
   def test_incremental_results_equal_a_full_analysis
-    rng = Random.new(7)
+    seen = 0
+    seeds.each do |seed|
+      rng = Random.new(seed)
+      Dir.mktmpdir do |dir|
+        root = File.realpath(dir)
+        Dir.mkdir(File.join(root, "spec"))
+        names = %w[base child other mixin extra spec/base_spec]
+        names.each { |name| File.write(File.join(root, "#{name}.rb"), random_file(rng, name)) }
+        workspace = Declscope::Workspace.new(root:)
+        overlay = {}
+        30.times do |step|
+          rng.rand(1..2).times do
+            name = names.sample(random: rng)
+            path = File.join(root, "#{name}.rb")
+            case rng.rand(7)
+            when 0 then File.delete(path) if File.exist?(path)
+            when 1
+              overlay["#{name}.rb"] = random_file(rng, name)
+              workspace.open("#{name}.rb", overlay["#{name}.rb"])
+            when 2
+              overlay.delete("#{name}.rb")
+              workspace.close("#{name}.rb")
+            when 3 then File.write(File.join(root, "view.erb"), "<%= #{NAMES.sample(random: rng)} %>")
+            when 4
+              File.write(File.join(root, ".declscope.yaml"),
+                         ["{}", "rules: {surplus: loose}", "filter: {omit: [other.rb]}", "defaults: {instance_variables: shared}",
+                          "rules: {naming: {qualify: ondemand}}"].sample(random: rng))
+            else
+              File.write(path, random_file(rng, name))
+              File.utime(Time.now - 100 - step, Time.now - 100 - step, path) if rng.rand < 0.5
+            end
+          end
+          full = Declscope::Analysis.new(Declscope::Project.new(root:, overlay:), fixes: :directives)
+          incremental = workspace.analysis
+          seen += incremental.diagnostics.size
+          assert_equal outcome(full), outcome(incremental), "seed #{seed}, step #{step}"
+        end
+      end
+    end
+    assert_operator seen, :>, 100
+  end
+
+  # Each edit reaches a file other than the edited one without changing which uses exist there.
+  REACHING_EDITS = {
+    "a superclass gives a constant path another meaning" => [
+      { "a.rb" => "class A; LIMIT = 1; private_constant :LIMIT; end", "b.rb" => "class B; LIMIT = 2; private_constant :LIMIT; end",
+        "user.rb" => "class User; def x = Child::LIMIT; end", "child.rb" => "class Child < A; end" },
+      { "child.rb" => "class Child < B; end" }
+    ],
+    "a user becomes a descendant" => [
+      { "a.rb" => "class A; LIMIT = 1; private_constant :LIMIT; end", "user.rb" => "class User; def x = A::LIMIT; end",
+        "z.rb" => "class User; end" },
+      { "z.rb" => "class User < A; end" }
+    ],
+    "a test loses its subject" => [
+      { "base.rb" => "class Base; end", "part.rb" => "# declscope:namespace base\n\nclass Part; private def m = 1; end",
+        "spec/base_spec.rb" => "class BaseSpec < Part; def x = m; end" },
+      { "base.rb" => nil }
+    ],
+    "a named namespace disappears" => [
+      { "a.rb" => "class A\n  # declscope:shared(child)\n  private def m = 1\nend", "child.rb" => "class Child; end" },
+      { "child.rb" => nil }
+    ],
+    "a module becomes a class" => [
+      { ".declscope.yaml" => "rules: {naming: {qualify: always, mixins: true}}", "m.rb" => "module M; private def x = 1; end",
+        "z.rb" => "module M; end" },
+      { "z.rb" => "class M; end" }
+    ],
+    "a subclass with dynamic calls appears" => [
+      { "a.rb" => "class A\n  # declscope:shared\n  private def m = 1\nend", "b.rb" => "class B; def call(x) = send(x); end",
+        "z.rb" => "class B; end" },
+      { "z.rb" => "class B < A; end" }
+    ]
+  }.freeze
+
+  def test_edits_that_reach_other_files
+    REACHING_EDITS.each do |name, (files, edit)|
+      Dir.mktmpdir do |dir|
+        root = File.realpath(dir)
+        Dir.mkdir(File.join(root, "spec"))
+        write = lambda do |contents|
+          contents.each do |path, text|
+            full = File.join(root, path)
+            text ? File.write(full, text) : File.delete(full)
+          end
+        end
+        write.call(files)
+        workspace = Declscope::Workspace.new(root:)
+        before = outcome(workspace.analysis)
+        write.call(edit)
+        full = outcome(Declscope::Analysis.new(Declscope::Project.new(root:), fixes: :directives))
+        refute_equal before, full, "#{name}: the edit changes nothing"
+        assert_equal full, outcome(workspace.analysis), name
+      end
+    end
+  end
+
+  def test_the_number_of_reader_processes_does_not_change_the_result
+    skip "needs fork" unless Process.respond_to?(:fork)
     Dir.mktmpdir do |dir|
       root = File.realpath(dir)
-      names = %w[base child other mixin extra]
-      names.each { |name| File.write(File.join(root, "#{name}.rb"), random_file(rng, name)) }
-      workspace = Declscope::Workspace.new(root:)
-      seen = 0
-      40.times do |step|
-        name = names.sample(random: rng)
-        path = File.join(root, "#{name}.rb")
-        case rng.rand(4)
-        when 0 then File.delete(path) if File.exist?(path)
-        when 1 then workspace.open("#{name}.rb", random_file(rng, name))
-        when 2 then workspace.close("#{name}.rb")
-        else
-          File.write(path, random_file(rng, name))
-          File.utime(Time.now - 100 - step, Time.now - 100 - step, path) if rng.rand < 0.5
-        end
-        overlay = workspace.instance_variable_get(:@overlay)
-        full = Declscope::Analysis.new(Declscope::Project.new(root:, overlay:), fixes: :directives)
-        full.verify
-        incremental = workspace.analysis
-        seen += incremental.diagnostics.size
-        assert_equal full.diagnostics.map(&:as_json), incremental.diagnostics.map(&:as_json), "step #{step}"
-        assert_equal full.diagnostics.map { |d| d.edits.map(&:text) }, incremental.diagnostics.map { |d| d.edits.map(&:text) }
+      rng = Random.new(3)
+      40.times { |i| File.write(File.join(root, "file#{i}.rb"), random_file(rng, "file#{i}")) }
+      File.write(File.join(root, "latin.rb"), "# encoding: iso-8859-1\nclass Latin; def x = '\xE9'; end\n".b)
+      results = [1, 2, 5].map do |count|
+        ENV["DECLSCOPE_WORKERS"] = count.to_s
+        outcome(Declscope::Analysis.new(Declscope::Project.new(root:), fixes: :directives))
+      ensure
+        ENV.delete("DECLSCOPE_WORKERS")
       end
-      assert_operator seen, :>, 40
+      assert_equal 1, results.uniq.size
+      refute_empty results.first.first
+      File.write(File.join(root, "broken.rb"), "class")
+      ENV["DECLSCOPE_WORKERS"] = "3"
+      assert_match(/broken.rb:1/, assert_raises(Declscope::Error) { Declscope::Project.new(root:) }.message)
+    ensure
+      ENV.delete("DECLSCOPE_WORKERS")
     end
   end
 end

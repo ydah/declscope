@@ -14,7 +14,8 @@ module Declscope
     # Packs shipped by gems in the lockfile, under lib/declscope/packs/.
     def self.locked(root)
       @locked ||= {}
-      @locked[root] ||= lockfile(root).each_with_object({}) do |(gem, version), found|
+      versions = lockfile(root)
+      @locked[[root, versions]] ||= versions.each_with_object({}) do |(gem, version), found|
         spec = Gem::Specification.find_by_name(gem, version)
         Dir[File.join(spec.full_gem_path, "lib/declscope/packs/*.rb")].each do |path|
           before = Pack.registry.keys
@@ -40,7 +41,8 @@ module Declscope
       disable = config.dig("packs", "disable") || []
       callbacks = config.dig("uses", "callbacks") || []
       @cache ||= {}
-      @cache[[root, enable, disable, callbacks]] ||= new(root, enable, disable, callbacks)
+      # Without a root there is no lockfile. Otherwise a changed lockfile may bring other packs.
+      @cache[[root, root && lockfile(root), enable, disable, callbacks]] ||= new(root, enable, disable, callbacks)
     end
 
     def initialize(root, enable, disable, callbacks)

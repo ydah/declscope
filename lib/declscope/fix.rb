@@ -42,7 +42,7 @@ module Declscope
 
       references = [decl, *subject.uses].map { |site| [site.file, site.location] }
       references.concat(index.visibility_sites(decl)).map do |file, loc|
-        return [] unless loc.slice == decl.name
+        return [] unless loc.slice(file.content) == decl.name
 
         Edit.new(file, loc.start_offset, loc.end_offset, name)
       end

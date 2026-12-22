@@ -142,7 +142,7 @@ module Declscope
     end
 
     def content(path)
-      query.analysis.sources.find { |file| file.path == path }&.content ||
+      query.source(path)&.content ||
         File.binread(File.join(@workspace.root, path))
     end
 

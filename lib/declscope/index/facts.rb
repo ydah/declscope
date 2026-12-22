@@ -1,0 +1,86 @@
+# frozen_string_literal: true
+
+require "set"
+
+module Declscope
+  # A range in a source file, free of the syntax tree it came from.
+  Location = Struct.new(:start_offset, :length, :start_line, :start_column, :end_line) do
+    def self.from(location)
+      new(location.start_offset, location.length, location.start_line, location.start_column, location.end_line)
+    end
+
+    def end_offset = start_offset + length
+    def slice(content) = content.byteslice(start_offset, length)
+  end
+
+  class Index
+    # Every use in one file that resolves the same way. positions packs four integers per use:
+    # start offset, length, line and column. base is the last segment of a constant path.
+    Reference = Struct.new(:kind, :owner, :name, :level, :via, :parents, :base, :positions)
+
+    # What one file says about the project. Facts hold no tree and no reference to their file, so
+    # they can be cached and passed between processes.
+    class Facts
+      # members: events by [owner, level, name], where constants have the level :constant. An event is
+      # [:declare, declaration, initializer] or [:visibility, value, location].
+      attr_reader :modules, :edges, :members, :references, :possible, :reserved, :dynamic, :blocked, :claims,
+                  :names, :owners, :prefixes
+
+      def self.collect(file)
+        facts = new
+        Collector.new(facts, file).visit(file.result.value)
+        facts.finish
+      end
+
+      def initialize
+        @modules, @edges, @claims = [], [], []
+        @members = {}
+        @references = {}
+        @possible, @reserved, @dynamic, @blocked = Set.new, Set.new, Set.new, Set.new
+      end
+
+      def finish
+        @references = @references.values
+        @names = @references.to_set(&:base)
+        @owners = @references.to_set(&:owner)
+        # Path segments that decide which module a constant path starts from.
+        @prefixes = @references.select { |ref| ref.kind == :constant && ref.name.include?("::") }
+                               .flat_map { |ref| ref.name.split("::")[..-2] }.to_set
+        self
+      end
+
+      # The part that shapes ancestor chains.
+      def structure = [modules, edges]
+
+      def define_module(name, kind) = @modules << [name, kind]
+      def inherit(owner, kind, raw, parents) = @edges << [owner, kind, raw, parents]
+
+      def declare(decl, initializer: false)
+        level = decl.kind == :constant ? :constant : decl.level
+        event([decl.owner, level, decl.name], [:declare, decl, initializer])
+      end
+
+      def visibility(owner, level, name, value, location)
+        event([owner, level, name], [:visibility, value, location])
+      end
+
+      def use(kind, owner, name, level, via, parents, location)
+        key = [kind, owner, name, level, via, parents]
+        reference = @references[key] ||= Reference.new(*key, kind == :constant ? name.rpartition("::").last : name, [])
+        reference.positions.push(location.start_offset, location.length, location.start_line, location.start_column)
+      end
+
+      def reserve(name) = @reserved << -name.to_s
+      def possible_use(name) = @possible << -name
+      def dynamic_use(owner, kind) = @dynamic << [owner, kind]
+      def block_rename(name) = @blocked << -name
+
+      # A pack macro claims to generate a method with this visibility.
+      def generated(*claim) = @claims << claim
+
+      private
+
+      def event(key, event) = (@members[key] ||= []) << event
+    end
+  end
+end

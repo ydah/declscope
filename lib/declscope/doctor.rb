@@ -14,7 +14,7 @@ module Declscope
       evidence = Evidence.load(project.root)
       raise ArgumentError, "no snapshot: run declscope snapshot first" unless evidence&.snapshot
 
-      @index = Index.new(project.sources, possible_names: project.excluded_names)
+      @index = Index.new(project.sources, excluded: project.excluded)
       @fresh = evidence.bind(project.sources).fresh_modules(@index.module_files)
       @stale = evidence.snapshot.fetch("modules").size - @fresh.size
       @modules = @index.modules.reject { |name| core?(name) }.to_set
