@@ -82,6 +82,7 @@ module Declscope
     def chain(owner, level) = @resolver.chain([owner, level])
     def children(owner, level) = @resolver.children([owner, level])
     def descends?(owner, ancestor) = owner != ancestor && @resolver.lineage(owner).include?(ancestor)
+    def relation(owner, holder) = @resolver.relation(owner, holder)
 
     # Files that define or reopen each module.
     def module_files
@@ -318,7 +319,9 @@ module Declscope
         moved << owner
         chains.each { |chain| chain.each { |ancestor, _| reached << ancestor } }
       end
-      [moved, reached.merge(moved)]
+      # What a mixin descends from depends on which of its includers are classes.
+      moved.each { |name| reached.merge(ancestors(name)) }
+      [moved, reached]
     end
 
     def declared_by(owner)

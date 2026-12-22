@@ -111,8 +111,8 @@ A scope can also list the principals that may use a declaration. Separate them w
 | Principal | Admits uses from |
 | --- | --- |
 | `test` | Test files |
-| `descendants` | Modules whose ancestors include the declaring module: subclasses and classes that include a mixin |
-| `ancestors` | Ancestors of the declaring module: superclasses and included mixins |
+| `descendants` | Modules whose ancestors include the declaring module: subclasses and classes that include a mixin. Also a mixin that only such classes include, unless `ancestors` covers it |
+| `ancestors` | The reverse: superclasses, included mixins. For a mixin, also what every class that includes it descends from |
 | a namespace | That namespace. Write a namespace in another directory as a relative path, such as `../billing/invoice` |
 
 ```ruby
@@ -194,7 +194,7 @@ compat: none
 The index models inheritance, mixins, self calls and super. Knowledge packs
 describe what frameworks add: hooks the runtime calls by name, blocks that
 change self, macros whose symbols name methods and methods that macros generate.
-declscope bundles the `ruby`, `activesupport`, `rails` and `minitest` packs.
+declscope bundles the `ruby`, `activesupport`, `rails`, `rspec` and `minitest` packs.
 Add custom positional symbol macros to uses.callbacks.
 
 ```yaml

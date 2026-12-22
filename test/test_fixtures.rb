@@ -5,6 +5,8 @@ require "open3"
 require "tmpdir"
 require "json"
 require "fileutils"
+require_relative "../lib/declscope"
+require_relative "../lib/declscope/query"
 begin
   require "json_schemer"
 rescue LoadError
@@ -54,6 +56,7 @@ class FixturesTest < Minitest::Test
         Dir.chdir(dir) do
           before = findings
           check_wants(before)
+          check_explanations(before)
           expected = Dir.glob("**/*.rb").to_h do |file|
             [file, File.binread(File.exist?("#{file}.golden") ? "#{file}.golden" : file)]
           end
@@ -66,6 +69,19 @@ class FixturesTest < Minitest::Test
           after.each { |d| assert_includes allowed, key.call(d) }
           assert_equal output, run_example
         end
+      end
+    end
+  end
+
+  # Every reported use resolves to the declaration for a reason that can be shown.
+  def check_explanations(findings)
+    query = Declscope::Query.new(Declscope::Analysis.new(Declscope::Project.new(root: Dir.pwd)))
+    findings.select { |d| d["rule"] == "boundary" }.each do |d|
+      d["related"].each do |use|
+        pairs = query.uses_at(*use.values_at("path", "line", "column"))
+        pair = pairs.find { |_, site| site.label == d["declaration"] }
+        assert pair, "no explanation for #{use} of #{d['declaration']}"
+        assert_match(/ancestors of .*\n  2\. .*found.*\n  declaration: /, query.explain_text(query.explain_use(*pair)))
       end
     end
   end

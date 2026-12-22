@@ -23,7 +23,7 @@ module Declscope
       old_modules, old = @modules, @links
       read_edges(modules, edges)
       forget
-      @lineage = @related = nil
+      @lineage = @hosts_lineage = @related = nil
       changed = (old.keys | @links.keys).reject { |key| old.of(key) == @links.of(key) }
       owners = (modules.keys - old_modules.keys) + (old_modules.keys - modules.keys)
       changed.concat(owners.product(LEVELS))
@@ -70,6 +70,18 @@ module Declscope
       @lineage[owner] ||= (chain([owner, :instance]) + chain([owner, :singleton])).to_set(&:first)
     end
 
+    # How a module relates to a declaration's module: :descendant, :ancestor or nil. Mixins that
+    # neither chain relates follow the classes that include them: self in such a mixin is always
+    # an instance of what all those classes descend from.
+    def relation(owner, holder)
+      return if owner == holder
+      return :descendant if lineage(owner).include?(holder)
+      return :ancestor if lineage(holder).include?(owner)
+      return :descendant if hosts_lineage(owner).include?(holder)
+
+      :ancestor if hosts_lineage(holder).include?(owner)
+    end
+
     def related(decl)
       key = [decl.owner, decl.level]
       @related ||= {}
@@ -105,6 +117,15 @@ module Declscope
     def place_all
       @chains, @children, @cyclic = {}, {}, false
       @modules.each_key { |owner| LEVELS.each { |level| place([owner, level]) } }
+    end
+
+    # What the lineages of all classes that include owner share.
+    def hosts_lineage(owner)
+      @hosts_lineage ||= {}
+      @hosts_lineage[owner] ||= if @modules[owner] == :module
+                                  hosts = LEVELS.flat_map { |level| children([owner, level]).map(&:first) }.uniq
+                                  hosts.select { |host| @modules[host] == :class }.map { |host| lineage(host) }.reduce(:&)
+                                end || Set.new
     end
 
     # Compute a chain and enter it below every module on it.

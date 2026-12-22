@@ -73,6 +73,33 @@ class AnalysisTest < Minitest::Test
     assert_empty results.map(&:message)
   end
 
+  def test_mixins_of_the_same_classes_are_relatives
+    files = { "sign.rb" => "module Sign\n  private def token = 1\nend",
+              "bill.rb" => "module Bill; def run = token; end",
+              "user.rb" => "class User\n  include Sign\n  include Bill\nend" }
+    needs = -> { analyze(files).select { |d| d.rule == "boundary" }.map { |d| d.subject.needed.to_s } }
+    assert_equal ["shared(descendants)"], needs.call
+    files["guest.rb"] = "class Guest; include Bill; end"
+    assert_equal ["shared(ancestors)"], needs.call
+    files["robot.rb"] = "class Robot; include Sign; end"
+    assert_equal ["shared(bill)"], needs.call
+  end
+
+  # A mixin the class itself includes stays an ancestor.
+  def test_chains_decide_before_shared_includers
+    results = analyze("host.rb" => "class Host\n  include Mixin\n  private def work = 1\nend",
+                      "mixin.rb" => "module Mixin; def run = work; end")
+    assert_equal ["shared(ancestors)"], results.map { |d| d.subject.needed.to_s }
+  end
+
+  def test_rspec_blocks_in_a_helper_method_have_their_own_self
+    files = { "helper.rb" => "class Helper\n  private def login = 1\nend",
+              "macros.rb" => "class Macros < Helper; def signed_in = it(\"works\") { login }; end" }
+    assert_empty analyze(files)
+    files[".declscope.yaml"] = "packs: {disable: [rspec]}"
+    assert_equal ["boundary"], analyze(files).map(&:rule)
+  end
+
   def test_surplus_reports_a_name_without_uses
     results = analyze("base.rb" => "class Base\n  # declscope:shared(descendants, billing)\n  private def work = 1\nend",
                       "child.rb" => "class Child < Base; def run = work; end",

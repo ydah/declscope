@@ -62,8 +62,9 @@ module Declscope
         identity = use.file.identity
         @principals ||= {}.compare_by_identity
         principal = @principals.fetch(identity) { @principals[identity] = Subject.principal(file, identity) }
+        relation = @index.relation(use.owner, holder)
         Access.new(principal, identity == file.identity, use.file.test?,
-                   @index.descends?(use.owner, holder), @index.descends?(holder, use.owner))
+                   relation == :descendant, relation == :ancestor)
       end
     end
 

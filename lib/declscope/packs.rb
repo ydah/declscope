@@ -6,7 +6,7 @@ require_relative "pack"
 module Declscope
   # The packs one configuration enables, merged into lookups for the index.
   class Packs
-    BUNDLED = %w[ruby activesupport rails minitest].freeze
+    BUNDLED = %w[ruby activesupport rails rspec minitest].freeze
     BUNDLED.each { |name| require_relative "packs/#{name}" }
 
     attr_reader :packs, :warnings

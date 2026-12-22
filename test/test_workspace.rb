@@ -122,6 +122,11 @@ class WorkspaceTest < Minitest::Test
         "z.rb" => "module M; end" },
       { "z.rb" => "class M; end" }
     ],
+    "an includer becomes a class" => [
+      { "sign.rb" => "module Sign; private def token = 1; end", "bill.rb" => "module Bill; def run = token; end",
+        "a.rb" => "class A; include Sign; include Bill; end", "z.rb" => "module Z; include Bill; end" },
+      { "z.rb" => "class Z; include Bill; end" }
+    ],
     "a subclass with dynamic calls appears" => [
       { "a.rb" => "class A\n  # declscope:shared\n  private def m = 1\nend", "b.rb" => "class B; def call(x) = send(x); end",
         "z.rb" => "class B; end" },
