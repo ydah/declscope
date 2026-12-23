@@ -111,8 +111,16 @@ module Declscope
 
     def namespace = file.core? ? "(core)" : file.namespace
 
+    # The namespace of a use as a message names it. One with the same name in another directory needs its path.
+    def namespace_of(use)
+      return "(core)" if use.file.core?
+      return use.file.namespace unless use.file.namespace == file.namespace
+
+      Subject.principal(file, use.file.identity) || use.file.namespace
+    end
+
     def boundary_message(uses)
-      where = uses.map { |use| use.file.core? ? "(core)" : use.file.namespace }.uniq.sort.map(&:inspect)
+      where = uses.map { |use| namespace_of(use) }.uniq.sort.map(&:inspect)
       reason = if origin
                  owner, line = chain.find { |_, l| file.directives.fetch(l, []).include?(origin) }
                  "declared #{scope} by #{line ? '' : "the file's "}# declscope:#{scope}#{owner && " on #{owner}"}"

@@ -63,6 +63,13 @@ class IndexTest < Minitest::Test
     end
   end
 
+  def test_a_superclass_with_the_name_of_the_class
+    build("class Dumper; private def quote = 1; end",
+          "module MySQL; class Dumper < Dumper; def dump = quote; end; end")
+    assert_equal %w[MySQL::Dumper Dumper], @index.ancestors("MySQL::Dumper").first(2)
+    assert_equal ["MySQL::Dumper"], callers("Dumper", "quote")
+  end
+
   def test_user_model
     files = [
       "class ApplicationRecord; def save; run_validations && persist; end; private; def run_validations; true; end; def persist; true; end; end",

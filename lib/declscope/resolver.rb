@@ -192,7 +192,8 @@ module Declscope
     # is known from a pack and matters only if the project reopens its target.
     def add_edge(owner, kind, raw, parents)
       owner = resolve_module(owner.first, parents) or return if owner.is_a?(Array)
-      target = resolve_module(raw, parents || [])
+      # Ruby evaluates a superclass before it defines the class, so class Dumper < Dumper names an outer one.
+      target = resolve_module(raw, parents || [], except: (owner if kind == :superclass))
       unless target
         return unless parents
         @unknown << owner unless %w[Object BasicObject Kernel].include?(raw) || @runtime.key?([owner, :instance])
@@ -246,17 +247,17 @@ module Declscope
       end
     end
 
-    def resolve_module(raw, parents)
+    def resolve_module(raw, parents, except: nil)
       return unless raw
 
       unless raw.start_with?("::")
         parents.each do |owner|
           candidate = "#{owner}::#{raw}"
-          return candidate if @modules.key?(candidate)
+          return candidate if candidate != except && @modules.key?(candidate)
         end
       end
       name = raw.delete_prefix("::")
-      name if @modules.key?(name)
+      name if name != except && @modules.key?(name)
     end
 
     def find_constant(site)
