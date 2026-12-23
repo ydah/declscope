@@ -103,7 +103,23 @@ module Declscope
 
     # Constant paths that related modules inherit from and the project does not define. nil stands
     # for an expression, such as DelegateClass(Report).
-    def unknown(decl) = related(decl).flat_map { |owner, _| @unknown.fetch(owner, []) }.uniq
+    def unknown(decl)
+      related(decl).flat_map { |owner, _| @modules[owner] == :external ? [owner] : @unknown.fetch(owner, []) }.uniq
+    end
+
+    # The module that a constant path means in the modules around it, leaving out what they inherit.
+    def self.find(modules, raw, parents, except: nil)
+      return unless raw
+
+      unless raw.start_with?("::")
+        parents.each do |owner|
+          candidate = "#{owner}::#{raw}"
+          return candidate if candidate != except && modules.key?(candidate)
+        end
+      end
+      name = raw.delete_prefix("::")
+      name if name != except && modules.key?(name)
+    end
 
     # Declarations a reference may reach.
     def resolve(site)
@@ -127,11 +143,59 @@ module Declscope
 
     def read_edges(modules, edges)
       @modules = modules
+      # Edges with [owner, target] in place of constant paths.
+      ends = edges.map do |owner, kind, raw, parents|
+        owner = Resolver.find(modules, owner.first, parents) if owner.is_a?(Array)
+        # Ruby evaluates a superclass before it defines the class, so class Dumper < Dumper names an outer one.
+        [owner, Resolver.find(modules, raw, parents || [], except: (owner if kind == :superclass))]
+      end
+      connect(edges, ends)
+      open = inheritable(edges, ends)
+      until open.empty?
+        found = open.select do |i|
+          owner, kind, raw, parents = edges[i]
+          target = inherited(raw, parents.first, except: (owner if kind == :superclass))
+          ends[i][1] = target if target
+        end
+        break if found.empty?
+
+        open -= found
+        connect(edges, ends)
+      end
+      apply_deferred unless @deferred.empty?
+    end
+
+    # The indexes of edges whose constant path the modules around them do not define, although some
+    # other module does. Ruby looks in the ancestors of the innermost module before the top level.
+    def inheritable(edges, ends)
+      nested = @modules.each_key.with_object(Set.new) { |name, all| all << name.rpartition("::").last if name.include?("::") }
+      edges.each_index.select do |i|
+        _, _, raw, parents = edges[i]
+        next if raw.nil? || raw.start_with?("::") || parents.nil? || parents.empty?
+
+        target = ends[i][1]
+        (target.nil? || target == raw) && nested.include?(raw[/\w+\z/])
+      end
+    end
+
+    # The module that a constant path means through the ancestors of owner.
+    def inherited(raw, owner, except: nil)
+      queue, seen = [owner], Set[owner]
+      while (name = queue.shift)
+        candidate = "#{name}::#{raw}"
+        return candidate if name != owner && candidate != except && @modules.key?(candidate)
+
+        parent, includes, prepends = @links.of([name, :instance])
+        above = [*prepends&.reverse, *includes&.reverse, *([parent] if parent)].map(&:first)
+        queue = above.select { |other| seen.add?(other) } + queue
+      end
+    end
+
+    def connect(edges, ends)
       @unknown = {}
       @links = Links.new({}, {}, {})
       @deferred = Hash.new { |h, k| h[k] = [] }
-      edges.each { |edge| add_edge(*edge) }
-      apply_deferred unless @deferred.empty?
+      edges.zip(ends) { |(_, kind, raw, parents), (owner, target)| add_edge(owner, kind, target, raw, parents) if owner }
     end
 
     def place_all
@@ -188,12 +252,8 @@ module Declscope
       results
     end
 
-    # owner: a module name, or the constant path of a module in an array. Without parents the edge
-    # is known from a pack and matters only if the project reopens its target.
-    def add_edge(owner, kind, raw, parents)
-      owner = resolve_module(owner.first, parents) or return if owner.is_a?(Array)
-      # Ruby evaluates a superclass before it defines the class, so class Dumper < Dumper names an outer one.
-      target = resolve_module(raw, parents || [], except: (owner if kind == :superclass))
+    # Without parents the edge is known from a pack and matters only if the project reopens its target.
+    def add_edge(owner, kind, target, raw, parents)
       unless target
         return unless parents
         (@unknown[owner] ||= []) << raw unless %w[Object BasicObject Kernel].include?(raw) || @runtime.key?([owner, :instance])
@@ -247,19 +307,6 @@ module Declscope
       end
     end
 
-    def resolve_module(raw, parents, except: nil)
-      return unless raw
-
-      unless raw.start_with?("::")
-        parents.each do |owner|
-          candidate = "#{owner}::#{raw}"
-          return candidate if candidate != except && @modules.key?(candidate)
-        end
-      end
-      name = raw.delete_prefix("::")
-      name if name != except && @modules.key?(name)
-    end
-
     def find_constant(site)
       prefix, separator, name = site.name.rpartition("::")
       if separator.empty?
@@ -271,7 +318,11 @@ module Declscope
       elsif prefix.empty?
         return [constant("", name)].compact
       else
-        start = resolve_module(prefix, site.parents)
+        start = Resolver.find(@modules, prefix, site.parents)
+        if (start.nil? || start == prefix) && !site.parents.empty?
+          start = chain([site.parents.first, :instance]).map { |owner, _| "#{owner}::#{prefix}" }
+                                                        .find { |name| @modules.key?(name) } || start
+        end
         return [] unless start
       end
       chain([start, :instance]).each do |owner, _|

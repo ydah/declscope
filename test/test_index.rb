@@ -70,6 +70,54 @@ class IndexTest < Minitest::Test
     assert_equal ["MySQL::Dumper"], callers("Dumper", "quote")
   end
 
+  def test_constants_that_ancestors_define
+    source = <<~'RUBY'
+      module Drag; end
+      module Shop
+        class Node
+          module Drag; private def drag = 1; end
+          class Part; private def assemble = 1; end
+          LIMIT = 1
+        end
+        module Holder; module Grip; HOLD = 1; private def grip = 1; end; end
+      end
+      class Shop::Chrome < Shop::Node
+        include Drag
+        include Shop::Holder
+        class Wheel < Part; def run = assemble; end
+        def run = drag
+      end
+      class Shop::Edge < Shop::Chrome
+        include Grip
+        def run = grip
+        def limit = Grip::HOLD
+      end
+    RUBY
+    build(source)
+    names = %w[Shop::Node Shop::Node::Drag Shop::Node::Part Shop::Holder Shop::Holder::Grip Shop::Chrome Shop::Chrome::Wheel Shop::Edge]
+    compare_with_ruby(source, names, "Shop::Chrome" => %w[drag], "Shop::Chrome::Wheel" => %w[assemble], "Shop::Edge" => %w[grip])
+    assert_equal ["Shop::Chrome"], callers("Shop::Node::Drag", "drag")
+    assert_equal ["Shop::Edge"], callers("Shop::Holder::Grip", "HOLD", :singleton)
+  end
+
+  def test_mixins_added_to_classes_outside_the_project
+    build(<<~'RUBY')
+      module Auditing; private def audit = 1; end
+      module Tracing; private def trace = 1; end
+      Vendor::Record.include Auditing
+      module Vendor::Extra; ::Vendor::Record.extend Tracing; end
+      class User < Vendor::Record
+        def save = audit
+        def self.build = trace
+      end
+      class Other < Vendor::Different; def save = audit; end
+    RUBY
+    assert_equal ["User"], callers("Auditing", "audit")
+    assert_equal ["User"], callers("Tracing", "trace")
+    refute_includes @index.modules, "Vendor::Record"
+    assert_equal ["Vendor::Record"], @index.unknown_ancestors(declaration("Auditing", "audit"))
+  end
+
   def test_classes_built_by_calls
     source = <<~'RUBY'
       module Shop

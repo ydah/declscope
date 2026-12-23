@@ -94,8 +94,8 @@ module Declscope
     def uses(declaration) = @uses.fetch(declaration, [])
     def ancestors(owner) = @resolver.chain([owner, :instance]).map(&:first)
     def mixin?(decl) = @modules[decl.owner] == :module
-    def module?(name) = @modules.key?(name)
-    def modules = @modules.keys
+    def module?(name) = @modules.fetch(name, :external) != :external
+    def modules = @modules.filter_map { |name, kind| name unless kind == :external }
     def chain(owner, level) = @resolver.chain([owner, level])
     def children(owner, level) = @resolver.children([owner, level])
     def descends?(owner, ancestor) = owner != ancestor && @resolver.lineage(owner).include?(ancestor)
@@ -240,7 +240,22 @@ module Declscope
         file.facts.modules.each { |name, kind| modules[name] = kind }
         edges.concat(file.facts.edges)
       end
+      externals(modules, edges).each { |name| modules[name] = :external }
       [modules, edges]
+    end
+
+    # Modules outside the project that it adds mixins to, as in ActiveRecord::Base.include Auditing.
+    def externals(modules, edges)
+      edges.filter_map do |owner, _, _, parents|
+        next unless owner.is_a?(Array) && Resolver.find(modules, owner.first, parents).nil?
+
+        first, separator, rest = owner.first.delete_prefix("::").partition("::")
+        next if %w[Object BasicObject Kernel].include?(first)
+        # A single name inside another module may belong to it, which nothing here can tell.
+        next if separator.empty? && !parents.empty? && !owner.first.start_with?("::")
+
+        "#{Resolver.find(modules, first, parents) || first}#{separator}#{rest}"
+      end
     end
 
     # Count the names and owners that possible or dynamic uses mention. Returns the names that

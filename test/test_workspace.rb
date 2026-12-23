@@ -18,25 +18,28 @@ class WorkspaceTest < Minitest::Test
     lines << "# declscope:namespace base" << "" if rng.rand < 0.05
     lines << "# declscope:shared(#{%w[descendants child ancestors].sample(random: rng)})" if rng.rand < 0.2
     lines << case rng.rand(4)
-             when 0 then "class #{klass} < #{CLASSES.sample(random: rng)}"
+             when 0 then "class #{klass} < #{[*CLASSES, "Vendor::Base"].sample(random: rng)}"
              when 1 then "module #{klass}"
              when 2 then "class #{CLASSES.sample(random: rng)}"
              else "class #{klass}"
              end
     lines << "  #{%w[include extend prepend].sample(random: rng)} #{CLASSES.sample(random: rng)}" if rng.rand < 0.4
     lines << "  included do\n    include Other\n    before_save :m1\n  end" if rng.rand < 0.1
+    lines << "  #{%w[include extend].sample(random: rng)} #{%w[Inner Base::Inner].sample(random: rng)}" if rng.rand < 0.2
     lines << "  LIMIT = 1" if rng.rand < 0.3
     lines << "  private_constant :LIMIT" if rng.rand < 0.3
-    lines << "  class Inner; private def m2 = LIMIT; end" if rng.rand < 0.15
+    lines << "  #{["class", "module"].sample(random: rng)} Inner; private def m2 = LIMIT; end" if rng.rand < 0.2
+    lines << "  class Part < Inner; def go = m2; end" if rng.rand < 0.1
     rng.rand(0..3).times do
       lines << "  # declscope:#{%w[shared private ignore].sample(random: rng)}" if rng.rand < 0.2
       lines << "  private def m#{rng.rand(4)} = #{NAMES.sample(random: rng)}"
     end
     lines << "  def initialize = @w = 1" if rng.rand < 0.2
     lines << "  private :m#{rng.rand(4)}" if rng.rand < 0.2
-    lines << "  def run = @v = #{%W[m#{rng.rand(4)} LIMIT #{CLASSES.sample(random: rng)}::LIMIT super].sample(random: rng)}" if rng.rand < 0.6
+    lines << "  def run = @v = #{%W[m#{rng.rand(4)} LIMIT #{CLASSES.sample(random: rng)}::LIMIT Inner::LIMIT super].sample(random: rng)}" if rng.rand < 0.6
     lines << "  def call(x) = #{%w[send(x) x.m1 eval(x) send(:m2)].sample(random: rng)}" if rng.rand < 0.15
     lines << "end"
+    lines << "Vendor::Base.include #{CLASSES.sample(random: rng)}" if rng.rand < 0.15
     lines.join("\n") + "\n"
   end
 
