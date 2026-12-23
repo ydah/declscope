@@ -58,6 +58,13 @@ class AnalysisTest < Minitest::Test
     assert_equal ["surplus"], wide.map(&:rule)
   end
 
+  def test_misspellings_get_a_suggestion
+    message = analyze("a.rb" => "class A\n  # declscope:shard\n  private def f = 1\nend").first.message
+    assert_equal "unknown directive declscope:shard. Did you mean shared?", message
+    error = assert_raises(ArgumentError) { analyze(".declscope.yaml" => "rules: {boundry: on}", "a.rb" => "") }
+    assert_match(/Did you mean boundary\?\z/, error.message)
+  end
+
   def test_both_ignores_used_before_baseline
     results = analyze("a.rb" => "# declscope:ignore boundary\n\nclass A\n  # declscope:ignore\n  private def foo = 1\nend",
                       "b.rb" => "class B < A; def run = foo; end",

@@ -116,7 +116,7 @@ module Declscope
       when "private", "shared", /\(/
         validate_scope(name, argument)
       else
-        "unknown directive declscope:#{name}"
+        "unknown directive declscope:#{name}#{Declscope.suggest(name, %w[private shared ignore namespace core])}"
       end
     end
 
@@ -124,7 +124,7 @@ module Declscope
       return "empty rule name in declscope:ignore" if rules.include?("")
 
       bad = (rules - Rule::NAMES).first
-      "unknown rule #{bad.inspect} in declscope:ignore (want one of #{Rule::NAMES.join(', ')})" if bad
+      "unknown rule #{bad.inspect} in declscope:ignore (want one of #{Rule::NAMES.join(', ')})#{Declscope.suggest(bad, Rule::NAMES)}" if bad
     end
 
     def validate_scope(name, argument)

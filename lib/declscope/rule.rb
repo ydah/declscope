@@ -1,6 +1,12 @@
 # frozen_string_literal: true
 
 module Declscope
+  # A hint for a word that is not one of words, or an empty string.
+  def self.suggest(word, words)
+    close = DidYouMean::SpellChecker.new(dictionary: words).correct(word).first if defined?(DidYouMean)
+    close ? ". Did you mean #{close}?" : ""
+  end
+
   module Rule
     BOUNDARY = "boundary"
     QUALIFY = "qualify"

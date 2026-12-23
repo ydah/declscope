@@ -59,7 +59,7 @@ module Declscope
 
       section.each do |key, value|
         path = "#{prefix}#{key}"
-        raise ArgumentError, "unknown key #{path} (allowed keys: #{keys})" unless defaults.key?(key)
+        raise ArgumentError, "unknown key #{path} (allowed keys: #{keys})#{Declscope.suggest(key.to_s, defaults.keys)}" unless defaults.key?(key)
 
         default = defaults[key]
         case default

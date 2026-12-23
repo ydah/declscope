@@ -22,3 +22,7 @@ description: Introduce declscope to a Ruby repository, measure namespace crossin
 5. To clear one package, address the recorded declarations and regenerate with
    `bundle exec declscope baseline --merge path/to/package`. Review the diff.
    Without --merge regeneration discards entries outside the selection.
+   Use `bundle exec declscope baseline --prune` to drop resolved entries without
+   recording new findings.
+6. Run `bundle exec declscope dead` after moving helpers. Confirm that each listed
+   declaration is unused before deleting it.
