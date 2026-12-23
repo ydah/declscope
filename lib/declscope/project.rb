@@ -13,6 +13,8 @@ module Declscope
     RUBY_FILES = %w[.rb .rake .ru .gemspec .jbuilder].freeze
     # Files that may name any declaration but are not analyzed.
     TEMPLATES = %w[.erb .haml .slim .rhtml .tt .builder .rabl .arb .axlsx .prawn].freeze
+    # Directories that hold no code of the project.
+    SKIPPED = %w[vendor node_modules tmp].freeze
 
     # excluded: identifiers in each file the analysis leaves out, by path.
     # failures: messages by package left out, skipped: by file left out.
@@ -44,7 +46,7 @@ module Declscope
         paths << @explicit
         settings = settings.load(@explicit)
       end
-      visit(@root, settings, nil)
+      visit(@root, File.stat(@root), settings, nil)
       collect
       paths.uniq!
       sources.reject! do |file|
@@ -66,6 +68,8 @@ module Declscope
     # A file as last seen: its settled stat and content on disk, the job and result of reading it,
     # the last result without a syntax error, and the file's identifiers.
     Entry = Struct.new(:stat, :disk, :job, :result, :valid, :scanned, :names)
+    # A directory as last seen: its settled stat and the names in it that matter.
+    Listing = Struct.new(:stat, :names)
 
     def collect
       parsed(@queue).each_with_index do |file, i|
@@ -111,19 +115,49 @@ module Declscope
 
     def read(relative, path, stat)
       entry = entry(relative)
-      key = [stat.mtime, stat.size, stat.ino]
-      return entry.disk if entry.stat == key
-
-      # Like git's racy check, trust a stat only if the file was older than timestamp granularity when read.
-      entry.stat = stat.mtime < Time.now - 2 ? key : nil
-      content = File.binread(path)
-      entry.disk = entry.disk == content ? entry.disk : content
+      reread(entry, stat) do
+        content = File.binread(path)
+        entry.disk = content unless entry.disk == content
+      end
+      entry.disk
     end
 
-    def discover(dir, stem)
+    # Yields to read a file or directory again unless it is as it was the last time.
+    def reread(record, stat)
+      key = [stat.mtime, stat.size, stat.ino]
+      return if record.stat == key
+
+      # Like git's racy check, trust a stat only if the file was older than timestamp granularity when read.
+      settled = stat.mtime < Time.now - 2
+      yield
+      record.stat = (key if settled)
+    end
+
+    # The names of directories, sources and configuration in dir. Adding or removing one changes
+    # the time of dir, so other files need no look again.
+    def names_in(dir, stat)
+      listing = @cache["#{dir}/"] ||= Listing.new
+      reread(listing, stat) do
+        listing.names = Dir.children(dir, encoding: Encoding::UTF_8).sort.select do |name|
+          next true if source?(name) || name.start_with?(".declscope")
+          next if name.start_with?(".") || SKIPPED.include?(name)
+
+          File.lstat(File.join(dir, name)).directory?
+        end
+      end
+      listing.names
+    end
+
+    def source?(name)
+      extension = File.extname(name)
+      TEMPLATES.include?(extension) || RUBY_FILES.include?(extension) || %w[Gemfile Rakefile].include?(name)
+    end
+
+    def discover(dir, names, stem)
       %w[yaml yml].each do |extension|
-        file = File.join(dir, "#{stem}.#{extension}")
-        next unless File.file?(file)
+        name = "#{stem}.#{extension}"
+        file = File.join(dir, name)
+        next unless names.include?(name) && File.file?(file)
 
         paths << file
         return file
@@ -131,18 +165,19 @@ module Declscope
       nil
     end
 
-    def baseline_for(dir, configured, inherited)
-      return discover(dir, ".declscope-baseline") || inherited unless configured
+    def baseline_for(dir, names, configured, inherited)
+      return discover(dir, names, ".declscope-baseline") || inherited unless configured
 
       paths << configured if File.file?(configured)
       configured
     end
 
-    def visit(dir, config, baseline)
-      local = discover(dir, ".declscope") unless @explicit
+    def visit(dir, stat, config, baseline)
+      names = names_in(dir, stat)
+      local = discover(dir, names, ".declscope") unless @explicit
       config = config.load(local) if local
       settings = config.settings
-      baseline = baseline_for(dir, settings["baseline"], baseline)
+      baseline = baseline_for(dir, names, settings["baseline"], baseline)
       settings = settings.merge("baseline" => baseline) if baseline
 
       cancelled = []
@@ -151,7 +186,7 @@ module Declscope
       nearest_only = filters.reverse_each.find(&:restricted?)
       packs = Packs.for(settings, root)
       patterns = settings.dig("tests", "patterns")
-      each_source_path(dir, config, baseline) do |path, template, stat|
+      each_source_path(dir, names, config, baseline) do |path, template, stat|
         relative = path.delete_prefix(File.join(root, ""))
         test = patterns.any? { |glob| File.fnmatch?(glob, relative, File::FNM_PATHNAME) }
         paths << path
@@ -173,21 +208,15 @@ module Declscope
       @pending << [cancelled, nearest_only, jobs] unless cancelled.empty?
     end
 
-    def each_source_path(dir, config, baseline)
-      Dir.children(dir, encoding: Encoding::UTF_8).sort.each do |entry|
-        path = File.join(dir, entry)
+    def each_source_path(dir, names, config, baseline)
+      names.each do |name|
+        path = File.join(dir, name)
         stat = File.lstat(path)
         if stat.directory?
-          visit(path, config, baseline) unless entry.start_with?(".") || %w[vendor node_modules tmp].include?(entry)
-          next
+          visit(path, stat, config, baseline) unless name.start_with?(".") || SKIPPED.include?(name)
+        elsif stat.file? && source?(name)
+          yield path, TEMPLATES.include?(File.extname(name)), stat
         end
-        next unless stat.file?
-
-        extension = File.extname(entry)
-        template = TEMPLATES.include?(extension)
-        next unless template || RUBY_FILES.include?(extension) || %w[Gemfile Rakefile].include?(entry)
-
-        yield path, template, stat
       end
     end
 

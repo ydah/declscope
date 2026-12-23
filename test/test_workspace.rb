@@ -183,6 +183,36 @@ class WorkspaceTest < Minitest::Test
     end
   end
 
+  def test_files_come_and_go_in_directories_seen_before
+    Dir.mktmpdir do |dir|
+      root = File.realpath(dir)
+      write = lambda do |path, text|
+        FileUtils.mkdir_p(File.dirname(File.join(root, path)))
+        File.write(File.join(root, path), text)
+      end
+      settle = -> { [root, *Dir["#{root}/**/*"]].each { |path| File.utime(Time.now - 100, Time.now - 100, path) } }
+      write.call("app/a.rb", "class A; private def m = 1; end")
+      write.call("app/notes", "")
+      settle.call
+      workspace = Declscope::Workspace.new(root:)
+      paths = -> { workspace.project.sources.map(&:path) }
+      2.times { assert_equal %w[app/a.rb], paths.call }
+      write.call("app/b.rb", "class B < A; def x = m; end")
+      File.delete(File.join(root, "app/notes"))
+      write.call("app/notes/c.rb", "class C; end")
+      assert_equal %w[app/a.rb app/b.rb app/notes/c.rb], paths.call
+      assert_equal 1, workspace.analysis.diagnostics.size
+      settle.call
+      paths.call
+      write.call("app/.declscope.yaml", "filter: {omit: [b.rb]}")
+      assert_equal %w[app/a.rb app/notes/c.rb], paths.call
+      File.write(File.join(root, "app/a.rb"), "class A; end # longer than before")
+      File.delete(File.join(root, "app/notes/c.rb"))
+      assert_equal %w[app/a.rb], paths.call
+      assert_empty workspace.analysis.diagnostics
+    end
+  end
+
   def test_the_number_of_reader_processes_does_not_change_the_result
     skip "needs fork" unless Process.respond_to?(:fork)
     Dir.mktmpdir do |dir|
