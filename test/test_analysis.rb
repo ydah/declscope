@@ -50,6 +50,14 @@ class AnalysisTest < Minitest::Test
     assert_empty results.flat_map(&:edits)
   end
 
+  def test_a_scope_on_an_override_for_the_superclass_that_calls_it
+    files = { "a.rb" => "class Base; def run = f; private def f = 1; end",
+              "b.rb" => "class Child < Base\n  # declscope:shared(ancestors)\n  private def f = 2\nend" }
+    assert_empty analyze(files)
+    wide = analyze(files.merge("b.rb" => files["b.rb"].sub("ancestors", "test, ancestors")))
+    assert_equal ["surplus"], wide.map(&:rule)
+  end
+
   def test_both_ignores_used_before_baseline
     results = analyze("a.rb" => "# declscope:ignore boundary\n\nclass A\n  # declscope:ignore\n  private def foo = 1\nend",
                       "b.rb" => "class B < A; def run = foo; end",

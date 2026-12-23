@@ -131,6 +131,16 @@ class WorkspaceTest < Minitest::Test
       { "a.rb" => "class A\n  # declscope:shared\n  private def m = 1\nend", "b.rb" => "class B; def call(x) = send(x); end",
         "z.rb" => "class B; end" },
       { "z.rb" => "class B < A; end" }
+    ],
+    "an overridden method loses its caller" => [
+      { "a.rb" => "class A; private def m = 1; end", "run.rb" => "class A; def run = m; end",
+        "b.rb" => "class B < A\n  # declscope:shared(ancestors)\n  private def m = 2\nend" },
+      { "run.rb" => "class A; def run = 1; end" }
+    ],
+    "an overridden method disappears" => [
+      { "a.rb" => "class A; private def m = 1; end", "run.rb" => "class A; def run = 1; end",
+        "b.rb" => "class B < A\n  # declscope:shared\n  private def m = 2\nend", "c.rb" => "class A; def go = m; end" },
+      { "a.rb" => nil }
     ]
   }.freeze
 

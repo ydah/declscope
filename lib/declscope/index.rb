@@ -82,6 +82,7 @@ module Declscope
         reached.each { |owner| declared_by(owner) { |decl| dirty << decl.file.path } }
       end
       relink(relink, dirty, all: !reached.empty?)
+      names.each { |name| @holders[name]&.each { |key| dirty << @definitions[key][name].file.path } }
       possible.each { |name| @definitions.each_value { |own| dirty << own[name].file.path if own.key?(name) } }
       dynamic ? :all : dirty
     end
@@ -147,6 +148,18 @@ module Declscope
 
       others = @holders.fetch(decl.name) - [[decl.owner, decl.level]]
       others.any? && (unknown_host?(decl) || others.any? { |key| @resolver.related(decl).include?(key) })
+    end
+
+    # Uses of the methods that decl overrides. On an instance of its module they reach decl itself.
+    def inherited_uses(decl)
+      return [] unless decl.kind == :method
+
+      key = [decl.owner, decl.level]
+      @holders.fetch(decl.name).flat_map do |holder|
+        next [] if holder == key || !@resolver.children(holder).include?(key)
+
+        uses(@definitions[holder][decl.name]).select { |use| use.via != :super && @resolver.chain(key).include?([use.owner, use.level]) }
+      end
     end
 
     # Every place, as [path, offset], where a declaration with this name or a resolved use of it is written.
@@ -367,6 +380,17 @@ module Declscope
       [moved, reached]
     end
 
+    # The methods that override decl.
+    def redefinitions(decl)
+      return unless decl.kind == :method
+
+      below = @resolver.children([decl.owner, decl.level])
+      @holders[decl.name]&.each do |key|
+        other = @definitions[key][decl.name]
+        yield other if !other.equal?(decl) && below.include?(key)
+      end
+    end
+
     def declared_by(owner)
       %i[instance singleton constant].each { |level| @definitions[[owner, level]]&.each_value { |decl| yield decl } }
       prefix, _, name = owner.rpartition("::")
@@ -386,7 +410,10 @@ module Declscope
         if after && after.each_cons(2).any? { |a, b| a.file.path > b.file.path }
           after = @uses[decl] = after.sort_by.with_index { |use, i| [use.file.path, i] }
         end
-        dirty << decl.file.path if all || uses != after
+        if all || uses != after
+          dirty << decl.file.path
+          redefinitions(decl) { |other| dirty << other.file.path }
+        end
         @uses.delete(decl) if after && after.empty?
       end
     end

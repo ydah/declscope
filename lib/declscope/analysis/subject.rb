@@ -31,6 +31,14 @@ module Declscope
 
     # What a directive on this line must admit. In a test file it cannot name the test principal.
     def line_accesses = @line_accesses ||= nameable(@line ? @line.flat_map(&:accesses) : accesses)
+    # The same with uses of overridden methods, which a scope may be written for.
+    def line_reaches
+      @line_reaches ||= nameable((@line || [self]).flat_map do |site|
+        inherited = @index.inherited_uses(site.decl).reject { |use| use.file.identity == file.identity }
+        site.accesses + inherited.map { |use| site.access(use) }
+      end)
+    end
+
     def nameable(accesses) = file.test? ? accesses.map { |access| access.with(from_test: false) } : accesses
 
     def file = decl.file
@@ -45,9 +53,9 @@ module Declscope
     # The narrowest scope inside the written one that still admits every use.
     def sufficient
       @sufficient ||= if classic? || (scope.classic? && fix_scope == "shared")
-                        Scope.narrowest(line_accesses, classic: true)
+                        Scope.narrowest(line_reaches, classic: true)
                       else
-                        scope.trim(line_accesses, max_names:)
+                        scope.trim(line_reaches, max_names:)
                       end
     end
 
