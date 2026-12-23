@@ -5,7 +5,8 @@
 | Goal | Target | Measured |
 | --- | --- | --- |
 | Reports are correct | 95% of a sample | 108 of 110 (98%), judged by a coding agent. A person has yet to confirm it |
-| Ancestor chains match Ruby | 99% | 96.7% and 96.8%. Rails applications should build the snapshot in CI |
+| Ancestor chains match Ruby | 99% | 98.1% over 24 gems, 82% to 100% each. Rails applications should build the snapshot in CI |
+| Private code that `dead` lists is unused | none wrong | 46 of 46, judged by a coding agent |
 | Crossings that need two or more names | at most 5% per code base | 0% to 4.8% |
 | Whole Mastodon `app/` and `lib/`, cold | 2 s | 1.0 s |
 | The same after editing one file, through the server | 200 ms | 119 ms median, 133 ms at most |
@@ -82,11 +83,11 @@ unrelated classes need the same one, takes six.
 
 | Code base | Files | Crossings | Fixed | Fixed with all fixes | Passes | Invalid files | After a baseline |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| GitLab | 60,736 | 5,124 | 5,114 | 5,843 | 1 | 0 | 0 |
-| Discourse | 13,504 | 633 | 631 | 1,222 | 1 | 0 | 0 |
-| Rails | 3,582 | 983 | 953 | 1,654 | 6 | 0 | 0 |
+| GitLab | 60,736 | 5,129 | 5,119 | 5,854 | 1 | 0 | 0 |
+| Discourse | 13,504 | 633 | 631 | 1,223 | 1 | 0 | 0 |
+| Rails | 3,582 | 1,018 | 988 | 1,702 | 6 | 0 | 0 |
 | Mastodon | 3,398 | 270 | 270 | 369 | 1 | 0 | 0 |
-| RuboCop | 1,814 | 370 | 370 | 418 | 1 | 0 | 0 |
+| RuboCop | 1,814 | 370 | 370 | 423 | 1 | 0 | 0 |
 | Puma | 254 | 100 | 100 | 201 | 1 | 0 | 0 |
 | Jekyll | 173 | 15 | 15 | 58 | 1 | 0 | 0 |
 
@@ -176,6 +177,44 @@ and similar calls define, and `module_function` methods that are private at runt
 
 A concern that includes another leaves it to the class that includes both.
 Doctor counts such a chain as agreeing.
+
+The same comparison on installed gems, with every file under `lib/` that loads:
+
+| Gems | Modules compared | Chains that agree |
+| --- | ---: | ---: |
+| Faraday, I18n, IRB, Mustermann, Prism, Rack, RDoc, Reline, RSpec (core, expectations, mocks), RuboCop AST, Sinatra, YARD | 886 | 886 (100%) |
+| RuboCop | 1,068 | 1,066 (99.8%) |
+| Pry | 154 | 153 (99.4%) |
+| Ruby LSP | 190 | 188 (98.9%) |
+| Active Record | 242 | 236 (97.5%) |
+| Action Pack | 385 | 375 (97.4%) |
+| Thor | 33 | 32 (97.0%) |
+| Active Support | 78 | 74 (94.9%) |
+| Sidekiq | 36 | 34 (94.4%) |
+| Haml | 62 | 54 (87.1%) |
+| Capybara | 147 | 121 (82.3%) |
+
+RuboCop Rails is left out: 28 of its 166 chains agree, because the gem adds a
+module to `RuboCop::Cop::Base` as it loads. Capybara differs in where a module
+that its Minitest support adds appears.
+
+## Unused declarations
+
+Checked on 2026-12-23 by reading each declaration that `declscope dead` lists
+and searching the tree for its name. The gems above had their dependencies
+installed. The applications did not.
+
+| Code | Listed | Unused |
+| --- | ---: | ---: |
+| GitLab | 23 | 23 |
+| Discourse | 8 | 8 |
+| Rails | 3 | 3 |
+| Jekyll | 2 | 2 |
+| RuboCop | 1 | 1 |
+| Mastodon and Puma | 0 | 0 |
+| Gems above, without the one in the RuboCop row | 9 | 9 |
+
+Eight in GitLab are writers of an `attr_accessor` that is only read.
 
 ## Trace overhead
 
