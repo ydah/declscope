@@ -33,7 +33,7 @@ module Declscope
       old_modules, old = @modules, @links
       read_edges(modules, edges)
       forget
-      @lineage = @hosts_lineage = @related = @heads = nil
+      @lineage = @hosts_lineage = @related = @heads = @prolonged = nil
       changed = (old.keys | @links.keys).reject { |key| old.of(key) == @links.of(key) }
       owners = (modules.keys - old_modules.keys) + (old_modules.keys - modules.keys)
       changed.concat(owners.product(LEVELS))
@@ -294,8 +294,11 @@ module Declscope
 
     # The superclass key whose chain key's own chain only adds to the front of, if any.
     def prolonged(key)
-      parent = @links.parents[key]
-      parent if parent && chain(key).last(chain(parent).size) == chain(parent)
+      @prolonged ||= {}
+      @prolonged.fetch(key) do
+        parent = @links.parents[key]
+        @prolonged[key] = (parent if parent && chain(key).last(chain(parent).size) == chain(parent))
+      end
     end
 
     # Declarations that a lookup from any of keys finds.
