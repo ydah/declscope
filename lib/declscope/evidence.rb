@@ -24,7 +24,9 @@ module Declscope
       return unless File.file?(path)
 
       key = [path, File.mtime(path), File.size(path)]
-      @read[key] ||= JSON.parse(File.read(path))
+      @read[key] ||= JSON.parse(File.read(path)).tap do |record|
+        raise Error, "#{path}: expected a JSON object" unless record.is_a?(Hash)
+      end
     rescue JSON::ParserError => e
       raise Error, "#{path}: #{e.message}"
     end

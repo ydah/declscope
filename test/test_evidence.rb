@@ -20,6 +20,18 @@ class EvidenceTest < Minitest::Test
 
   def write(path, text) = File.write(File.join(@root, path), text)
 
+  def test_evidence_that_is_not_an_object_is_an_error
+    Dir.mktmpdir do |dir|
+      @root = File.realpath(dir)
+      FileUtils.mkdir_p(File.join(@root, "tmp/declscope"))
+      write("Gemfile", "")
+      write("tmp/declscope/trace.json", "[]")
+      _, err, result = Open3.capture3({ "DECLSCOPE_SERVER" => "0" }, RbConfig.ruby, EXE, chdir: @root)
+      assert_equal 1, result.exitstatus
+      assert_match(/trace\.json: expected a JSON object/, err)
+    end
+  end
+
   def test_snapshot_doctor_and_trace
     Dir.mktmpdir do |dir|
       @root = File.realpath(dir)
