@@ -15,10 +15,13 @@ module Declscope
     TEMPLATES = %w[.erb .haml .slim .rhtml .tt .builder .rabl .arb .axlsx .prawn].freeze
 
     # excluded: identifiers in each file the analysis leaves out, by path.
-    attr_reader :root, :sources, :paths, :excluded, :errors, :failures, :packages
+    # failures: messages by package left out, skipped: by file left out.
+    attr_reader :root, :sources, :paths, :excluded, :errors, :failures, :skipped, :packages
 
     def self.root = Client.root
 
+    # allow_errors: what to leave out when a file has a syntax error: its :package or the :file.
+    # :stale takes the file as it last was without one.
     # cache: a Hash that keeps files between projects of one long-lived process.
     # overlay: unsaved contents by project-relative path.
     def initialize(root: Project.root, config: nil, tests: true, allow_errors: false, cache: nil, overlay: {})
@@ -32,6 +35,7 @@ module Declscope
       @excluded = {}
       @errors = []
       @failures = {}
+      @skipped = {}
       @packages = {}
       @allow_errors = allow_errors
       settings = Config.new
@@ -60,8 +64,8 @@ module Declscope
 
     Job = Struct.new(:relative, :content, :settings, :test, :config_paths, :packs)
     # A file as last seen: its settled stat and content on disk, the job and result of reading it,
-    # and its identifiers.
-    Entry = Struct.new(:stat, :disk, :job, :result, :scanned, :names)
+    # the last result without a syntax error, and the file's identifiers.
+    Entry = Struct.new(:stat, :disk, :job, :result, :valid, :scanned, :names)
 
     def collect
       parsed(@queue).each_with_index do |file, i|
@@ -87,14 +91,18 @@ module Declscope
       stale.zip(arguments, Readers.read(arguments)) do |job, args, reading|
         entry = entry(job.relative)
         entry.job = job
-        entry.result = reading.is_a?(Error) ? reading : Source.new(*args, reading:)
+        entry.result = reading.is_a?(Error) ? reading : entry.valid = Source.new(*args, reading:)
       end
       queue.map do |job|
         result = entry(job.relative).result
         next result unless result.is_a?(Error)
         raise result unless @allow_errors
 
-        failures[File.dirname(job.relative)] ||= result.message
+        case @allow_errors
+        when :stale then next entry(job.relative).valid
+        when :package then failures[File.dirname(job.relative)] ||= result.message
+        else skipped[job.relative] = result.message
+        end
         nil
       end
     end

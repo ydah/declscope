@@ -70,6 +70,13 @@ class LSPTest < Minitest::Test
       send_message(jsonrpc: "2.0", method: "textDocument/didChange",
                    params: { textDocument: { uri: b_uri }, contentChanges: [{ text: "class B; end\n" }] })
       assert_empty diagnostics_for(a_uri)
+      # A half-typed file keeps its last valid content, and a broken one elsewhere does not matter.
+      File.write(File.join(root, "broken.rb"), "class (")
+      [["class B < A; def run = work; end\n", 1], ["class B < A; def run = work; def", 1]].each do |text, count|
+        send_message(jsonrpc: "2.0", method: "textDocument/didChange",
+                     params: { textDocument: { uri: b_uri }, contentChanges: [{ text: }] })
+        assert_equal count, diagnostics_for(a_uri).size
+      end
       request(5, "shutdown", nil)
       send_message(jsonrpc: "2.0", method: "exit")
       assert thread.value.success?

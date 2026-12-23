@@ -9,6 +9,28 @@ require_relative "changes"
 module Declscope
   class CLI
     COMMANDS = %w[baseline survey inspect shrink dead check explain contract map snapshot doctor trace].freeze
+    HELP = <<~TEXT
+      Without a command, report uses of private declarations from other files.
+
+      Commands:
+        check FILES       Report findings at these files or reached from them
+        baseline          Record the current findings, so that only new ones are reported
+        survey            Summarize the project
+        inspect DIR       Show the namespaces and declarations of one directory
+        explain LOCATION  Show how the use or declaration at PATH:LINE[:COLUMN] resolves
+        contract FILE     Show what a file keeps private, who uses it and what it borrows
+        map MODULE        Draw the private uses around a module
+        shrink            List public methods that could be private
+        dead              List private declarations that nothing refers to
+        snapshot, trace, doctor
+                          Record and check runtime evidence
+        server, lsp, mcp  Answer commands, editors and agents from memory
+        skill             Install the skills for agents
+
+      Options:
+    TEXT
+    # Commands that can leave out files with syntax errors.
+    TOLERANT = [nil, "check", "survey", "shrink", "dead"].freeze
     # Commands about runtime evidence. They neither report nor fix.
     EVIDENCE = %w[snapshot doctor trace].freeze
     # Commands whose arguments name one location, file or module instead of paths to report.
@@ -33,6 +55,7 @@ module Declscope
 
       @paths = select_paths(argv)
       @sources = @project.sources.select { |file| selected?(file.path) }
+      @project.skipped.each_value { |message| warn "declscope: left out #{message}" }
       @project.sources.map { |file| Packs.for(file.config, @project.root) }.uniq
               .flat_map(&:warnings).uniq.each { |message| warn "declscope: #{message}" }
       baseline = @command == "baseline"
@@ -96,7 +119,11 @@ module Declscope
     def select_paths(argv)
       return [@project.root] if QUESTIONS.include?(@command)
 
-      paths = (argv.empty? ? ["."] : argv).map { |path| File.realpath(path) }
+      paths = (argv.empty? ? ["."] : argv).map do |path|
+        File.realpath(path)
+      rescue Errno::ENOENT
+        raise ArgumentError, "no such command, file or directory: #{path}"
+      end
       @changes = Changes.new(@project.root, @since) if @since
       paths
     end
@@ -153,7 +180,11 @@ module Declscope
         apply(results)
         results.reject! { |d| d.edits.any? }
       end
-      display(results) unless @diff
+      if @diff
+        warn "declscope: #{results.size} finding#{'s' if results.size > 1} without an automatic fix" if results.any?
+      else
+        display(results)
+      end
       results.empty? ? 0 : 3
     end
 
@@ -170,9 +201,10 @@ module Declscope
 
     def parser
       OptionParser.new do |opts|
-        opts.banner = "Usage: declscope [#{COMMANDS.join('|')}|skill] [options] [paths]"
-        if @command == "survey"
-          opts.on("--allow-errors", "Skip packages containing syntax errors") { @allow_errors = true }
+        opts.banner = "Usage: declscope [COMMAND] [options] [paths]\n\n#{HELP}"
+        if TOLERANT.include?(@command)
+          skipped = @command == "survey" ? :package : :file
+          opts.on("--allow-errors", "Leave out each #{skipped} with a syntax error") { @allow_errors = skipped }
         end
         opts.on("--config PATH", "Use only this YAML configuration") { |v| @config = v }
         opts.on("--[no-]test", "Include tests (default on)") { |v| @tests = v }
@@ -182,6 +214,7 @@ module Declscope
           opts.on("--[no-]shrink", "Include overpublic candidates") { |v| @shrink = v }
           opts.on("-o PATH", "Write a single baseline") { |v| @output = File.expand_path(v) }
           opts.on("--merge", "Preserve packages outside the selection") { @merge = true }
+          opts.on("--prune", "Drop entries that are resolved and add none") { @prune = true }
         else
           formats = if measuring? then %w[markdown json]
                     elsif QUESTIONS.include?(@command) || @command == "doctor" then %w[text json]
@@ -228,8 +261,8 @@ module Declscope
       end
       results.each { |d| targets.fetch(by_file.fetch(d.path)) << d.key if d.key }
       packages = by_file.keys.map { |path| File.dirname(path) }.uniq
-      Baseline.write(targets, packages, merge: @merge, shrink: @shrink)
-      targets.each { |path, keys| puts "Recorded #{keys.uniq.size} entries in #{path}" }
+      Baseline.write(targets, packages, merge: @merge, prune: @prune, shrink: @shrink)
+      targets.each { |path, keys| puts @prune ? "Pruned #{path}" : "Recorded #{keys.uniq.size} entries in #{path}" }
       0
     end
 

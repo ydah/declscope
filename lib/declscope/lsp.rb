@@ -95,7 +95,7 @@ module Declscope
     def query = @query && @query.analysis.revision == @revision ? @query : refresh
 
     def refresh
-      @query = @workspace.query
+      @query = @workspace.query(allow_errors: :stale)
       @revision = @query.analysis.revision
       @query
     end

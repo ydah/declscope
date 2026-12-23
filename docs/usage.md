@@ -18,7 +18,8 @@ The Go executable and Ruby executable share a name. Use Bundler to select this o
 | `--config PATH` | Use one YAML file in place of configuration discovery |
 | `--fix` | Apply edits after rechecking the proposed changes in memory |
 | `--fix --diff` | Print a unified diff without changing files |
-| `survey [paths]` | Summarize packages, enabled rules, crossings and suppressions. Use `--allow-errors` to list and skip packages with syntax errors |
+| `--allow-errors` | Leave out files with syntax errors. `survey` leaves out their packages and lists them |
+| `survey [paths]` | Summarize packages, enabled rules, crossings and suppressions |
 | `inspect DIR` | Show namespace edges and declarations in one directory. Both reports accept `--format json` or `--format markdown` |
 | `shrink` | Suggest public methods to review for private visibility. Never edits code |
 | `dead [paths]` | List private methods and constants that nothing refers to. Names in strings and in installed gems count as references. Never edits code |
@@ -103,7 +104,8 @@ and overpublic findings. Pass `--no-shrink` to omit the last group.
 An explicit `baseline` setting names a path relative to its config. Otherwise
 declscope looks up .declscope-baseline.yaml from each directory.
 Use `-o PATH` for one output file. Regeneration replaces the file.
-Use `--merge` to preserve entries for packages outside the run. Entries track
+Use `--merge` to preserve entries for packages outside the run. Use `--prune` to
+drop entries that no longer apply without recording new findings. Entries track
 package, rule, namespace and declaration, so moving code between lines is safe.
 Ignores take precedence. A recorded name blocks automatic renaming.
 

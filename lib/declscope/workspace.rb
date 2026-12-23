@@ -37,8 +37,8 @@ module Declscope
       @analyses[:reports] = @analyses[:reports]&.update(project) || Analysis.new(project, fixes:)
     end
 
-    def analysis = analyze(project).tap(&:verify)
-    def query = Query.new(analysis)
+    def analysis(...) = analyze(project(...)).tap(&:verify)
+    def query(...) = Query.new(analysis(...))
 
     protected
 

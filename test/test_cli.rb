@@ -39,8 +39,36 @@ class CLITest < Minitest::Test
   def test_failure_codes
     cli(2, "--diff")
     cli(2, "--format", "xml")
+    assert_includes cli(2, "missing.rb"), "no such command, file or directory: missing.rb"
     write("bad.rb", "class (")
     assert_includes cli(1, "a.rb"), "bad.rb"
+    out = cli(3, "--allow-errors")
+    assert_includes out, "left out bad.rb:1"
+    assert_includes out, "A#work"
+  end
+
+  def test_diff_says_what_it_cannot_fix
+    write("a.rb", "class A; private def work = 1; end")
+    assert_equal "declscope: 1 finding without an automatic fix\n", cli(3, "--fix", "--diff")
+  end
+
+  def test_prune_drops_resolved_entries_and_adds_none
+    Dir.mkdir(File.join(@dir, "lib"))
+    write("lib/c.rb", "class C; private def idle = 1; end")
+    write("lib/d.rb", "class D < C; def run = idle; end")
+    cli(0, "baseline")
+    write("b.rb", "class B < A; def run = 1; end")
+    write("lib/e.rb", "class E; private def extra = 1; end")
+    write("lib/f.rb", "class F < E; def run = extra; end")
+    cli(0, "baseline", "--prune", "a.rb", "b.rb")
+    recorded = File.read(File.join(@dir, ".declscope-baseline.yaml"))
+    refute_includes recorded, "A#work"
+    assert_includes recorded, "C#idle"
+    cli(0, "baseline", "--prune")
+    recorded = File.read(File.join(@dir, ".declscope-baseline.yaml"))
+    assert_includes recorded, "C#idle"
+    refute_includes recorded, "E#extra"
+    assert_includes cli(3), "E#extra"
   end
 
   def test_regeneration

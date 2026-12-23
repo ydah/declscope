@@ -51,9 +51,10 @@ module Declscope
       raise ArgumentError, "#{path}: #{e.message}"
     end
 
-    def write(targets, packages, merge:, shrink: true)
+    def write(targets, packages, merge:, prune: false, shrink: true)
       documents = targets.to_h do |path, keys|
-        if merge
+        keys &= load(path) if prune
+        if merge || prune
           keys += load(path).reject do |pkg, rule, *|
             packages.include?(pkg) && (shrink || rule != Rule::OVERPUBLIC)
           end
