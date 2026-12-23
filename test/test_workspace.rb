@@ -26,6 +26,10 @@ class WorkspaceTest < Minitest::Test
     lines << "  #{%w[include extend prepend].sample(random: rng)} #{CLASSES.sample(random: rng)}" if rng.rand < 0.4
     lines << "  included do\n    include Other\n    before_save :m1\n  end" if rng.rand < 0.1
     lines << "  #{%w[include extend].sample(random: rng)} #{%w[Inner Base::Inner].sample(random: rng)}" if rng.rand < 0.2
+    if rng.rand < 0.15
+      hook, how = %w[included extended prepended].sample(random: rng), %w[include extend prepend].sample(random: rng)
+      lines << "  def self.#{hook}(base) = base.#{how}(#{CLASSES.sample(random: rng)})"
+    end
     lines << "  LIMIT = 1" if rng.rand < 0.3
     lines << "  private_constant :LIMIT" if rng.rand < 0.3
     lines << "  #{["class", "module"].sample(random: rng)} Inner; private def m2 = LIMIT; end" if rng.rand < 0.2

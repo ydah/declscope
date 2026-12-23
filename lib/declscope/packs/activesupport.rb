@@ -4,6 +4,7 @@ Declscope::Pack.define("activesupport", version: 1) do
   applies_to gem: "activesupport", versions: ">= 6.1"
 
   block :included, self_is: :includer_body
+  block :prepended, self_is: :includer_body
   block :class_methods, self_is: :includer_singleton
 
   macro(/\A(?:(?:skip|prepend|append)_)?(?:before|after|around)_/, uses: { positional: true, keywords: %i[if unless] })

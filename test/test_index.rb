@@ -203,6 +203,75 @@ class IndexTest < Minitest::Test
     compare_with_ruby(concern + source, %w[Level Silence Logger], "Logger" => %w[level])
   end
 
+  def test_mixins_that_hooks_add
+    source = <<~'RUBY'
+      module Level; private def level = 1; end
+      module Color; private def color = 1; end
+      module Shape; private def shape = 1; end
+      module Size; private def size = 1; end
+      module Included
+        def self.included(base)
+          super
+          base.send :include, Level
+          base.extend Color
+        end
+      end
+      module Extended
+        private
+        def self.extended(target) = target.include(Shape)
+      end
+      module Prepended
+        def self.prepended(base)
+          base.class_eval do
+            include Size
+          end
+        end
+      end
+      class Lamp
+        include Included
+        extend Extended
+        prepend Prepended
+        def call = [level, shape, size]
+        def self.build = color
+      end
+      class Meta
+        class << self
+          prepend Color
+          def color = 2
+          def paint = color
+        end
+      end
+    RUBY
+    build(source)
+    compare_with_ruby(source, %w[Level Color Shape Size Included Extended Prepended Lamp],
+                      "Lamp" => %w[level shape size])
+    assert_equal %w[Lamp Meta], callers("Color", "color")
+  end
+
+  def test_methods_that_a_prepended_hook_defines
+    source = <<~'RUBY'
+      module Limited
+        def self.prepended(base)
+          base.class_eval do
+            private def exempt = 1
+            def run = [quota, exempt]
+          end
+        end
+        def execute = exempt
+      end
+      class Update
+        prepend Limited
+        private
+        def exempt = 2
+        def quota = 3
+      end
+    RUBY
+    build(source)
+    compare_with_ruby(source, %w[Limited Update], {})
+    assert_equal %w[Limited Limited], callers("Update", "exempt")
+    assert_equal %w[Limited], callers("Update", "quota")
+  end
+
   def test_generated_inheritance
     random = Random.new(31_705)
     names = []

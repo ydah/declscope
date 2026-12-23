@@ -9,6 +9,9 @@ module Declscope
       # Calls that return a new class or module, with its kind.
       BUILDERS = { ["Class", :new] => :class, ["Struct", :new] => :class, ["Data", :define] => :class,
                    ["Module", :new] => :module }.freeze
+      MIXINS = %i[include extend prepend].freeze
+      # Methods that Ruby calls on a mixin with the module that takes it.
+      HOOKS = %i[included extended prepended].freeze
 
       def initialize(facts, file)
         @facts = facts
@@ -50,7 +53,7 @@ module Declscope
         @def_level = def_level
         @level = :singleton
         @visibility = :public
-        @method = @included = nil
+        @method = @included = @base = nil
         visit(body)
       end
 
@@ -82,7 +85,8 @@ module Declscope
         node.locals.each { |name| @facts.reserve(name) }
         @method = node.name
         @included = nil
-        @includer = node.parameters&.requireds&.first if level == :singleton && node.name == :included
+        base = node.parameters&.requireds&.first if level == :singleton && HOOKS.include?(node.name)
+        @base = base.is_a?(Prism::RequiredParameterNode) ? base.name : nil
         visit(node.parameters)
         visit(node.body)
       end
@@ -95,7 +99,9 @@ module Declscope
 
           args = local_call(node, args)
         else
-          mixins_into(node, args) if %i[include extend prepend].include?(node.name)
+          return if base_body(node)
+
+          mixins_into(node, args)
           visit(node.receiver)
           @facts.possible_use(node.name.to_s)
           @facts.dynamic_use(@owner, :all) if @packs.rebind?(node.name) && !args.empty?
@@ -169,8 +175,11 @@ module Declscope
         visit(node)
       end
 
-      def enter_included(node)
-        @included = true
+      # hook: the method that runs the code on the module that takes the mixin.
+      def enter_included(node, hook)
+        @included = hook
+        @visibility = :public
+        @method = @block = @base = nil
         visit(node)
       end
 
@@ -336,6 +345,9 @@ module Declscope
       end
 
       def declare(kind, name, level, visibility, location, start, owner = @owner)
+        # A prepended hook defines methods below the mixin, where the class's own take precedence.
+        return if kind == :method && @included == :prepended
+
         visibility = :public if visibility == :module_function
         name = name.is_a?(Symbol) ? name.name : -name
         decl = Declaration.new(kind, owner, name, level, visibility, nil, Location.from(location),
@@ -368,7 +380,7 @@ module Declscope
         else
           self_is = @packs.block(node.name, nil)
           if %i[includer_body includer_singleton].include?(self_is) && node.block.is_a?(Prism::BlockNode)
-            concern_block(self_is, node.block.body)
+            concern_block(self_is, node)
           else
             macro = @packs.macro(node.name)
             return false unless macro
@@ -381,10 +393,10 @@ module Declscope
       end
 
       def mixins(kind, args)
-        kind = :extend if @def_level == :singleton && kind == :include
+        kind = { include: :extend, prepend: :extend_first }.fetch(kind, kind) if @def_level == :singleton
         args.reverse_each do |arg|
           target = arg.is_a?(Prism::SelfNode) ? @owner : constant_path(arg)
-          @facts.inherit(@owner, @included ? :"includer_#{kind}" : kind, target, @nesting)
+          @facts.inherit(@owner, @included ? [@included, kind] : kind, target, @nesting)
           visit(arg)
         end
       end
@@ -392,11 +404,16 @@ module Declscope
       # Klass.include Mixin outside methods, where loading the file runs it. A resolver finds Klass.
       # In def self.included(base), base.include Mixin goes to each includer.
       def mixins_into(node, args)
-        if @includer.is_a?(Prism::RequiredParameterNode) && node.receiver.is_a?(Prism::LocalVariableReadNode) &&
-           node.receiver.name == @includer.name
+        kind = node.name
+        if %i[send public_send].include?(kind) && args.first.is_a?(Prism::SymbolNode)
+          kind, args = args.first.unescaped.to_sym, args.drop(1)
+        end
+        return unless MIXINS.include?(kind)
+
+        if base?(node.receiver)
           args.reverse_each do |arg|
             target = constant_path(arg)
-            @facts.inherit(@owner, :"includer_#{node.name}", target, @nesting) if target
+            @facts.inherit(@owner, [@method, kind], target, @nesting) if target
           end
         end
         return if @method
@@ -409,10 +426,21 @@ module Declscope
         receivers&.each do |receiver|
           args.reverse_each do |arg|
             target = constant_path(arg)
-            @facts.inherit([receiver], node.name, target, @nesting) if target
+            @facts.inherit([receiver], kind, target, @nesting) if target
           end
         end
       end
+
+      # In def self.included(base), base.class_eval { ... } runs like a concern's included block.
+      def base_body(node)
+        return unless node.name == :class_eval && node.block.is_a?(Prism::BlockNode) && base?(node.receiver)
+
+        node.block.locals.each { |name| @facts.reserve(name) }
+        dup.enter_included(node.block.body, @method)
+        true
+      end
+
+      def base?(node) = @base && node.is_a?(Prism::LocalVariableReadNode) && node.name == @base
 
       # The modules in [A, B].each { |mod| ... }, if the call is of that form.
       def listed_modules(node)
@@ -424,8 +452,9 @@ module Declscope
         paths if paths.all?
       end
 
-      def concern_block(self_is, body)
-        return dup.enter_included(body) if self_is == :includer_body
+      def concern_block(self_is, node)
+        body = node.block.body
+        return dup.enter_included(body, node.name == :prepended ? :prepended : :included) if self_is == :includer_body
 
         name = "#{@owner}::ClassMethods"
         @facts.define_module(name, :module)

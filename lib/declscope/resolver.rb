@@ -92,8 +92,8 @@ module Declscope
       :ancestor if hosts_lineage(holder).include?(owner)
     end
 
-    # Modules that owner's included hook mixes into its includers.
-    def handed_over(owner) = @deferred.fetch([owner, :instance], []).map { |_, (target, _)| target }
+    # Modules that owner's hooks mix into the modules that take it.
+    def handed_over(owner) = HOOKS.each_value.flat_map { |hook| @deferred.fetch([owner, hook], []).map(&:last) }
 
     def related(decl)
       key = [decl.owner, decl.level]
@@ -139,7 +139,9 @@ module Declscope
     private
 
     LEVELS = %i[instance singleton].freeze
-    private_constant :LEVELS
+    # The hook that each way to take a mixin calls.
+    HOOKS = { include: :included, prepend: :prepended, extend: :extended }.freeze
+    private_constant :LEVELS, :HOOKS
 
     def read_edges(modules, edges)
       @modules = modules
@@ -162,7 +164,6 @@ module Declscope
         open -= found
         connect(edges, ends)
       end
-      apply_deferred unless @deferred.empty?
     end
 
     # The indexes of edges whose constant path the modules around them do not define, although some
@@ -194,8 +195,11 @@ module Declscope
     def connect(edges, ends)
       @unknown = {}
       @links = Links.new({}, {}, {})
-      @deferred = Hash.new { |h, k| h[k] = [] }
-      edges.zip(ends) { |(_, kind, raw, parents), (owner, target)| add_edge(owner, kind, target, raw, parents) if owner }
+      @deferred = {}
+      # What the hooks do comes first, because an edge to a mixin also runs its hook.
+      edges.zip(ends).partition { |(_, kind), _| kind.is_a?(Array) }.each do |group|
+        group.each { |(_, kind, raw, parents), (owner, target)| add_edge(owner, kind, target, raw, parents) if owner }
+      end
     end
 
     def place_all
@@ -260,37 +264,27 @@ module Declscope
         return
       end
       case kind
-      when :includer_include, :includer_extend, :includer_prepend
-        @deferred[[owner, :instance]] << [kind.to_s.delete_prefix("includer_").to_sym, [target, :instance]]
+      when Array
+        hook, relation = kind
+        (@deferred[[owner, hook]] ||= []) << [relation, target]
       when :superclass
         %i[instance singleton].each { |side| @links.parents[[owner, side]] = [target, side] }
-      when :extend
-        link(@links.includes, [owner, :singleton], [target, :instance])
-      when :include, :prepend
-        link(kind == :include ? @links.includes : @links.prepends, [owner, :instance], [target, :instance])
-        class_methods = "#{target}::ClassMethods"
-        link(@links.includes, [owner, :singleton], [class_methods, :instance]) if @modules.key?(class_methods)
+      else mix(owner, kind, target)
       end
     end
 
     def link(table, key, target) = (table[key] ||= []) << target
 
-    # A mixin inside a concern's included block goes to each includer, right after the concern.
-    def apply_deferred
-      includes = @links.includes
-      includes.keys.select { |_, level| level == :instance }.each do |key|
-        includes[key] = includes[key].flat_map { |mod| expand_deferred(key, mod, Set[mod]) }
+    # Then a concern extends what takes it with its ClassMethods, and its hook runs.
+    def mix(owner, relation, mod, seen = Set[mod])
+      table = %i[prepend extend_first].include?(relation) ? @links.prepends : @links.includes
+      onto = %i[include prepend].include?(relation) ? :instance : :singleton
+      link(table, [owner, onto], [mod, :instance])
+      if onto == :instance && @modules.key?(class_methods = "#{mod}::ClassMethods")
+        link(@links.includes, [owner, :singleton], [class_methods, :instance])
       end
-    end
-
-    def expand_deferred(key, mod, seen)
-      @deferred.fetch(mod, []).each_with_object([mod]) do |(kind, target), result|
-        case kind
-        when :include
-          result.concat(expand_deferred(key, target, seen << target)) unless seen.include?(target)
-        when :extend then link(@links.includes, [key.first, :singleton], target)
-        when :prepend then link(@links.prepends, key, target)
-        end
+      @deferred.fetch([mod, HOOKS[relation]], nil)&.each do |further, target|
+        mix(owner, further, target, seen) if seen.add?(target)
       end
     end
 
