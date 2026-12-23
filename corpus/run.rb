@@ -43,7 +43,12 @@ def invalid_files(root, original)
     source = File.binread(File.join(root, path))
     next if source == File.binread(File.join(original, path))
 
-    !system(RbConfig.ruby, "-c", File.join(root, path), out: File::NULL, err: File::NULL)
+    begin
+      RubyVM::InstructionSequence.compile(source.force_encoding(Encoding::UTF_8), path)
+      false
+    rescue SyntaxError
+      true
+    end
   end
 end
 
