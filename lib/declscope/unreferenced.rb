@@ -35,6 +35,24 @@ module Declscope
 
     MODULE = /^\s*(?:class|module)\s+([\w:]+)/
 
+    # The words and modules of gems and the standard library. The last answer is kept, because
+    # installed code stays the same while the project is edited.
+    def self.installed(directories, names)
+      key = [directories, names]
+      return @installed.last if @installed&.first == key
+
+      words, modules = Words.new(names), Set.new
+      files = directories.flat_map { |dir| Dir[File.join(dir, "{lib,app}/**/*.rb")] }
+      files.concat(Dir[File.join(RbConfig::CONFIG["rubylibdir"], "**/*.rb")])
+      files.each do |path|
+        text = File.binread(path)
+        words.read(text)
+        text.scan(MODULE) { |(path)| modules.merge(path.split("::")) }
+      end
+      @installed = [key, [words, modules]]
+      @installed.last
+    end
+
     # Declarations left out because they may override methods of gems that cannot be read.
     attr_reader :unknown
 
@@ -87,14 +105,7 @@ module Declscope
         missing << gem.delete("-_").downcase
         nil
       end
-      words, modules = Words.new(sites.to_set { |site| site.decl.name }), Set.new
-      files = directories.flat_map { |dir| Dir[File.join(dir, "{lib,app}/**/*.rb")] }
-      files.concat(Dir[File.join(RbConfig::CONFIG["rubylibdir"], "**/*.rb")])
-      files.each do |path|
-        text = File.binread(path)
-        words.read(text)
-        text.scan(MODULE) { |(path)| modules.merge(path.split("::")) }
-      end
+      words, modules = Unreferenced.installed(directories, sites.to_set { |site| site.decl.name })
       left = sites.reject do |site|
         name = site.decl.name
         (words.count(name).positive? || words.built?(name)) &&
