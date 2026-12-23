@@ -62,6 +62,7 @@ module Declscope
         old, new = previous[path], @files[path]
         !old.equal?(new) || @identities[path] != new.identity
       end
+      renamed = changed.any? { |path| @files[path] && @identities[path] && @identities[path] != @files[path].identity }
       possible, dynamic = recount(previous, changed, excluded)
       return Set.new if changed.empty? && possible.empty?
 
@@ -70,7 +71,7 @@ module Declscope
       dirty = changed.to_set
       relink = changed.to_set
       names = replay_changed(previous, changed, dirty, relink)
-      moved, reached = restructure(previous, changed)
+      moved, reached = restructure(previous, changed, names)
       @resolver.forget unless names.empty?
       unless names.empty? && reached.empty?
         segments = moved.to_set { |owner| owner.rpartition("::").last }
@@ -81,7 +82,7 @@ module Declscope
         end
         reached.each { |owner| declared_by(owner) { |decl| dirty << decl.file.path } }
       end
-      relink(relink, dirty, all: !reached.empty?)
+      relink(relink, dirty, all: renamed || !reached.empty?)
       names.each { |name| @holders[name]&.each { |key| dirty << @definitions[key][name].file.path } }
       possible.each { |name| @definitions.each_value { |own| dirty << own[name].file.path if own.key?(name) } }
       dynamic ? :all : dirty
@@ -127,6 +128,8 @@ module Declscope
 
     # Declarations of other files, or of its own, that a file uses.
     def targets(path) = @targets.fetch(path, [])
+
+    def dynamic?(owner) = %i[all method ivar cvar constant].any? { |kind| @dynamic.key?([owner, kind]) }
 
     def uncertain?(decl)
       return true if @possible.key?(decl.name)
@@ -380,8 +383,9 @@ module Declscope
 
     # Rebuild the ancestor chains if a changed file shapes them. Returns the owners whose chain
     # changed, and those together with every module on such a chain, before or after. A use in a
-    # module may resolve through any module below it.
-    def restructure(previous, changed)
+    # module may resolve through any module below it. A new or lost module at the end of a chain
+    # changes that only for the names its front declares, which it adds to names.
+    def restructure(previous, changed, names)
       same = changed.all? { |path| previous[path]&.facts&.structure == @files[path]&.facts&.structure }
       return [Set.new, Set.new] if same
 
@@ -389,12 +393,13 @@ module Declscope
       @modules, edges = structure
       moved = (modules.keys | @modules.keys).reject { |name| modules[name] == @modules[name] }.to_set
       reached = Set.new
-      @resolver.restructure(@modules, edges).each do |(owner, _), *chains|
+      @resolver.restructure(@modules, edges).each do |owner, chain, front|
         moved << owner
-        chains.each { |chain| chain.each { |ancestor, _| reached << ancestor } }
+        next reached.merge(chain) if front.nil? || front.any? { |name| dynamic?(name) }
+
+        reached.merge(front)
+        front.product(%i[instance singleton]) { |key| @definitions[key]&.each_key { |name| names << name } unless key.first == owner }
       end
-      # What a mixin descends from depends on which of its includers are classes.
-      moved.each { |name| reached.merge(ancestors(name)) }
       [moved, reached]
     end
 

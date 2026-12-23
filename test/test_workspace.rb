@@ -120,6 +120,16 @@ class WorkspaceTest < Minitest::Test
         "spec/base_spec.rb" => "class BaseSpec < Part; def x = m; end" },
       { "base.rb" => nil }
     ],
+    "a test gains a subject in a named namespace" => [
+      { "other.rb" => "# declscope:namespace base\n\nclass Other; private def m = 1; end",
+        "spec/base_spec.rb" => "class BaseSpec; include Other; def x = m; end" },
+      { "base.rb" => "puts 1" }
+    ],
+    "the class side of an includer changes" => [
+      { "m.rb" => "module M; def run = token; end", "k.rb" => "module K; private def token = 1; end",
+        "a.rb" => "class A; include M; include K; end", "z.rb" => "class A; extend K; end\nclass B; include M; extend K; end" },
+      { "z.rb" => "class A; extend K; end\nclass B; include M; end" }
+    ],
     "a named namespace disappears" => [
       { "a.rb" => "class A\n  # declscope:shared(child)\n  private def m = 1\nend", "child.rb" => "class Child; end" },
       { "child.rb" => nil }

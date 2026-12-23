@@ -25,15 +25,17 @@ module Declscope
     end
 
     # Move to other modules and edges, computing again only the chains the difference reaches.
-    # Returns [key, chain before, chain after] for each chain that changed.
+    # Returns [module, modules reached, front] for each chain or kind of module that changed. Those
+    # reached were or are on its chains. A class that came or went and only adds a front to its
+    # superclass's chains has that front.
     def restructure(modules, edges)
       if @shared
         @chains, @children, @shared = @chains.dup, @children.transform_values(&:dup), false
       end
-      old_modules, old = @modules, @links
+      old_modules, old, old_unknown = @modules, @links, @unknown
       read_edges(modules, edges)
       forget
-      @lineage = @hosts_lineage = @related = @heads = @prolonged = nil
+      @related = @heads = @prolonged = nil
       changed = (old.keys | @links.keys).reject { |key| old.of(key) == @links.of(key) }
       owners = (modules.keys - old_modules.keys) + (old_modules.keys - modules.keys)
       changed.concat(owners.product(LEVELS))
@@ -47,7 +49,32 @@ module Declscope
         before = @chains.merge(before)
         place_all
       end
-      before.filter_map { |key, chain| [key, chain, chain(key)] if chain && chain != chain(key) }
+      changes = before.filter_map do |key, chain|
+        owner = key.first
+        if modules.key?(owner) != old_modules.key?(owner)
+          kinds, links, unknown = chain ? [old_modules, old, old_unknown] : [modules, @links, @unknown]
+          chain ||= chain(key)
+          parent = links.parents[key]
+          front = front(chain, before.fetch(parent, nil) || chain(parent)) if parent && kinds[parent.first] == :class
+          front = nil if front&.any? { |name| unknown.key?(name) || modules[name] == :external }
+          [owner, chain.map(&:first), front]
+        elsif chain && chain != chain(key)
+          [owner, (chain + chain(key)).map(&:first), nil]
+        end
+      end
+      # What a mixin descends from depends on which of its includers are classes.
+      modules.each { |name, kind| changes << [name, [], nil] if old_modules.fetch(name, kind) != kind }
+      # It joins both levels of an includer, so a front on one level only is no use.
+      whole = changes.filter_map { |owner, _, front| owner if front.nil? }.to_set
+      changes.map! do |owner, chain, front|
+        next [owner, chain, front] unless whole.include?(owner)
+
+        [owner, chain | LEVELS.flat_map { |level| chain([owner, level]).map(&:first) }, nil]
+      end
+      # Copies share these, so leave out what changed instead of deleting it.
+      @lineage = @lineage&.except(*changes.map(&:first))
+      @hosts_lineage = @hosts_lineage&.except(*changes.flat_map { |_, chain, front| front || chain }.uniq)
+      changes
     end
 
     # Drop resolutions after a name gained or lost a declaration. Chains stay.
@@ -272,6 +299,9 @@ module Declscope
       else mix(owner, kind, target)
       end
     end
+
+    # The modules that chain adds before rest, if it ends with rest.
+    def front(chain, rest) = (chain.first(chain.size - rest.size).map(&:first) if chain.last(rest.size) == rest)
 
     def link(table, key, target) = (table[key] ||= []) << target
 
