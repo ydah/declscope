@@ -11,7 +11,7 @@
     "invalid": 0
   },
   "all_fixes": {
-    "fixable": 423,
+    "fixable": 422,
     "passes": 1,
     "left_fixable": 0,
     "new": 0,
