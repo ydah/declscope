@@ -137,7 +137,10 @@ module Declscope
       end
     end
 
-    def unknown_ancestor?(decl) = @resolver.unknown?(decl)
+    def unknown_ancestors(decl)
+      ancestors = chain(decl.owner, decl.level).map(&:first).take_while { |owner| owner != "Object" }
+      @resolver.unknown(decl) | ancestors.reject { |owner| module?(owner) }
+    end
 
     # Whether nothing in the project includes the mixin that declares it.
     def unknown_host?(decl) = mixin?(decl) && decl.level == :instance && children(decl.owner, :instance).size < 2
@@ -176,7 +179,7 @@ module Declscope
 
     def renamable?(decl, new_name)
       return false if uncertain?(decl) || @possible.key?(new_name) || blocked.include?(decl.name)
-      return false if reserved.include?(new_name) || @resolver.unknown?(decl)
+      return false if reserved.include?(new_name) || @resolver.unknown(decl).any?
       return false if @evidence&.defined_names(decl.owner)&.include?(new_name)
       return false if decl.kind == :constant && @modules.key?([decl.owner, decl.name].reject(&:empty?).join("::"))
 

@@ -8,11 +8,32 @@ module Declscope
   # Finds private methods and constants that nothing refers to. What syntax cannot resolve, such as a
   # name in a string or a gem that calls a method it expects, counts as a reference.
   class Unreferenced
-    WORD = /(?<![\w@$])[a-zA-Z_]\w*[!?=]?/
-    MODULE = /^\s*(?:class|module)\s+(?:\w+::)*(\w+)/
-    # Parts of names built with interpolation or concatenation, such as "visit_#{type}".
-    PREFIX = /([a-zA-Z_]\w+_)(?:\#\{|["'])/
-    SUFFIX = /(?:\}|["'])(_\w+[!?=]?)/
+    # The words of source text: how often each of the given names occurs, and parts of names built
+    # with interpolation or concatenation, such as "visit_#{type}".
+    class Words
+      WORD = /(?<![\w@$])[a-zA-Z_]\w*[!?=]?/
+      PREFIX = /([a-zA-Z_]\w+_)(?:\#\{|["'])/
+      SUFFIX = /(?:\}|["'])(_\w+[!?=]?)/
+      # A keyword may name an attribute to assign, as in with(name: 1).
+      LABEL = /(?<![\w:])([a-z_]\w*):(?!:)/
+
+      def initialize(names)
+        @names = names
+        @counts, @prefixes, @suffixes = Hash.new(0), Set.new, Set.new
+      end
+
+      def read(text)
+        text.scan(WORD) { |word| @counts[word] += 1 if @names.include?(word) || @names.include?(word = word.delete_suffix("=")) }
+        text.scan(LABEL) { |(label)| @counts["#{label}="] = Float::INFINITY if @names.include?("#{label}=") }
+        text.scan(PREFIX) { |(prefix)| @prefixes << prefix }
+        text.scan(SUFFIX) { |(suffix)| @suffixes << suffix }
+      end
+
+      def count(name) = @counts.fetch(name, 0)
+      def built?(name) = name.match?(@built ||= /\A#{Regexp.union(@prefixes.to_a)}|#{Regexp.union(@suffixes.to_a)}\z/)
+    end
+
+    MODULE = /^\s*(?:class|module)\s+([\w:]+)/
 
     # Declarations left out because they may override methods of gems that cannot be read.
     attr_reader :unknown
@@ -31,7 +52,8 @@ module Declscope
 
     def candidate?(decl)
       %i[method constant].include?(decl.kind) && decl.visibility == :private && decl.name.match?(/\A\w+[!?=]?\z/) &&
-        @index.uses(decl).all? { |use| inside?(decl, use) } && !@index.uncertain?(decl) && !@index.overrides?(decl)
+        @index.uses(decl).all? { |use| inside?(decl, use) } && !@index.uncertain?(decl) &&
+        !@index.overrides?(decl) && !@index.unknown_host?(decl) && !calls_super?(decl)
     end
 
     # A recursive call does not keep a method alive.
@@ -40,47 +62,58 @@ module Declscope
         use.location.start_offset.between?(decl.start.start_offset, decl.start.end_offset)
     end
 
+    # A method that calls super overrides something, even if the project does not show what.
+    def calls_super?(decl)
+      decl.file.facts.references.any? do |ref|
+        ref.via == :super && ref.name == decl.name && ref.owner == decl.owner && ref.level == decl.level
+      end
+    end
+
     # Leave out names that the text of the project has more often than the index can account for.
     def unmentioned(sites, sources)
-      names = sites.to_set { |site| site.decl.name }
-      counts, prefixes, suffixes = Hash.new(0), Set.new, Set.new
-      sources.each do |file|
-        text = file.content
-        text.scan(WORD) { |word| counts[word] += 1 if names.include?(word) || names.include?(word = word.delete_suffix("=")) }
-        text.scan(PREFIX) { |(prefix)| prefixes << prefix }
-        text.scan(SUFFIX) { |(suffix)| suffixes << suffix }
-      end
-      built = /\A#{Regexp.union(prefixes.to_a)}|#{Regexp.union(suffixes.to_a)}\z/
-      sites.reject { |site| site.decl.name.match?(built) || counts[site.decl.name] > @index.mentions(site.decl.name).size }
+      words = Words.new(sites.to_set { |site| site.decl.name })
+      sources.each { |file| words.read(file.content) }
+      sites.reject { |site| words.built?(site.decl.name) || words.count(site.decl.name) > @index.mentions(site.decl.name).size }
     end
 
     # Leave out names that a gem or the standard library has, if the declaring module may meet its code.
     def unexpected(sites)
       return sites if sites.empty?
 
-      names = sites.to_set { |site| site.decl.name }
-      gems = Packs.lockfile(@root)
-      directories = gems.filter_map do |gem, version|
+      missing = []
+      directories = Packs.lockfile(@root).filter_map do |gem, version|
         Gem::Specification.find_by_name(gem, version).full_gem_path
       rescue Gem::MissingSpecError
+        missing << gem.delete("-_").downcase
         nil
       end
+      words, modules = Words.new(sites.to_set { |site| site.decl.name }), Set.new
       files = directories.flat_map { |dir| Dir[File.join(dir, "{lib,app}/**/*.rb")] }
       files.concat(Dir[File.join(RbConfig::CONFIG["rubylibdir"], "**/*.rb")])
-      modules = Set.new
       files.each do |path|
         text = File.binread(path)
-        text.scan(WORD) { |word| names.delete(word) || names.delete(word.delete_suffix("=")) }
-        text.scan(MODULE) { |(name)| modules << name }
+        words.read(text)
+        text.scan(MODULE) { |(path)| modules.merge(path.split("::")) }
       end
-      left = sites.select { |site| names.include?(site.decl.name) || !(open?(site.decl) || modules.include?(site.decl.owner[/\w+\z/])) }
-      return left if gems.any? && directories.size == gems.size
-
-      @unknown, known = left.partition { |site| open?(site.decl) }
+      left = sites.reject do |site|
+        name = site.decl.name
+        (words.count(name).positive? || words.built?(name)) &&
+          (@index.unknown_ancestors(site.decl).any? || reopens?(site.decl, modules))
+      end
+      readable = missing.empty? && directories.any?
+      @unknown, known = left.partition do |site|
+        missing.include?(site.decl.owner[/\A\w+/].downcase) ||
+          @index.unknown_ancestors(site.decl).any? { |path| path ? !read?(path, modules) : !readable }
+      end
       known
     end
 
-    # Whether the module inherits from, or is mixed into, something outside the project.
-    def open?(decl) = @index.unknown_ancestor?(decl) || @index.unknown_host?(decl)
+    # Whether the module is among those of the gems and the standard library, or part of Ruby.
+    def read?(path, modules) = path.scan(/\w+/).all? { |name| modules.include?(name) } || Object.const_defined?(path.delete_prefix("::"))
+
+    # Whether the declaring module or an ancestor may also be defined outside the project.
+    def reopens?(decl, modules)
+      @index.chain(decl.owner, decl.level).any? { |owner, _| modules.include?(owner[/\w+\z/]) }
+    end
   end
 end

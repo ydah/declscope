@@ -101,9 +101,9 @@ module Declscope
       @related[key] ||= (chain(key) + children(key).flat_map { |child| chain(child) }).uniq
     end
 
-    def unknown?(decl)
-      related(decl).any? { |owner, _| @unknown.include?(owner) }
-    end
+    # Constant paths that related modules inherit from and the project does not define. nil stands
+    # for an expression, such as DelegateClass(Report).
+    def unknown(decl) = related(decl).flat_map { |owner, _| @unknown.fetch(owner, []) }.uniq
 
     # Declarations a reference may reach.
     def resolve(site)
@@ -127,7 +127,7 @@ module Declscope
 
     def read_edges(modules, edges)
       @modules = modules
-      @unknown = Set.new
+      @unknown = {}
       @links = Links.new({}, {}, {})
       @deferred = Hash.new { |h, k| h[k] = [] }
       edges.each { |edge| add_edge(*edge) }
@@ -196,7 +196,7 @@ module Declscope
       target = resolve_module(raw, parents || [], except: (owner if kind == :superclass))
       unless target
         return unless parents
-        @unknown << owner unless %w[Object BasicObject Kernel].include?(raw) || @runtime.key?([owner, :instance])
+        (@unknown[owner] ||= []) << raw unless %w[Object BasicObject Kernel].include?(raw) || @runtime.key?([owner, :instance])
         return
       end
       case kind

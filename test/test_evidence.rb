@@ -85,6 +85,19 @@ class EvidenceTest < Minitest::Test
     end
   end
 
+  def test_dead_leaves_out_overrides_of_a_library_only_the_snapshot_shows
+    Dir.mktmpdir do |dir|
+      @root = File.join(File.realpath(dir), "app")
+      FileUtils.mkdir_p(@root)
+      write("../odd_vendor.rb", "module OddVendor; class Server; def run = odd_hook; def odd_hook = 1; end; end")
+      write("Gemfile", "")
+      write(".declscope.yaml", "snapshot: {require: [app.rb]}")
+      write("app.rb", "require_relative '../odd_vendor'\nclass App < OddVendor::Server\n  private def odd_hook = 2\nend\n")
+      cli(0, "snapshot")
+      assert_empty JSON.parse(cli(0, "dead", "--format", "json"))["findings"]
+    end
+  end
+
   def test_snapshot_allows_renames_below_gem_ancestors
     Dir.mktmpdir do |dir|
       @root = File.realpath(dir)

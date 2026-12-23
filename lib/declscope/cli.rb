@@ -69,7 +69,7 @@ module Declscope
       results = analysis.diagnostics.select { |d| selected?(d.path) || (@command == "check" && related?(d)) }
       results.select! { |d| @changes.touches?(d) } if @changes
       if (unknown = analysis.unreferenced&.unknown&.size.to_i).positive?
-        warn "declscope: left out #{unknown} declaration#{"s" if unknown > 1} that may override a gem's. Install the locked gems to check them"
+        warn "declscope: left out #{unknown} declaration#{"s" if unknown > 1} that may override a method of a gem that is not installed or not locked"
       end
       baseline ? record(results) : report(analysis, results)
     rescue OptionParser::ParseError, ArgumentError => e

@@ -82,6 +82,29 @@ class DeadTest < Minitest::Test
     assert_match(/left out 1 declaration that/, err)
   end
 
+  def test_gems_that_cannot_be_read
+    found, err = dead("Gemfile.lock" => "GEM\n  specs:\n    odd_vendor (9.9)\n", "app.rb" => <<~CODE)
+      module OddVendor
+        class CLI
+          private def print_odd_banner = 1
+        end
+      end
+
+      class OddFailure < StandardError
+        private def forgotten_reason = 1
+      end
+
+      class Ledger
+        def run(other) = super.tap { other.with(odd_total: 1) }
+        private
+        attr_writer :odd_total
+        def odd_entry = super
+      end
+    CODE
+    assert_equal ["method OddFailure#forgotten_reason"], found
+    assert_match(/left out 1 declaration that/, err)
+  end
+
   def test_an_ignore_that_hides_nothing
     found, = dead("a.rb" => <<~CODE)
       class A
