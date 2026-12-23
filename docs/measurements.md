@@ -214,7 +214,7 @@ installed. The applications did not.
 | Mastodon and Puma | 0 | 0 |
 | Gems above, without the one in the RuboCop row | 9 | 9 |
 
-Eight in GitLab are writers of an `attr_accessor` that is only read.
+Nine in GitLab are writers of an `attr_accessor` that is only read.
 
 ## Trace overhead
 
