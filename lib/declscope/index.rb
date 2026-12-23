@@ -67,7 +67,7 @@ module Declscope
       return Set.new if changed.empty? && possible.empty?
 
       @identities = @files.transform_values(&:identity)
-      @blocked = @reserved = @declarations = nil
+      @blocked = @reserved = @variables = @declarations = nil
       dirty = changed.to_set
       relink = changed.to_set
       names = replay_changed(previous, changed, dirty, relink)
@@ -185,6 +185,7 @@ module Declscope
       return false if uncertain?(decl) || @possible.key?(new_name) || blocked.include?(decl.name)
       return false if reserved.include?(new_name) || @resolver.unknown(decl).any?
       return false if @evidence&.defined_names(decl.owner)&.include?(new_name)
+      return false if two_sided?(decl)
       return false if decl.kind == :constant && @modules.key?([decl.owner, decl.name].reject(&:empty?).join("::"))
 
       if decl.kind == :constant
@@ -199,6 +200,53 @@ module Declscope
       end
     end
 
+    # Why giving the declaration another name could miss a reference or change what other code
+    # refers to, or nil. Unlike renamable? it looks only at code that the declaration can reach.
+    def rename_obstacle(decl, new_name)
+      old = decl.name
+      related = @resolver.related(decl)
+      mention = @files.each_value.find { |file| file.facts.possible.include?(old) }&.path || @excluded.find { |_, names| names.include?(old) }&.first
+      return "#{mention} may also refer to it in a way that syntax cannot resolve" if mention
+      return "code in #{decl.owner} or a related module refers to names it computes" if uncertain?(decl)
+      return "both #{decl.owner} and what includes it have #{old}, and they may be the same variable" if two_sided?(decl)
+      return "it is a class or module" if decl.kind == :constant && @modules.key?([decl.owner, old].reject(&:empty?).join("::"))
+
+      key = [decl.owner, decl.kind == :constant ? :constant : decl.level, old]
+      declared = @member_paths.fetch(key, []).sum { |path| @files[path].facts.members[key].count { |event, _| event == :declare } }
+      # Later assignments of a variable are uses.
+      return "it is defined more than once" if declared > 1 && %i[method constant].include?(decl.kind)
+
+      builtin = decl.level == :singleton ? Class : Object
+      if decl.kind == :method && (builtin.method_defined?(new_name) || builtin.private_method_defined?(new_name))
+        return "Ruby defines #{new_name} for every object"
+      end
+
+      twin = related.filter_map { |holder| @definitions.dig(holder, old) }.find { |other| !other.equal?(decl) }
+      return "#{twin.owner} defines it too" if twin
+
+      owners = related.to_set(&:first)
+      files = [decl, *uses(decl)].to_set(&:file).merge(visibility_sites(decl).map(&:first))
+      return "an attribute or assignment ties it to another name" if files.any? { |file| file.facts.blocked.include?(old) }
+
+      holder = (related + related.map { |owner, _| [owner, :constant] }).find { |other| @definitions.dig(other, new_name) }
+      holder ||= @holders[new_name]&.first if decl.kind == :constant
+      return "#{holder.first} already has #{new_name}" if holder
+
+      @files.each_value do |file|
+        return "#{file.path} already uses #{new_name}" if files.include?(file) && file.facts.reserved.include?(new_name)
+
+        file.facts.references.each do |ref|
+          return "#{file.path} already uses #{new_name}" if ref.base == new_name && owners.include?(ref.owner)
+          next unless ref.base == old
+          return "#{file.path} reaches it through super" if ref.via == :super && owners.include?(ref.owner)
+
+          found = @resolver.resolve(ref)
+          return "a use in #{file.path} may reach another #{old}" if found.size > 1 && found.include?(decl)
+        end
+      end
+      nil
+    end
+
     # Where private :name and similar calls name the declaration, as [file, location].
     def visibility_sites(decl)
       key = [decl.owner, decl.kind == :constant ? :constant : decl.level, decl.name]
@@ -210,13 +258,24 @@ module Declscope
 
     private
 
+    # Whether a module uses the variable in its singleton and its instance methods. module_function
+    # and extend self run the latter on the module itself.
+    def two_sided?(decl)
+      return false unless decl.kind == :ivar && mixin?(decl)
+
+      @variables ||= @files.each_value.with_object(Set.new) do |file, variables|
+        file.facts.references.each { |ref| variables << [ref.owner, ref.level, ref.name] if ref.kind == :ivar && @modules[ref.owner] == :module }
+      end
+      %i[instance singleton].all? { |level| @variables.include?([decl.owner, level, decl.name]) }
+    end
+
     LEVELS = { "instance" => :instance, "singleton" => :singleton }.freeze
 
     def build(sources, excluded, evidence)
       @evidence = evidence
       @files = sources.to_h { |file| [file.path, file] }
       @identities = @files.transform_values(&:identity)
-      @blocked = @reserved = @declarations = @constant_names = nil
+      @blocked = @reserved = @variables = @declarations = @constant_names = nil
       @definitions = {}
       # The [owner, level] of every declaration with a name.
       @holders = {}
@@ -512,7 +571,7 @@ module Declscope
           decl = @definitions.dig([owner, level], name)
           if decl
             decl.visibility = visibility.to_sym
-          elsif (file = @files[path]) && line && !Packs.for(file.config, file.root).hook?(name.to_sym)
+          elsif (file = @files[path]) && line && !file.packs.hook?(name.to_sym)
             location = line_location(file, line)
             decl = Declaration.new(:method, owner, name, level, visibility.to_sym, file, location, location, [])
             (@definitions[[owner, level]] ||= {})[name] = decl

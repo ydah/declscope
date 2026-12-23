@@ -4,8 +4,8 @@
 
 `bundle exec declscope lsp` is a language server over stdio. It publishes
 diagnostics for unsaved buffers, offers the narrowest scope and `shared` as
-quick fixes, explains a use or declaration on hover and lists cross-file uses as
-references. Point any LSP client at the command with the project as its root.
+quick fixes, explains a use or declaration on hover, finds definitions and cross-file uses,
+and renames private declarations when no reference could be missed. Point any LSP client at the command with the project as its root.
 With Ruby LSP, the
 [ruby-lsp-declscope](https://github.com/ydah/declscope/tree/master/ruby-lsp-declscope)
 add-on shows the same hover. The

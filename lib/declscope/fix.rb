@@ -40,17 +40,24 @@ module Declscope
       name = decl.name.sub(/\A@*/) { |sigil| "#{sigil}#{prefix}_" }
       return [] unless index.renamable?(decl, name) && reserved.add?(name)
 
-      references = [decl, *subject.uses].map { |site| [site.file, site.location] }
-      references.concat(index.visibility_sites(decl)).map do |file, loc|
-        return [] unless loc.slice(file.content) == decl.name
-
-        Edit.new(file, loc.start_offset, loc.end_offset, name)
-      end
+      replace(subject, index, name) || []
     end
 
-    def changes(findings)
-      edits = findings.flat_map(&:edits).uniq
-      edits.group_by(&:file).to_h do |file, group|
+    # Edits that write name wherever the declaration is written, or nil if one place spells it otherwise.
+    def replace(subject, index, name)
+      references = [subject.decl, *subject.uses].map { |site| [site.file, site.location] }
+      references.concat(index.visibility_sites(subject.decl)).map do |file, loc|
+        return unless loc.slice(file.content) == subject.decl.name
+
+        Edit.new(file, loc.start_offset, loc.end_offset, name)
+      end.uniq
+    end
+
+    def changes(findings) = merge(findings.flat_map(&:edits))
+
+    # The new content of each file that edits touch.
+    def merge(edits)
+      edits.uniq.group_by(&:file).to_h do |file, group|
         content = file.content.dup
         limit = content.bytesize
         group.sort_by(&:start).reverse_each do |edit|

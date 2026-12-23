@@ -16,7 +16,7 @@ module Declscope
       def initialize(facts, file)
         @facts = facts
         @file = file
-        @packs = Packs.for(file.config, file.root)
+        @packs = file.packs
         @owner = "Object"
         @parents = []
         @nesting = []
@@ -41,6 +41,7 @@ module Declscope
         if node.expression.is_a?(Prism::SelfNode)
           dup.enter_body(node.body, @owner, @parents, :singleton)
         else
+          visit(node.expression)
           dup.unknown(node.body)
         end
       end
@@ -58,10 +59,11 @@ module Declscope
       end
 
       def visit_def_node(node, visibility = nil, start = node.location)
-        return dup.unknown(node.body) if @block
+        visit(node.receiver)
+        return overriding(node) if @block
         if node.receiver && !node.receiver.is_a?(Prism::SelfNode)
           owner = enclosing(node.receiver)
-          return owner ? dup.singleton_def(node, owner, start) : dup.unknown(node.body)
+          return owner ? dup.singleton_def(node, owner, start) : overriding(node)
         end
 
         level = node.receiver ? :singleton : @def_level
@@ -71,6 +73,13 @@ module Declscope
           declare(:method, node.name, level, visibility, node.name_loc, start)
         end
         dup.enter_method(node, level)
+      end
+
+      # A method of an object or of a class without a name, as in Class.new(Base) { def name }, may
+      # override one of the project's.
+      def overriding(node)
+        @facts.possible_use(node.name.to_s) if @anonymous || node.receiver
+        dup.unknown(node.body)
       end
 
       # def Klass.name inside Klass, which is def self.name.
@@ -141,6 +150,16 @@ module Declscope
       alias visit_call_and_write_node visit_call_operator_write_node
       alias visit_call_or_write_node visit_call_operator_write_node
 
+      # self.name or other.name on the left of a multiple assignment.
+      def visit_call_target_node(node)
+        if node.receiver.is_a?(Prism::SelfNode)
+          use(:method, node.name, node.message_loc)
+        else
+          @facts.possible_use(node.name.to_s)
+          visit(node.receiver)
+        end
+      end
+
       def visit_block_node(node)
         dup.enter_block(node, !@method)
       end
@@ -158,6 +177,11 @@ module Declscope
         visit(node.body)
       end
 
+      def enter_anonymous(block)
+        @anonymous = true
+        enter_block(block, true)
+      end
+
       # A block that receives each module of a literal list.
       def enter_listed(block, modules)
         @listed = { block.parameters.parameters.requireds.first.name => modules }
@@ -165,7 +189,7 @@ module Declscope
       end
 
       def unknown(node)
-        @unknown = @block = true
+        @unknown = @block = @anonymous = true
         visit(node)
       end
 
@@ -192,7 +216,7 @@ module Declscope
       def visit_string_node(node)
         text = node.unescaped
         @facts.possible_use(text)
-        text.scan(/[\s(\[{!]#([a-z_]\w*[!?]?)/) { |(name)| @facts.possible_use(name) } if text.include?("#") && text.valid_encoding?
+        text.scan(/\W#([a-z_]\w*[!?]?)/) { |(name)| @facts.possible_use(name) } if text.include?("#") && text.valid_encoding?
       end
 
       def visit_constant_read_node(node)
@@ -523,7 +547,7 @@ module Declscope
         if self_is == :instance
           dup.enter_block(block, false, :instance)
         elsif self_is == :unknown || @packs.rebind?(node.name)
-          dup.enter_block(block, true)
+          dup.enter_anonymous(block)
         else
           visit(block)
         end

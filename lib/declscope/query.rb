@@ -39,6 +39,13 @@ module Declscope
       declaration_at(path, line) || uses_at(path, line).first&.last
     end
 
+    # The subjects of every declaration and use written at the location.
+    def subjects_at(path, line, column = nil)
+      decls = sites_in(path).select { |site| site.decl.line == line && (column.nil? || covers?(site.decl, column)) }
+      uses = uses_in(path).fetch(line, []).select { |use, _| column.nil? || covers?(use, column) }
+      (decls + uses.map(&:last)).uniq(&:decl)
+    end
+
     def sites_in(path) = source(path) ? analysis.sites_in(path) : []
     def source(path) = analysis.source(path)
 

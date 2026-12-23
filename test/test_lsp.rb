@@ -67,6 +67,16 @@ class LSPTest < Minitest::Test
       refs = request(6, "textDocument/references", { textDocument: { uri: b_uri }, position: { line: 1, character: 24 },
                                                      context: { includeDeclaration: false } })["result"]
       assert_equal [[b_uri, 1]], refs.map { |r| [r["uri"], r.dig("range", "start", "line")] }
+      at_use = { textDocument: { uri: b_uri }, position: { line: 1, character: 24 } }
+      declared = { "start" => { "line" => 1, "character" => 14 }, "end" => { "line" => 1, "character" => 18 } }
+      used = { "start" => { "line" => 1, "character" => 23 }, "end" => { "line" => 1, "character" => 27 } }
+      assert_equal [{ "uri" => a_uri, "range" => declared }], request(7, "textDocument/definition", at_use)["result"]
+      assert_equal({ "range" => used, "placeholder" => "work" }, request(8, "textDocument/prepareRename", at_use)["result"])
+      at_end = { textDocument: { uri: b_uri }, position: { line: 1, character: 27 } }
+      assert_equal used, request(11, "textDocument/prepareRename", at_end).dig("result", "range")
+      changes = request(9, "textDocument/rename", { **at_use, newName: "task" }).dig("result", "changes")
+      assert_equal({ a_uri => [{ "range" => declared, "newText" => "task" }], b_uri => [{ "range" => used, "newText" => "task" }] }, changes)
+      assert_includes request(10, "textDocument/rename", { **at_use, newName: "run" }).dig("error", "message"), "B already has run"
       send_message(jsonrpc: "2.0", method: "textDocument/didChange",
                    params: { textDocument: { uri: b_uri }, contentChanges: [{ text: "class B; end\n" }] })
       assert_empty diagnostics_for(a_uri)

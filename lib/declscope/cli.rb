@@ -8,7 +8,7 @@ require_relative "changes"
 
 module Declscope
   class CLI
-    COMMANDS = %w[baseline survey inspect shrink dead check explain contract map snapshot doctor trace].freeze
+    COMMANDS = %w[baseline survey inspect shrink dead check explain contract map rename snapshot doctor trace].freeze
     HELP = <<~TEXT
       Without a command, report uses of private declarations from other files.
 
@@ -20,6 +20,8 @@ module Declscope
         explain LOCATION  Show how the use or declaration at PATH:LINE[:COLUMN] resolves
         contract FILE     Show what a file keeps private, who uses it and what it borrows
         map MODULE        Draw the private uses around a module
+        rename LOCATION NAME
+                          Rename a private declaration and every use of it
         shrink            List public methods that could be private
         dead              List private declarations that nothing refers to
         snapshot, trace, doctor
@@ -53,11 +55,12 @@ module Declscope
                  end
       return evidence(argv) if EVIDENCE.include?(@command)
 
+      return rename(workspace, argv) if @command == "rename"
+
       @paths = select_paths(argv)
       @sources = @project.sources.select { |file| selected?(file.path) }
       @project.skipped.each_value { |message| warn "declscope: left out #{message}" }
-      @project.sources.map { |file| Packs.for(file.config, @project.root) }.uniq
-              .flat_map(&:warnings).uniq.each { |message| warn "declscope: #{message}" }
+      @project.sources.map(&:packs).uniq.flat_map(&:warnings).uniq.each { |message| warn "declscope: #{message}" }
       baseline = @command == "baseline"
       fixes = @command == "inspect" ? :preview : [nil, "check"].include?(@command)
       fixes = !workspace.nil? if QUESTIONS.include?(@command)
@@ -89,7 +92,8 @@ module Declscope
       @format = measuring? ? "markdown" : "text"
       parser.parse!(argv)
       return if @done
-      raise ArgumentError, "--diff requires --fix" if @diff && !@fix
+      raise ArgumentError, "--diff requires --fix" if @diff && !@fix && @command != "rename"
+      raise ArgumentError, "rename expects PATH:LINE[:COLUMN] and a new name" if @command == "rename" && argv.size != 2
       raise ArgumentError, "inspect expects one directory" if @command == "inspect" && !(argv.one? && File.directory?(argv.first))
       raise ArgumentError, "#{@command} expects one argument" if QUESTIONS.include?(@command) && !argv.one?
     end
@@ -145,11 +149,37 @@ module Declscope
       0
     end
 
-    def explain(query, target)
+    def locate(target)
       path, line, column = target.match(/\A(.+?):(\d+)(?::(\d+))?\z/)&.captures
-      raise ArgumentError, "explain expects PATH:LINE[:COLUMN]" unless path
+      raise ArgumentError, "#{@command} expects PATH:LINE[:COLUMN]" unless path
 
-      path, line, column = relative(path), line.to_i, column&.to_i
+      [relative(path), line.to_i, column&.to_i]
+    end
+
+    def rename(workspace, argv)
+      target, name = argv
+      analysis = workspace ? workspace.analyze(@project) : Analysis.new(@project, fixes: false)
+      sites = Query.new(analysis).subjects_at(*locate(target))
+      raise ArgumentError, "no declaration or use at #{target}" if sites.empty?
+      raise ArgumentError, "#{target} has #{sites.map { |s| s.decl.name }.join(', ')}: add a column" if sites.size > 1
+
+      site = sites.first
+      label = site.label
+      edits = analysis.rename(site, name)
+      unknown = analysis.index.unknown_ancestors(site.decl).compact
+      warn "declscope: #{unknown.sort.join(', ')} may also define or call #{site.decl.name} or #{name}" if unknown.any?
+      if @diff
+        edits.group_by(&:file).each { |file, group| print Fix.diff(file, group) }
+      else
+        write(Fix.merge(edits))
+        files = edits.map(&:file).uniq.size
+        puts "Renamed #{label} to #{name} at #{edits.size} place#{'s' if edits.size > 1} in #{files} file#{'s' if files > 1}"
+      end
+      0
+    end
+
+    def explain(query, target)
+      path, line, column = locate(target)
       pairs = query.uses_at(path, line, column)
       unless pairs.empty?
         data = pairs.map { |use, site| query.explain_use(use, site) }
@@ -208,7 +238,9 @@ module Declscope
         end
         opts.on("--config PATH", "Use only this YAML configuration") { |v| @config = v }
         opts.on("--[no-]test", "Include tests (default on)") { |v| @tests = v }
-        if %w[snapshot trace].include?(@command)
+        if @command == "rename"
+          opts.on("--diff", "Preview without writing") { @diff = true }
+        elsif %w[snapshot trace].include?(@command)
           opts.on("-o PATH", "Write to PATH") { |v| @output = v }
         elsif @command == "baseline"
           opts.on("--[no-]shrink", "Include overpublic candidates") { |v| @shrink = v }
@@ -223,7 +255,7 @@ module Declscope
           opts.on("--format FORMAT", formats, formats.join(", ")) { |v| @format = v }
         end
         opts.on("--packs", "Also compare pack claims with the snapshot") { @packs = true } if @command == "doctor"
-        unless measuring? || QUESTIONS.include?(@command) || EVIDENCE.include?(@command)
+        unless measuring? || @command == "rename" || QUESTIONS.include?(@command) || EVIDENCE.include?(@command)
           opts.on("--since REV", "Report only findings on lines changed since a git revision") { |v| @since = v }
         end
         opts.on("--files", "Accepted for compatibility: check always reads its arguments as files") if @command == "check"
@@ -271,7 +303,10 @@ module Declscope
         results.flat_map(&:edits).group_by(&:file).each { |file, edits| print Fix.diff(file, edits) }
         return
       end
-      changes = Fix.changes(results)
+      write(Fix.changes(results))
+    end
+
+    def write(changes)
       changes.each_key do |file|
         path = File.join(@project.root, file.path)
         raise Error, "#{path} changed during analysis" unless File.binread(path) == file.content.b

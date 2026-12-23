@@ -1,6 +1,7 @@
 require "minitest/autorun"
 require "tmpdir"
 require "declscope"
+require "declscope/workspace"
 
 class RenameTest < Minitest::Test
   def changes(code, test: "")
@@ -16,6 +17,29 @@ class RenameTest < Minitest::Test
 
   def test_excluded_test_prevents_rename
     assert_empty changes("class Client; private def read = 1; end", test: "Client.new.send(:read)")
+  end
+
+  def test_a_method_called_from_a_pattern_in_a_string_is_not_renamed
+    code = <<~CODE
+      class Client
+        PATTERN = <<~TEXT
+          (send _ #known? $_)
+        TEXT
+        def read = known?(1)
+        private def known?(x) = x
+      end
+    CODE
+    assert_empty changes(code)
+  end
+
+  def test_a_variable_that_module_functions_share_with_the_module_is_not_renamed
+    [["module_function", "def read(key) = @seen[key]"], ["", "def read(key) = @seen[key]\n  module_function :read"],
+     ["", "module_function def read(key) = @seen[key]"], ["extend self", "def read(key) = @seen[key]"]].each do |first, read|
+      code = "module Client\n  #{first}\n  @seen = {}\n  #{read}\nend\n"
+      assert_empty changes(code).reject { |text| text.scan(/@\w*seen/).uniq.one? }, code
+      result = rename("@seen", "@known", "client.rb" => code)
+      assert_includes [code.gsub("@seen", "@known"), nil], result.is_a?(Hash) ? result["client.rb"] : nil, code
+    end
   end
 
   def test_variable_rename
@@ -43,5 +67,67 @@ class RenameTest < Minitest::Test
 
   def test_do_not_rename_an_implicit_attribute
     assert_empty changes("class Client; attr_reader :value; def initialize; @value = 1; end; end")
+  end
+
+  # The files after renaming the declaration of old, or the reason for refusing.
+  def rename(old, new, files)
+    Dir.mktmpdir do |root|
+      files.each { |path, code| File.write(File.join(root, path), code) }
+      analysis = Declscope::Workspace.new(root:).analysis
+      site = analysis.sites.find { |s| s.decl.name == old }
+      edited = Declscope::Fix.merge(analysis.rename(site, new)).to_h { |file, text| [file.path, text] }
+      return files.merge(edited)
+    rescue ArgumentError => e
+      return e.message.sub(/.*?: /, "")
+    end
+  end
+
+  def test_a_requested_rename_changes_every_reference
+    files = {
+      "a.rb" => <<~CODE,
+        class A
+          LIMIT = 3
+          private_constant :LIMIT
+          def LIMIT.name = "limit"
+          def initialize = @seen = 0
+          def run = work(LIMIT)
+          def again = @seen += 1
+          def open = class << @seen; self; end
+          private
+          def work(x) = x + @seen
+          alias other work
+        end
+      CODE
+      "b.rb" => "class B < A\n  def go = method(:work).call(@seen)\nend\n",
+      "c.rb" => "class C\n  def work = @seen = 1\nend\n"
+    }
+    { "work" => "tidy!", "@seen" => "@count", "LIMIT" => "MAX" }.each do |old, new|
+      expected = files.to_h { |path, code| [path, path == "c.rb" ? code : code.gsub(old, new)] }
+      assert_equal expected, rename(old, new, files)
+    end
+  end
+
+  def test_a_requested_rename_is_refused_when_it_could_miss_or_catch_something
+    base = "class A\n  def run(arg) = work(arg)\n  private def work(x) = x\nend\n"
+    refused = lambda do |reason, code = "", new = "tidy", source: base, **files|
+      others = files.transform_keys { |name| name.to_s.tr("_", ".") }
+      assert_match reason, rename("work", new, { "a.rb" => source, "b.rb" => code, **others })
+    end
+    refused.call(/b.rb may also refer to it/, "x = { via: :work }")
+    refused.call(/b.rb may also refer to it/, "PATTERN = '(send $#work _)'")
+    refused.call(/v.erb may also refer to it/, v_erb: "<%= work %>")
+    refused.call(/names it computes/, "class A; def z(n) = send(n); end")
+    refused.call(/A already has run/, "", "run")
+    refused.call(/already uses arg/, "", "arg")
+    refused.call(/already uses tidy/, "class B < A; def z = tidy; end")
+    refused.call(/B defines it too/, "class B < A; def work(x) = 1; end")
+    refused.call(/b.rb may also refer to it/, "Class.new(A) { def work(x) = 2 }")
+    refused.call(/b.rb may also refer to it/, "A.class_eval do\n  def work(x) = 2\nend")
+    refused.call(/b.rb may also refer to it/, "a = A.new\ndef a.work(x) = 2")
+    refused.call(/b.rb may also refer to it/, "a = A.new\nclass << a\n  def work(x) = 2\nend")
+    refused.call(/defined more than once/, "class A; private def work(x) = 2; end")
+    refused.call(/Ruby defines puts/, "", "puts")
+    refused.call(/any code may use it/, source: base.sub("private ", ""))
+    %w[end self Tidy tidy= @tidy a\ b].each { |name| refused.call(/not a name/, "", name) }
   end
 end

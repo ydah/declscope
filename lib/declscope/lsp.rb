@@ -5,7 +5,8 @@ require "uri"
 require_relative "workspace"
 
 module Declscope
-  # A language server over stdio: diagnostics, scope code actions, hover and cross-file references.
+  # A language server over stdio: diagnostics, scope code actions, hover, definitions, references and
+  # renames of private declarations.
   class LSP
     # workspaces: returns a workspace for a root. lock: held while handling a message, for a
     # workspace that shares its state.
@@ -34,6 +35,9 @@ module Declscope
                when "textDocument/hover" then hover(params)
                when "textDocument/codeAction" then code_actions(params)
                when "textDocument/references" then references(params)
+               when "textDocument/definition" then definition(params)
+               when "textDocument/prepareRename" then prepare_rename(params)
+               when "textDocument/rename" then rename(params)
                else
                  return id && { jsonrpc: "2.0", id:, error: { code: -32_601, message: "unknown method #{method}" } }
                end
@@ -53,7 +57,8 @@ module Declscope
       { capabilities: { positionEncoding: @utf8 ? "utf-8" : "utf-16",
                         textDocumentSync: { openClose: true, change: 1, save: true },
                         hoverProvider: true, codeActionProvider: { codeActionKinds: ["quickfix"] },
-                        referencesProvider: true },
+                        referencesProvider: true, definitionProvider: true,
+                        renameProvider: { prepareProvider: true } },
         serverInfo: { name: "declscope", version: VERSION } }
     end
 
@@ -120,6 +125,39 @@ module Declscope
         start = position(use.file.path, use.line, use.column)
         { uri: uri_of(use.file.path), range: { start:, end: start } }
       end
+    end
+
+    def definition(params)
+      query.subjects_at(*location(params)).map do |site|
+        { uri: uri_of(site.file.path), range: range(site.file, site.decl.location) }
+      end
+    end
+
+    def prepare_rename(params)
+      path, line, column = location(params)
+      site = query.subjects_at(path, line, column).first
+      return unless site && site.decl.visibility == :private
+
+      place = [site.decl, *site.uses].find do |written|
+        written.file.path == path && written.line == line && (0..written.location.length).cover?(column - 1 - written.column)
+      end
+      place && { range: range(place.file, place.location), placeholder: site.decl.name }
+    end
+
+    def rename(params)
+      # Without allow_errors, so that no edit relies on a file as it was before a syntax error.
+      current = @workspace.query
+      site = current.subjects_at(*location(params)).first or raise ArgumentError, "no private declaration here"
+      changes = current.analysis.rename(site, params.fetch("newName")).group_by(&:file).to_h do |file, edits|
+        [uri_of(file.path), edits.map do |edit|
+          { range: { start: offset_position(file, edit.start), end: offset_position(file, edit.finish) }, newText: edit.text }
+        end]
+      end
+      { changes: }
+    end
+
+    def range(file, location)
+      { start: offset_position(file, location.start_offset), end: offset_position(file, location.end_offset) }
     end
 
     # For each boundary finding in range, offer the narrowest admitting scope first, then shared.

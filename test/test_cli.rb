@@ -36,6 +36,18 @@ class CLITest < Minitest::Test
     cli(0)
   end
 
+  def test_rename
+    before = File.read(File.join(@dir, "a.rb"))
+    assert_includes cli(0, "rename", "b.rb:1:28", "task", "--diff"), "+  private def task = 1"
+    assert_equal before, File.read(File.join(@dir, "a.rb"))
+    assert_equal "Renamed method A#work to task at 2 places in 2 files\n", cli(0, "rename", "a.rb:2", "task")
+    assert_equal "class B < A; def run = task; end\n", File.read(File.join(@dir, "b.rb"))
+    assert_includes cli(2, "rename", "b.rb:1", "job"), "b.rb:1 has B, run, A, task: add a column"
+    assert_includes cli(2, "rename", "a.rb:2", "run"), "B already has run"
+    cli(2, "rename", "a.rb:2")
+    cli(2, "rename", "a.rb:9", "job")
+  end
+
   def test_failure_codes
     cli(2, "--diff")
     cli(2, "--format", "xml")

@@ -48,6 +48,19 @@ class DeadTest < Minitest::Test
     end
   end
 
+  def test_a_multiple_assignment_calls_a_writer
+    found, = dead("widget.rb" => <<~CODE)
+      class Widget
+        def run(other) = (self.level, other.depth = 1, 2)
+        private
+        def level=(value); end
+        def depth=(value); end
+        def width=(value); end
+      end
+    CODE
+    assert_equal ["method Widget#width="], found
+  end
+
   def test_a_method_that_overrides_or_is_reachable_by_eval
     found, = dead("page.rb" => <<~CODE, "console.rb" => <<~CODE)
       class Page

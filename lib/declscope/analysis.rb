@@ -104,6 +104,28 @@ module Declscope
       selected.each { |d| d.edits = [] }
     end
 
+    # The tokens that can name each kind. Keywords have their own.
+    NAMES = { method: %i[IDENTIFIER METHOD_NAME], ivar: [:INSTANCE_VARIABLE], cvar: [:CLASS_VARIABLE], constant: [:CONSTANT] }.freeze
+    private_constant :NAMES
+
+    # Edits that give a private declaration another name everywhere. Raises ArgumentError when they
+    # could miss a reference or change what other code refers to.
+    def rename(site, name)
+      decl = site.decl
+      refuse = ->(reason) { raise ArgumentError, "cannot rename #{site.label} to #{name}: #{reason}" }
+      refuse.call("it is #{decl.visibility}, so any code may use it") unless decl.visibility == :private
+      token, *rest = Prism.lex(name).value.map { |item, _| item.type }
+      refuse.call("that is not a name for this kind of declaration") unless rest == [:EOF] && NAMES.fetch(decl.kind).include?(token)
+      refuse.call("tests used it where syntax shows no use") unless site.uses.all?(&:static?)
+      reason = @index.rename_obstacle(decl, name)
+      refuse.call(reason) if reason
+
+      edits = Fix.replace(site, @index, name) or refuse.call("it is written in another form somewhere")
+      before = census(@index) { |other| other.equal?(decl) ? name : other.name }
+      refuse.call("other code would refer to something else") unless before == census(applied(Fix.merge(edits)).index, &:name)
+      edits
+    end
+
     protected
 
     def detach
@@ -115,6 +137,11 @@ module Declscope
     end
 
     private
+
+    # The number of uses of each declaration, by its name as the block gives it.
+    def census(index)
+      index.declarations.to_h { |decl| [[decl.kind, decl.owner, decl.level, yield(decl)], index.uses(decl).size] }
+    end
 
     # Findings after the edits that were not there before and left alone.
     def unexpected(after, selected, changes)
