@@ -5,7 +5,10 @@ module Declscope
     class Collector < Prism::Visitor
       VISIBILITIES = %i[public private protected module_function public_class_method private_class_method
                         public_constant private_constant].freeze
-      ATTRS = %i[attr_reader attr_writer attr_accessor].freeze
+      ATTRS = %i[attr attr_reader attr_writer attr_accessor].freeze
+      # Calls that return a new class or module, with its kind.
+      BUILDERS = { ["Class", :new] => :class, ["Struct", :new] => :class, ["Data", :define] => :class,
+                   ["Module", :new] => :module }.freeze
 
       def initialize(facts, file)
         @facts = facts
@@ -39,10 +42,11 @@ module Declscope
         end
       end
 
-      def enter_body(body, owner, parents, def_level = :instance)
+      # nesting: the modules that constants in the body are looked up in.
+      def enter_body(body, owner, parents, def_level = :instance, nesting: parents.map(&:first))
         @owner = owner
         @parents = parents
-        @nesting = parents.map(&:first)
+        @nesting = nesting
         @def_level = def_level
         @level = :singleton
         @visibility = :public
@@ -51,7 +55,11 @@ module Declscope
       end
 
       def visit_def_node(node, visibility = nil, start = node.location)
-        return dup.unknown(node.body) if @block || (node.receiver && !node.receiver.is_a?(Prism::SelfNode))
+        return dup.unknown(node.body) if @block
+        if node.receiver && !node.receiver.is_a?(Prism::SelfNode)
+          owner = enclosing(node.receiver)
+          return owner ? dup.singleton_def(node, owner, start) : dup.unknown(node.body)
+        end
 
         level = node.receiver ? :singleton : @def_level
         visibility ||= node.receiver ? :public : @visibility
@@ -60,6 +68,13 @@ module Declscope
           declare(:method, node.name, level, visibility, node.name_loc, start)
         end
         dup.enter_method(node, level)
+      end
+
+      # def Klass.name inside Klass, which is def self.name.
+      def singleton_def(node, owner, start)
+        @owner = owner
+        declare(:method, node.name, :singleton, :public, node.name_loc, start)
+        enter_method(node, :singleton)
       end
 
       def enter_method(node, level)
@@ -177,8 +192,8 @@ module Declscope
       def visit_constant_write_node(node)
         # A target in a multiple assignment has no name location of its own.
         name_loc = node.respond_to?(:name_loc) ? node.name_loc : node.location
-        declare(:constant, node.name, :singleton, :public, name_loc, node.location, @parents.dig(0, 0) || "")
-        visit(node.value) if node.respond_to?(:value)
+        declare(:constant, node.name, :singleton, :public, name_loc, node.location, @nesting.first || "")
+        assigned(node, [*@nesting.first, node.name].join("::")) if node.respond_to?(:value)
       end
       alias visit_constant_target_node visit_constant_write_node
       alias visit_constant_or_write_node visit_constant_write_node
@@ -192,7 +207,7 @@ module Declscope
           declare(:constant, constant, :singleton, :public, node.target.name_loc, node.location, owner)
         end
         visit(node.target.parent)
-        visit(node.value)
+        name ? assigned(node, name.delete_prefix("::")) : visit(node.value)
       end
       def visit_constant_path_target_node(node)
         name = constant_path(node)
@@ -249,8 +264,8 @@ module Declscope
           return dup.unknown(node.body)
         end
 
-        name = if path.is_a?(Prism::ConstantReadNode) && !@parents.empty?
-                 -"#{@owner}::#{raw}"
+        name = if path.is_a?(Prism::ConstantReadNode) && !@nesting.empty?
+                 -"#{@nesting.first}::#{raw}"
                else
                  -raw.delete_prefix("::")
                end
@@ -261,11 +276,54 @@ module Declscope
         # What Ruby says about its own classes and a project that reopens them does not repeat.
         @packs.ancestry(name).each { |relation, target| @facts.inherit(name, relation, target, nil) }
         if superclass
-          parent = superclass.is_a?(Prism::SelfNode) ? "::#{@owner}" : constant_path(superclass)
-          @facts.inherit(name, :superclass, parent, @nesting)
+          if builder(superclass) == :class
+            inherit_built(name, superclass)
+          else
+            parent = superclass.is_a?(Prism::SelfNode) ? "::#{@owner}" : constant_path(superclass)
+            @facts.inherit(name, :superclass, parent, @nesting)
+          end
           dup.enter_superclass(superclass, name)
         end
         dup.enter_body(node.body, name, [[name, node.location.start_line]] + @parents)
+      end
+
+      # Read Name = Class.new(Parent) { ... } and its like as the definition of Name.
+      def assigned(node, name)
+        call = node.value
+        kind = builder(call) unless @unknown || @method
+        return visit(call) unless kind
+
+        name = -name
+        @facts.define_module(name, kind)
+        inherit_built(name, call) if kind == :class
+        visit(call.receiver)
+        @facts.possible_use(call.name.to_s)
+        call.arguments&.arguments&.each { |arg| dup.enter_superclass(arg, name) }
+        return visit(call.block) unless call.block.is_a?(Prism::BlockNode)
+
+        call.block.locals.each { |local| @facts.reserve(local) }
+        # The block keeps the constants of the code around it.
+        dup.enter_body(call.block.body, name, [[name, node.location.start_line]] + @parents, nesting: @nesting)
+      end
+
+      def builder(node)
+        return unless node.is_a?(Prism::CallNode) && node.receiver
+
+        BUILDERS[[constant_path(node.receiver)&.delete_prefix("::"), node.name]]
+      end
+
+      def inherit_built(name, call)
+        factory = constant_path(call.receiver).delete_prefix("::")
+        return @facts.inherit(name, :superclass, factory, nil) unless factory == "Class"
+
+        parent = call.arguments&.arguments&.first
+        @facts.inherit(name, :superclass, constant_path(parent), @nesting) if parent
+      end
+
+      # The module around the code that a constant names, if it is one of them.
+      def enclosing(receiver)
+        path = constant_path(receiver)&.delete_prefix("::")
+        path && @nesting.find { |name| name == path || name.end_with?("::#{path}") }
       end
 
       def constant_path(node)
@@ -410,7 +468,7 @@ module Declscope
           use(:ivar, "@#{name}", literal_location(arg), @def_level)
           names = []
           names << name unless node.name == :attr_writer
-          names << "#{name}=" unless node.name == :attr_reader
+          names << "#{name}=" unless %i[attr attr_reader].include?(node.name)
           names.each do |method|
             declare(:method, method, @def_level, visibility, literal_location(arg), start)
             @facts.block_rename(method)

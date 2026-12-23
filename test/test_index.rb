@@ -70,6 +70,45 @@ class IndexTest < Minitest::Test
     assert_equal ["MySQL::Dumper"], callers("Dumper", "quote")
   end
 
+  def test_classes_built_by_calls
+    source = <<~'RUBY'
+      module Shop
+        class Failure < StandardError; private def describe = 1; end
+        Rejected = Class.new(Failure)
+        Line = Struct.new(:price) do
+          extend Comparable
+          LIMIT = 3
+          def total = rounded(price)
+          def self.build = allocate_one
+          def self.allocate_one = new(LIMIT)
+          private_class_method :allocate_one
+
+          private
+
+          def rounded(value) = value
+        end
+        Point = Data.define(:x) { def shown = hidden; private def hidden = x }
+        Helper = Module.new { private def assist = 1 }
+        class Line
+          include Helper
+          def help = assist
+        end
+        class Late < Rejected; def to_s = describe; end
+        def Shop.open = unlock
+        def self.unlock = 1
+        private_class_method :unlock
+      end
+      Shop::Closed = Class.new(Shop::Rejected) { def to_s = describe }
+    RUBY
+    build(source)
+    names = %w[Shop::Failure Shop::Rejected Shop::Line Shop::Point Shop::Helper Shop::Late Shop::Closed]
+    compare_with_ruby(source, names, "Shop::Line" => %w[rounded assist], "Shop::Point" => %w[hidden],
+                                     "Shop::Late" => %w[describe], "Shop::Closed" => %w[describe])
+    assert_equal ["Shop::Line"], callers("Shop::Line", "allocate_one", :singleton)
+    assert_equal ["Shop"], callers("Shop", "unlock", :singleton)
+    assert_equal ["Shop::Line"], callers("Shop", "LIMIT", :singleton)
+  end
+
   def test_user_model
     files = [
       "class ApplicationRecord; def save; run_validations && persist; end; private; def run_validations; true; end; def persist; true; end; end",
