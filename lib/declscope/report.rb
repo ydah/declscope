@@ -15,7 +15,8 @@ module Declscope
       Rule::UNUSED => "A directive has no effect",
       Rule::DIRECTIVE => "A directive is malformed or misplaced",
       Rule::FILTER => "A filter cancels another filter",
-      Rule::OVERPUBLIC => "A public method has no callers outside its owner"
+      Rule::OVERPUBLIC => "A public method has no callers outside its owner",
+      Rule::UNREFERENCED => "Nothing refers to a private declaration"
     }.freeze
 
     module_function

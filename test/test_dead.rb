@@ -1,0 +1,95 @@
+require "minitest/autorun"
+require "tmpdir"
+require "open3"
+require "json"
+
+class DeadTest < Minitest::Test
+  EXE = File.expand_path("../exe/declscope", __dir__)
+
+  def dead(files)
+    Dir.mktmpdir do |dir|
+      files.each do |path, text|
+        FileUtils.mkdir_p(File.dirname(File.join(dir, path)))
+        File.write(File.join(dir, path), text)
+      end
+      out, err, status = Open3.capture3(RbConfig.ruby, EXE, "dead", "--format", "json", chdir: dir)
+      assert_includes [0, 3], status.exitstatus, err
+      [JSON.parse(out).fetch("findings").map { |d| d["declaration"] }, err]
+    end
+  end
+
+  def test_only_declarations_without_any_reference
+    found, = dead("harvester.rb" => <<~'CODE', "view.tt" => "<%= shown_in_template %>")
+      class Harvester
+        UNUSED = 1
+        USED = 2
+        private_constant :UNUSED, :USED
+        PATTERN = "(send #matched?)"
+        def visit(node) = Names.new("visit_#{node}") + USED
+
+        private
+
+        def visit_leaf = 1
+        def matched? = true
+        def forgotten = 1
+        def recursive(n) = n.zero? ? 0 : recursive(n - 1)
+        def shown_in_template = 1
+        # declscope:ignore unreferenced -- called from a console
+        def kept = 1
+      end
+    CODE
+    assert_equal ["constant Harvester::UNUSED", "method Harvester#forgotten", "method Harvester#recursive"], found
+  end
+
+  def test_a_method_that_overrides_or_is_reachable_by_eval
+    found, = dead("page.rb" => <<~CODE, "console.rb" => <<~CODE)
+      class Page
+        def render = part
+        private
+        def part = 1
+      end
+
+      class Cover < Page
+        private
+        def part = 2
+        def extra_ornament = 3
+      end
+    CODE
+      class Console
+        def run(code) = instance_eval(code)
+        private
+        def typed_by_the_user = 1
+      end
+    CODE
+    assert_equal ["method Cover#extra_ornament"], found
+  end
+
+  def test_overrides_of_code_outside_the_project
+    found, err = dead("app.rb" => <<~CODE)
+      class Server < Vendor::Server
+        private
+        def handle_odd_request = 1
+      end
+
+      # Set reopens a class of the standard library, which has a method read_body_0.
+      class Set
+        private
+        def forgotten_helper = 1
+        def read_body_0 = 1
+      end
+    CODE
+    assert_equal ["method Set#forgotten_helper"], found
+    assert_match(/left out 1 declaration that/, err)
+  end
+
+  def test_an_ignore_that_hides_nothing
+    found, = dead("a.rb" => <<~CODE)
+      class A
+        def run = helper
+        private
+        def helper = 1 # declscope:ignore unreferenced
+      end
+    CODE
+    assert_equal [nil], found
+  end
+end

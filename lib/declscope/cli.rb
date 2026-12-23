@@ -8,7 +8,7 @@ require_relative "changes"
 
 module Declscope
   class CLI
-    COMMANDS = %w[baseline survey inspect shrink check explain contract map snapshot doctor trace].freeze
+    COMMANDS = %w[baseline survey inspect shrink dead check explain contract map snapshot doctor trace].freeze
     # Commands about runtime evidence. They neither report nor fix.
     EVIDENCE = %w[snapshot doctor trace].freeze
     # Commands whose arguments name one location, file or module instead of paths to report.
@@ -38,13 +38,16 @@ module Declscope
       baseline = @command == "baseline"
       fixes = @command == "inspect" ? :preview : [nil, "check"].include?(@command)
       fixes = !workspace.nil? if QUESTIONS.include?(@command)
-      options = { baseline: !baseline, fixes:, shrink: @shrink }
+      options = { baseline: !baseline, fixes:, shrink: @shrink, dead: @command == "dead" }
       analysis = workspace ? workspace.analyze(@project, **options) : Analysis.new(@project, **options)
       return measure(analysis) if measuring?
       return answer(Query.new(analysis), argv) if QUESTIONS.include?(@command)
 
       results = analysis.diagnostics.select { |d| selected?(d.path) || (@command == "check" && related?(d)) }
       results.select! { |d| @changes.touches?(d) } if @changes
+      if (unknown = analysis.unreferenced&.unknown&.size.to_i).positive?
+        warn "declscope: left out #{unknown} declaration#{"s" if unknown > 1} that may override a gem's. Install the locked gems to check them"
+      end
       baseline ? record(results) : report(analysis, results)
     rescue OptionParser::ParseError, ArgumentError => e
       warn "declscope: #{e.message}"

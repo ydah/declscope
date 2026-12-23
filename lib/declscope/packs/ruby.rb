@@ -2,7 +2,10 @@
 
 Declscope::Pack.define("ruby", version: 1) do
   hooks :initialize, :initialize_copy, :initialize_clone, :initialize_dup, :respond_to_missing?,
-        :method_missing, :included, :extended, :prepended, :inherited, :method_added, :const_missing
+        :method_missing, :included, :extended, :prepended, :inherited, :const_missing, :const_added,
+        :method_added, :method_removed, :method_undefined, :singleton_method_added,
+        :singleton_method_removed, :singleton_method_undefined, :append_features, :prepend_features,
+        :extend_object, :marshal_dump, :marshal_load, :_dump, :_load
 
   rebind :instance_eval, :instance_exec, :class_eval, :module_eval, :class_exec, :module_exec
   evaluate :eval, :class_eval, :instance_eval, :module_eval

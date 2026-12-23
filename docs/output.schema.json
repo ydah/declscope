@@ -30,7 +30,7 @@
       "type": "object",
       "required": ["rule", "message", "related", "fix"],
       "properties": {
-        "rule": { "enum": ["boundary", "qualify", "surplus", "unused", "directive", "filter", "overpublic"] },
+        "rule": { "enum": ["boundary", "qualify", "surplus", "unused", "directive", "filter", "overpublic", "unreferenced"] },
         "message": { "type": "string" },
         "fix": { "type": "boolean", "description": "Whether --fix can resolve the finding." },
         "related": {

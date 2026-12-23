@@ -136,6 +136,31 @@ module Declscope
       end
     end
 
+    def unknown_ancestor?(decl) = @resolver.unknown?(decl)
+
+    # Whether nothing in the project includes the mixin that declares it.
+    def unknown_host?(decl) = mixin?(decl) && decl.level == :instance && children(decl.owner, :instance).size < 2
+
+    # Whether a module related to the declaring one declares the same name.
+    def overrides?(decl)
+      return false unless decl.kind == :method
+
+      others = @holders.fetch(decl.name) - [[decl.owner, decl.level]]
+      others.any? && (unknown_host?(decl) || others.any? { |key| @resolver.related(decl).include?(key) })
+    end
+
+    # Every place, as [path, offset], where a declaration with this name or a resolved use of it is written.
+    def mentions(name)
+      @holders.fetch(name).flat_map do |owner, level|
+        events = @member_paths.fetch([owner, level, name], []).flat_map do |path|
+          @files[path].facts.members[[owner, level, name]].map do |event, value, location|
+            [@files[path], event == :declare ? value.location : location]
+          end
+        end
+        events + uses(@definitions[[owner, level]][name]).map { |use| [use.file, use.location] }
+      end.select { |file, location| location.slice(file.content) == name }.to_set { |file, location| [file.path, location.start_offset] }
+    end
+
     def renamable?(decl, new_name)
       return false if uncertain?(decl) || @possible.key?(new_name) || blocked.include?(decl.name)
       return false if reserved.include?(new_name) || @resolver.unknown?(decl)

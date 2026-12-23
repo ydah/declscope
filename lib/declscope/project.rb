@@ -11,7 +11,8 @@ require_relative "scope"
 module Declscope
   class Project
     RUBY_FILES = %w[.rb .rake .ru .gemspec .jbuilder].freeze
-    TEMPLATES = %w[.erb .haml .slim .rhtml].freeze
+    # Files that may name any declaration but are not analyzed.
+    TEMPLATES = %w[.erb .haml .slim .rhtml .tt .builder .rabl .arb .axlsx .prawn].freeze
 
     # excluded: identifiers in each file the analysis leaves out, by path.
     attr_reader :root, :sources, :paths, :excluded, :errors, :failures, :packages

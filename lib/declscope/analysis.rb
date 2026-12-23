@@ -4,6 +4,7 @@ require_relative "analysis/subject"
 require_relative "evidence"
 require_relative "baseline"
 require_relative "fix"
+require_relative "unreferenced"
 
 module Declscope
   Finding = Struct.new(:path, :line, :column, :rule, :message, :related, :key, :state, :edits, :subject) do
@@ -22,12 +23,13 @@ module Declscope
   class Analysis
     include Rule
     # revision: changes whenever update moves the analysis.
-    attr_reader :sources, :project, :index, :evidence, :revision
+    attr_reader :sources, :project, :index, :evidence, :revision, :unreferenced
 
+    # shrink: also check overpublic, or check only that if it is :only. dead: check only unreferenced.
     # evidence: runtime evidence. By default it is loaded from the project.
-    def initialize(project, sources: project.sources, baseline: true, fixes: true, shrink: false,
+    def initialize(project, sources: project.sources, baseline: true, fixes: true, shrink: false, dead: false,
                    evidence: Evidence.load(project.root))
-      @baseline, @fixes, @shrink = baseline, fixes, shrink
+      @baseline, @fixes, @shrink, @dead = baseline, fixes, shrink, dead
       analyze(project, sources, evidence)
     end
 
@@ -203,7 +205,7 @@ module Declscope
 
     # A copy that shares what it has checked and moves on by itself.
     def without_fixes
-      return Analysis.new(project, sources:, fixes: false, evidence: nil) if @shrink || !@baseline || @fixes == :preview
+      return Analysis.new(project, sources:, fixes: false, evidence: nil) if @shrink || @dead || !@baseline || @fixes == :preview
 
       dup.detach
     end
@@ -224,6 +226,8 @@ module Declscope
 
     def check(site)
       site.directives.each { |d| (@dependents[d] ||= []) << site }
+      return check_unreferenced(site) if @dead
+
       check_overpublic(site) if @shrink
       return if @shrink == :only
 
@@ -238,6 +242,11 @@ module Declscope
       return if @index.uncertain?(decl)
 
       report(site, OVERPUBLIC, "#{site.label} has no visible callers outside its owner; consider making it private")
+    end
+
+    def check_unreferenced(site)
+      @unreferenced ||= Unreferenced.new(self)
+      report(site, UNREFERENCED, "nothing refers to private #{site.label}") if @unreferenced.include?(site)
     end
 
     def check_boundary(site)
@@ -265,6 +274,8 @@ module Declscope
               end
       report(site, QUALIFY, "#{site.label} does not include namespace #{site.namespace.inspect}", edits:)
     end
+
+    def advice_only? = @shrink == :only || @dead
 
     def internal?(file)
       return true unless @gem
@@ -295,7 +306,7 @@ module Declscope
               end
       related = uses.map do |u|
         { path: u.file.path, line: u.line, column: u.column + 1, evidence: u.evidence,
-          message: "used here, in namespace #{u.file.namespace.inspect}" }
+          message: "used here, in namespace #{u.file.core? ? u.file.namespace.inspect : site.namespace_of(u).inspect}" }
       end
       @found << Finding.new(file.path, location.start_line, location.start_column + 1, rule, message,
                               related, key, state, edits, site)
@@ -305,7 +316,7 @@ module Declscope
       matched = false
       directives.each do |d|
         next if d.equal?(except) || d.name != "ignore"
-        next unless d.rules.include?(rule) || (d.rules.empty? && rule != OVERPUBLIC)
+        next unless d.rules.include?(rule) || (d.rules.empty? && !ADVICE.include?(rule))
 
         matched = @used[d] = true
       end
@@ -315,7 +326,8 @@ module Declscope
     def check_directives(file)
       groups = file.directives
       file.errors.each do |line, message|
-        next if @shrink == :only
+        next if advice_only?
+
         target = file.bindings[line]
         issue(file, line, 1, DIRECTIVE, message, groups[nil] + groups[target])
       end
@@ -325,16 +337,18 @@ module Declscope
 
           check_names(file, d, groups)
           reaching = @dependents.fetch(d, []).select { |s| s.origin.equal?(d) }
-          check_scope(file, d, reaching) unless @shrink == :only
+          check_scope(file, d, reaching) unless advice_only?
         end
       end
       return if file.config.dig("rules", UNUSED) == "off"
 
       groups.values.flatten.sort_by { |d| d.rules.include?(UNUSED) || d.rules.empty? ? 1 : 0 }.each do |d|
         next unless d.name == "ignore" && !@used[d]
-        if d.rules.include?(OVERPUBLIC)
+        if d.rules.include?(UNREFERENCED)
+          next unless @dead
+        elsif d.rules.include?(OVERPUBLIC)
           next unless @shrink && internal?(file)
-        elsif @shrink == :only
+        elsif advice_only?
           next
         end
         next if @dependents.fetch(d, []).any? { |s| @index.uncertain?(s.decl) }

@@ -21,6 +21,7 @@ The Go executable and Ruby executable share a name. Use Bundler to select this o
 | `survey [paths]` | Summarize packages, enabled rules, crossings and suppressions. Use `--allow-errors` to list and skip packages with syntax errors |
 | `inspect DIR` | Show namespace edges and declarations in one directory. Both reports accept `--format json` or `--format markdown` |
 | `shrink` | Suggest public methods to review for private visibility. Never edits code |
+| `dead [paths]` | List private methods and constants that nothing refers to. Names in strings and in installed gems count as references. Never edits code |
 | `baseline [paths]` | Regenerate baseline files for the selected packages |
 | `check FILES` | Report findings at the files or reached from them. Use after editing files |
 | `explain PATH:LINE[:COL]` | Show how a use resolves and why it is admitted, or a declaration's scope and uses |
@@ -63,7 +64,7 @@ private def normalize(value) = value.strip
 
 `private` permits the same namespace, `shared(test)` also permits tests,
 and `shared` permits any caller. A bare ignore covers every analyzer rule.
-To suppress a shrink candidate, name `overpublic` explicitly.
+To suppress a candidate of `shrink` or `dead`, name `overpublic` or `unreferenced` explicitly.
 
 A scope can also list the principals that may use a declaration. Separate them with commas.
 

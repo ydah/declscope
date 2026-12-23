@@ -30,9 +30,9 @@ module Declscope
 
     # The analysis with the given options. Reports and questions use the same one, and the next call
     # moves it to the next state. Other options are rare and start afresh.
-    def analyze(project, baseline: true, fixes: :directives, shrink: false)
+    def analyze(project, baseline: true, fixes: :directives, shrink: false, dead: false)
       fixes = :directives if fixes == true && project.sources.none? { |file| file.config.dig("rules", "naming", "fix") }
-      return Analysis.new(project, baseline:, fixes:, shrink:) unless baseline && fixes == :directives && !shrink
+      return Analysis.new(project, baseline:, fixes:, shrink:, dead:) unless baseline && fixes == :directives && !shrink && !dead
 
       @analyses[:reports] = @analyses[:reports]&.update(project) || Analysis.new(project, fixes:)
     end
