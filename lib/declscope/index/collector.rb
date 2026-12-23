@@ -186,7 +186,14 @@ module Declscope
       def visit_symbol_node(node)
         @facts.possible_use(node.unescaped)
       end
-      alias visit_string_node visit_symbol_node
+
+      # The whole string may be a name. RuboCop's node patterns call methods as in (send #name? _).
+      # A # at the start or after a word is a heading such as describe "#name".
+      def visit_string_node(node)
+        text = node.unescaped
+        @facts.possible_use(text)
+        text.scan(/[\s(\[{!]#([a-z_]\w*[!?]?)/) { |(name)| @facts.possible_use(name) } if text.include?("#") && text.valid_encoding?
+      end
 
       def visit_constant_read_node(node)
         use(:constant, node.name, node.location, :singleton)
@@ -532,6 +539,7 @@ module Declscope
           use(kind, first.unescaped, literal_location(first), @level, :reflection)
           args.drop(1)
         else
+          kind = :public_method if node.name == :public_send || (node.name == :respond_to? && args.one?)
           @facts.dynamic_use(@owner, kind) unless first.is_a?(Prism::StringNode)
           args
         end

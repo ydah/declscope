@@ -129,15 +129,16 @@ module Declscope
     # Declarations of other files, or of its own, that a file uses.
     def targets(path) = @targets.fetch(path, [])
 
-    def dynamic?(owner) = %i[all method ivar cvar constant].any? { |kind| @dynamic.key?([owner, kind]) }
+    def dynamic?(owner) = %i[all method public_method ivar cvar constant].any? { |kind| @dynamic.key?([owner, kind]) }
 
     def uncertain?(decl)
       return true if @possible.key?(decl.name)
       return false if @dynamic.empty?
 
-      @resolver.related(decl).any? do |owner, _|
-        @dynamic.key?([owner, :all]) || @dynamic.key?([owner, decl.kind])
-      end
+      kinds = [:all, decl.kind]
+      # public_send reaches neither private nor protected methods.
+      kinds << :public_method if decl.kind == :method && decl.visibility == :public
+      @resolver.related(decl).any? { |owner, _| kinds.any? { |kind| @dynamic.key?([owner, kind]) } }
     end
 
     def unknown_ancestors(decl)

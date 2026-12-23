@@ -41,7 +41,7 @@ class WorkspaceTest < Minitest::Test
     lines << "  def initialize = @w = 1" if rng.rand < 0.2
     lines << "  private :m#{rng.rand(4)}" if rng.rand < 0.2
     lines << "  def run = @v = #{%W[m#{rng.rand(4)} LIMIT #{CLASSES.sample(random: rng)}::LIMIT Inner::LIMIT super].sample(random: rng)}" if rng.rand < 0.6
-    lines << "  def call(x) = #{%w[send(x) x.m1 eval(x) send(:m2)].sample(random: rng)}" if rng.rand < 0.15
+    lines << "  def call(x) = #{%w[send(x) x.m1 eval(x) send(:m2) public_send(x)].sample(random: rng)}" if rng.rand < 0.15
     lines << "end"
     lines << "Vendor::Base.include #{CLASSES.sample(random: rng)}" if rng.rand < 0.15
     lines.join("\n") + "\n"
