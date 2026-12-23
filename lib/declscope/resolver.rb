@@ -9,21 +9,31 @@ module Declscope
     end
 
     # definitions: declarations by [owner, level] and name.
+    # holders: the keys of definitions that have each name.
     # runtime: ancestor chains from a fresh snapshot, by [module, level]. They replace the syntax's.
-    def initialize(modules, edges, definitions, runtime: {})
+    def initialize(modules, edges, definitions, holders, runtime: {})
       @runtime = runtime
-      @definitions = definitions
+      @definitions, @holders = definitions, holders
       read_edges(modules, edges)
       place_all
+    end
+
+    # A resolver for a copy of the same definitions.
+    def copy(definitions, holders)
+      @shared = true
+      dup.tap { |copy| copy.definitions = [definitions, holders] }
     end
 
     # Move to other modules and edges, computing again only the chains the difference reaches.
     # Returns [key, chain before, chain after] for each chain that changed.
     def restructure(modules, edges)
+      if @shared
+        @chains, @children, @shared = @chains.dup, @children.transform_values(&:dup), false
+      end
       old_modules, old = @modules, @links
       read_edges(modules, edges)
       forget
-      @lineage = @hosts_lineage = @related = nil
+      @lineage = @hosts_lineage = @related = @heads = nil
       changed = (old.keys | @links.keys).reject { |key| old.of(key) == @links.of(key) }
       owners = (modules.keys - old_modules.keys) + (old_modules.keys - modules.keys)
       changed.concat(owners.product(LEVELS))
@@ -41,7 +51,7 @@ module Declscope
     end
 
     # Drop resolutions after a name gained or lost a declaration. Chains stay.
-    def forget = @resolved = @tables = nil
+    def forget = @resolved = nil
 
     def chain(key)
       if @chains.key?(key)
@@ -103,6 +113,13 @@ module Declscope
       @resolved[[site.owner, site.level, site.name, site.kind, site.via]] ||= resolve_member(site)
     end
 
+    protected
+
+    def definitions=(definitions)
+      @definitions, @holders = definitions
+      forget
+    end
+
     private
 
     LEVELS = %i[instance singleton].freeze
@@ -127,8 +144,16 @@ module Declscope
       @hosts_lineage ||= {}
       @hosts_lineage[owner] ||= if @modules[owner] == :module
                                   hosts = LEVELS.flat_map { |level| children([owner, level]).map(&:first) }.uniq
-                                  hosts.select { |host| @modules[host] == :class }.map { |host| lineage(host) }.reduce(:&)
+                                  classes = hosts.select { |host| @modules[host] == :class }
+                                  first, *rest = topmost(classes).map { |host| lineage(host) }
+                                  first&.select { |mod| rest.all? { |lineage| lineage.include?(mod) } }
                                 end || Set.new
+    end
+
+    # Leave out classes that inherit from another, whose lineage theirs includes.
+    def topmost(classes)
+      all = classes.to_set
+      classes.reject { |name| LEVELS.all? { |level| all.include?(prolonged([name, level])&.first) } }
     end
 
     # Compute a chain and enter it below every module on it.
@@ -151,7 +176,11 @@ module Declscope
 
         dependents = children(key)
       end
-      results = dependents.filter_map { |child| lookup(child, site) }.uniq(&:object_id)
+      results = if site.via == :super
+                  heads(key).filter_map { |child| lookup(child, site) }.uniq(&:object_id)
+                else
+                  below(dependents, site)
+                end
       if results.empty? && site.kind == :method && site.via != :super
         fallback = @definitions.dig(["Object", :instance], site.name)
         results << fallback if fallback
@@ -253,33 +282,60 @@ module Declscope
 
     def constant(owner, name) = @definitions.dig([owner, :constant], name)
 
+    # The keys below key, leaving out those whose chain only adds to the front of another's. What
+    # follows key on such a chain is the same.
+    def heads(key)
+      @heads ||= {}
+      @heads[key] ||= begin
+        keys = children(key)
+        keys.reject { |child| (parent = prolonged(child)) && keys.include?(parent) }
+      end
+    end
+
+    # The superclass key whose chain key's own chain only adds to the front of, if any.
+    def prolonged(key)
+      parent = @links.parents[key]
+      parent if parent && chain(key).last(chain(parent).size) == chain(parent)
+    end
+
+    # Declarations that a lookup from any of keys finds.
+    def below(keys, site)
+      holders = @holders.fetch(site.name, nil) or return []
+      return keys.filter_map { |key| lookup(key, site) }.uniq(&:object_id) if keys.size <= holders.size
+
+      # Few modules declare the name, so ask of each whether some key finds it.
+      keys = keys.to_set unless keys.is_a?(Set)
+      holders.filter_map do |holder|
+        next @definitions[holder][site.name] if site.kind == :method && first?(holder) && keys.include?(holder)
+
+        users = children(holder)
+        fewer, more = users.size < keys.size ? [users, keys] : [keys, users]
+        decl = @definitions[holder][site.name]
+        decl if fewer.any? { |key| more.include?(key) && lookup(key, site).equal?(decl) }
+      end
+    end
+
+    # Whether nothing is prepended to the module.
+    def first?(key) = chain(key).first == key
+
+    # Methods come from the nearest ancestor, variables from the farthest.
     def lookup(key, site)
-      return search(key, site) if site.via == :super
-
-      table(key, site.kind == :method)[site.name]
-    end
-
-    # Every name visible from key: methods from the nearest ancestor, variables from the farthest.
-    def table(key, nearest)
-      @tables ||= {}
-      @tables[[key, nearest]] ||= begin
-        merged = {}
-        ancestors = nearest ? chain(key).reverse_each : chain(key)
-        ancestors.each { |ancestor| (defs = @definitions.fetch(ancestor, nil)) && merged.update(defs) }
-        merged
+      name = site.name
+      holders = @holders.fetch(name, nil) or return
+      chain = chain(key)
+      if holders.size < chain.size
+        holders = holders.select { |holder| holder == key || children(holder).include?(key) }
+        return if holders.empty?
+        return @definitions[holders.first][name] if holders.size == 1 && site.via != :super
       end
-    end
-
-    def search(key, site)
-      search = chain(key)
-      position = search.index([site.owner, site.level])
-      return unless position
-
-      search.drop(position + 1).each do |ancestor|
-        found = @definitions.fetch(ancestor, nil)&.[](site.name)
-        return found if found
+      if site.via == :super
+        position = chain.index([site.owner, site.level]) or return
+        chain = chain.drop(position + 1)
+      elsif site.kind != :method
+        chain = chain.reverse_each
       end
-      nil
+      found = chain.find { |ancestor| @definitions.fetch(ancestor, nil)&.key?(name) }
+      @definitions[found][name] if found
     end
   end
 end

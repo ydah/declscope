@@ -102,6 +102,16 @@ module Declscope
       selected.each { |d| d.edits = [] }
     end
 
+    protected
+
+    def detach
+      @index = @index.dup
+      @checked = @checked.dup
+      @sites, @reserved = {}, Set.new
+      @fixes = @fixed = @after = false
+      self
+    end
+
     private
 
     # Findings after the edits that were not there before and left alone.
@@ -187,8 +197,15 @@ module Declscope
       elsif @after
         @after.update(project, sources: updated, evidence: nil)
       else
-        @after = Analysis.new(project, sources: updated, fixes: false, evidence: nil)
+        @after = without_fixes.update(project, sources: updated, evidence: nil)
       end
+    end
+
+    # A copy that shares what it has checked and moves on by itself.
+    def without_fixes
+      return Analysis.new(project, sources:, fixes: false, evidence: nil) if @shrink || !@baseline || @fixes == :preview
+
+      dup.detach
     end
 
     def ordered(findings)

@@ -33,6 +33,22 @@ module Declscope
       build(sources, excluded, evidence)
     end
 
+    # A copy moves on by itself. Declarations change in place, so the copy gets its own, and
+    # everything that refers to them follows.
+    def initialize_copy(_)
+      super
+      copies = {}.compare_by_identity
+      @definitions = @definitions.transform_values do |own|
+        own.transform_values { |decl| copies[decl] = decl.dup }
+      end
+      @uses = @uses.each_with_object({}.compare_by_identity) { |(decl, uses), copy| copy[copies[decl]] = uses.dup }
+      @targets = @targets.transform_values { |decls| decls.map { |decl| copies[decl] } }
+      @holders = @holders.transform_values(&:dup)
+      @member_paths, @possible, @dynamic = [@member_paths, @possible, @dynamic].map(&:dup)
+      @declarations = nil
+      @resolver = @resolver.copy(@definitions, @holders)
+    end
+
     # Bring the index to a later set of sources, redoing only what the difference reaches.
     # Returns the paths whose declarations, uses or relations may have changed, or :all.
     def update(sources, excluded)
@@ -157,8 +173,8 @@ module Declscope
       @identities = @files.transform_values(&:identity)
       @blocked = @reserved = @declarations = @constant_names = nil
       @definitions = {}
-      # Method and variable names, and constant names, that have a declaration.
-      @declared = Hash.new(0)
+      # The [owner, level] of every declaration with a name.
+      @holders = {}
       @uses = {}.compare_by_identity
       @targets = {}
       @added = {}
@@ -171,7 +187,7 @@ module Declscope
       @modules, edges = structure
       @runtime = evidence ? evidence.fresh_modules(module_files) : {}
       apply_runtime
-      @resolver = Resolver.new(@modules, edges, @definitions, runtime: runtime_chains)
+      @resolver = Resolver.new(@modules, edges, @definitions, @holders, runtime: runtime_chains)
       @files.each_key { |path| link(path) }
       observe if evidence
     end
@@ -231,16 +247,14 @@ module Declscope
           keys << key
           next if after.key?(key)
 
-          paths = @member_paths[key]
-          paths.delete(path)
-          @member_paths.delete(key) if paths.empty?
+          paths = @member_paths[key] - [path]
+          paths.empty? ? @member_paths.delete(key) : @member_paths[key] = paths
         end
         after.each_key do |key|
           keys << key
           next if before.key?(key)
 
-          paths = (@member_paths[key] ||= [])
-          paths.insert(paths.bsearch_index { |other| other > path } || paths.size, path)
+          @member_paths[key] = [*@member_paths[key], path].sort
         end
       end
       keys.each_with_object(Set.new) do |key, names|
@@ -289,14 +303,15 @@ module Declscope
 
         own.delete(name)
         @uses.delete(existing)
-        @declared.delete(name) if (@declared[name] -= 1).zero?
+        @holders[name].delete([owner, level])
+        @holders.delete(name) if @holders[name].empty?
         return :presence
       end
       file, template = winner
       visibility = pending || visibility
       unless existing
         own[name] = template.dup.tap { |decl| decl.file, decl.visibility = file, visibility }
-        @declared[name] += 1
+        hold(name, [owner, level])
         return :presence
       end
       before = existing.to_a
@@ -304,6 +319,8 @@ module Declscope
       existing.file, existing.visibility = file, visibility
       :content unless before.zip(existing.to_a).all? { |a, b| a.equal?(b) || (!a.is_a?(Source) && a == b) }
     end
+
+    def hold(name, key) = (@holders[name] ||= []) << key
 
     # Rebuild the ancestor chains if a changed file shapes them. Returns the owners whose chain
     # changed, and those together with every module on such a chain, before or after. A use in a
@@ -354,7 +371,7 @@ module Declscope
       file = @files[path]
       reached = {}.compare_by_identity
       file.facts.references.each do |ref|
-        next unless @declared.key?(ref.base)
+        next unless @holders.key?(ref.base)
 
         @resolver.resolve(ref).each { |decl| (reached[decl] ||= []) << ref }
       end
@@ -392,7 +409,7 @@ module Declscope
           names << key.last if declared > 1 || (declared == 1 && duplicated?(key))
         end
         file.facts.references.each do |ref|
-          names << ref.name if ref.via == :super || (@declared.key?(ref.base) && @resolver.resolve(ref).size > 1)
+          names << ref.name if ref.via == :super || (@holders.key?(ref.base) && @resolver.resolve(ref).size > 1)
         end
       end
     end
@@ -423,7 +440,7 @@ module Declscope
             location = line_location(file, line)
             decl = Declaration.new(:method, owner, name, level, visibility.to_sym, file, location, location, [])
             (@definitions[[owner, level]] ||= {})[name] = decl
-            @declared[name] += 1
+            hold(name, [owner, level])
             (@added[path] ||= []) << decl
           end
         end
