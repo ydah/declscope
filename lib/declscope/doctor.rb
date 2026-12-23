@@ -73,7 +73,7 @@ module Declscope
 
     def hook?(path, name)
       file = @sources[path]
-      file && Packs.for(file.config, file.root).hook?(name.to_sym)
+      file && file.packs.hook?(name.to_sym)
     end
 
     def pack_claims

@@ -91,7 +91,7 @@ module Declscope
     # Sources in queue order, with nil for a file that cannot be read.
     def parsed(queue)
       stale = queue.reject { |job| entry(job.relative).job == job }
-      arguments = stale.map { |job| [root, job.relative, job.content, job.settings, job.test, job.config_paths] }
+      arguments = stale.map { |job| [root, job.relative, job.content, job.settings, job.test, job.config_paths, job.packs] }
       stale.zip(arguments, Readers.read(arguments)) do |job, args, reading|
         entry = entry(job.relative)
         entry.job = job

@@ -10,11 +10,11 @@ module Declscope
     # What reading one file yields. It holds plain data, so a worker process can send it back.
     Reading = Struct.new(:generated, :encoding, :identity, :errors, :bindings, :directives, :named, :empty, :facts)
 
-    attr_reader :root, :config_paths, :path, :config, :content, :result, :identity
+    attr_reader :root, :config_paths, :path, :config, :content, :result, :identity, :packs
 
     # reading: the outcome of Source.read for the same arguments, if another process already has it.
-    def initialize(root, path, content, config, test, config_paths, reading: nil)
-      @config_paths = config_paths
+    def initialize(root, path, content, config, test, config_paths, packs = Packs.for(config, root), reading: nil)
+      @config_paths, @packs = config_paths, packs
       @root, @path, @config, @test = root, path, config, test
       @content = content
       @reading = reading || read
@@ -40,7 +40,7 @@ module Declscope
     def core? = namespace.empty?
 
     def with_content(text)
-      copy = Source.new(root, path, text, config, test?, config_paths)
+      copy = Source.new(root, path, text, config, test?, config_paths, packs)
       copy.subject = @subject if @subject
       copy
     end

@@ -54,7 +54,7 @@ module Declscope
       problem = validate(directive, line) || conflict(directive, group)
       if problem
         errors << [line, problem]
-      elsif target && !declaration_lines.include?(target)
+      elsif target && !declaration_at?(target)
         errors << [line, "misplaced declscope:#{name}: no declaration here for it to bind to"]
       else
         @identity = namespace_identity(directive) if %w[core namespace].include?(name)
@@ -74,15 +74,15 @@ module Declscope
       line + 1
     end
 
-    def declaration_lines
-      @declaration_lines ||= begin
-        lines = {}
-        @source.result.value.breadth_first_search do |node|
-          lines[node.start_line] = true if declaration?(node)
-          false
-        end
-        lines
+    # Whether a declaration starts on the line, looking only into nodes that span it.
+    def declaration_at?(line)
+      nodes = [@source.result.value]
+      while (node = nodes.pop)
+        return true if node.start_line == line && declaration?(node)
+
+        nodes.concat(node.compact_child_nodes.select { |child| line.between?(child.start_line, child.end_line) })
       end
+      false
     end
 
     def declaration?(node)
@@ -92,7 +92,7 @@ module Declscope
       when Prism::CallNode
         return false if node.receiver && !node.receiver.is_a?(Prism::SelfNode)
         return true if %i[attr attr_reader attr_writer attr_accessor define_method].include?(node.name)
-        return true if packs.macro(node.name)&.defines
+        return true if @source.packs.macro(node.name)&.defines
 
         %i[public private protected private_class_method public_class_method module_function].include?(node.name) &&
           node.arguments&.arguments&.any? { |arg| declaration?(arg) }
@@ -100,8 +100,6 @@ module Declscope
         /\A(?:class_variable|instance_variable|constant(?:_path)?)_(?:\w+_)?(?:write|target)_node\z/.match?(node.type)
       end
     end
-
-    def packs = @packs ||= Packs.for(@source.config, @source.root)
 
     def validate(directive, line)
       name, argument = directive.name, directive.argument
