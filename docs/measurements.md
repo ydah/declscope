@@ -312,6 +312,12 @@ fix needs them. The diagnostics were identical.
 | Discourse | 458 ms | 175 ms |
 | GitLab | 2.2 s | 0.5 s |
 
+`lsp`, `mcp` and `server` turn on YJIT. Over 40 edits, twice with it and twice without, the
+median CPU time fell on Mastodon from 16 to 17 ms to 14 ms, on Rails from 67 to 81 ms to 59 to
+61 ms, on Discourse from 130 to 165 ms to 95 to 117 ms and on GitLab from 409 to 448 ms to 358
+to 373 ms. Other commands leave it off: a single run took 18% more CPU time on Mastodon and 10%
+less on Discourse.
+
 ## Report accuracy
 
 Boundary findings drawn with a fixed seed, each checked by reading the
