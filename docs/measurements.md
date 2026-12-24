@@ -8,10 +8,11 @@
 | Ancestor chains match Ruby | 99% | 98.4% over 25 gems, 84% to 100% each. Rails applications should build the snapshot in CI |
 | Private code that `dead` lists is unused | none wrong | 47 of 47, judged by a coding agent |
 | Crossings that need two or more names | at most 5% per code base | 0% to 4.8% |
-| Whole Mastodon `app/` and `lib/`, cold | 2 s | 1.0 s |
-| The same after editing one file, through the server | 200 ms | 119 ms median, 133 ms at most |
-| 50,000 files, cold, four processes | 60 s | 43 s for 60,736 files |
-| 50,000 files, cached, unchanged | 5 s | 3.0 s |
+| Public methods that `shrink` lists can be private | none wrong | 267 of 267 in RuboCop, Active Record and Active Support, by their tests |
+| Whole Mastodon `app/` and `lib/`, cold | 2 s | 0.8 s |
+| The same after editing one file, through the server | 200 ms | 78 ms median, 90 ms at most |
+| 50,000 files, cold, four processes | 60 s | 26 s for 60,736 files |
+| 50,000 files, cached, unchanged | 5 s | 0.7 s to 1.1 s |
 | Code bases a baseline clears without configuration | 3 | 7 of 7 |
 | Fixes that break or do not settle | 0 | 0 in 7 code bases |
 
@@ -243,6 +244,19 @@ Of 400 private declarations drawn from each code base, with the project in memor
 | Mastodon | 210 | 47 ms | 94 ms |
 | Rails | 99 | 175 ms | 1.3 s |
 | Discourse | 237 | 312 ms | 0.9 s |
+
+## Methods to make private
+
+Checked on 2026-12-24. Every method of `lib/` that `shrink` lists was made private on a
+copy of the code base, and the tests ran on the result, as for renames.
+
+| Code | Made private | Tests that ran | New failures |
+| --- | ---: | ---: | ---: |
+| RuboCop | 174 | 28,174 | 0 |
+| Active Record, on SQLite, and Active Support | 93 | 18,527 | 0 |
+
+Methods without any visible caller are not listed. A framework or generated code calls many
+of them: making them private broke 675 tests of RuboCop and 73 of Active Record.
 
 ## Trace overhead
 

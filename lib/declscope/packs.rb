@@ -68,6 +68,8 @@ module Declscope
       @ancestry = @packs.map(&:ancestry).reduce({}, :merge)
       @macros = @packs.flat_map(&:macros)
       @macro_cache = {}
+      @derivations = @packs.flat_map(&:derivations)
+      @derived = {}
     end
 
     def hook?(name) = @hooks.include?(name)
@@ -80,6 +82,13 @@ module Declscope
     # How self behaves inside the block passed to name, called on receiver (a constant path or nil).
     def block(name, receiver)
       @blocks.find { |b| b.name == name && (b.receivers.nil? || b.receivers.include?(receiver)) }&.self_is
+    end
+
+    # The methods of other names that a call of name reaches.
+    def derived(name)
+      @derived[name] ||= @derivations.flat_map do |pattern, to|
+        name.match?(pattern) ? to.map { |template| name.to_s.sub(pattern, template) } : []
+      end
     end
 
     def macro(name)

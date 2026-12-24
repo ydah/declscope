@@ -12,13 +12,18 @@ class ShrinkTest < Minitest::Test
       text = <<~CODE
         class Item
           def candidate = 1
+          def run = candidate + ignored + (matched? ? 1 : 0)
+          def called_by_a_framework(n) = n.zero? ? 0 : called_by_a_framework(n - 1)
           def reflected = 2
           def rendered = 3
+          def matched? = true
           def self.external = 4
           # declscope:ignore overpublic
           def ignored = 5
         end
         Item.external
+        Item.new.run
+        expect(Item.new).to be_matched
         Item.new.send(:reflected)
       CODE
       File.write(file, text)

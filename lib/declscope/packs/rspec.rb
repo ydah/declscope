@@ -9,6 +9,10 @@ Declscope::Pack.define("rspec", version: 1) do
     block name, self_is: :unknown
   end
 
+  # Predicate matchers: be_empty calls empty?, be_exist calls exists? and have_key calls has_key?.
+  derive(/\Abe_(?:an?_)?(\w+)\z/, to: ['\1?', '\1s?'])
+  derive(/\Ahave_(\w+)\z/, to: 'has_\1?')
+
   # The protocol of a custom matcher.
   hooks :matches?, :does_not_match?, :failure_message, :failure_message_when_negated,
         :supports_block_expectations?, :supports_value_expectations?

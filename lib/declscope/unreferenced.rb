@@ -79,7 +79,7 @@ module Declscope
       @index = analysis.index
       @root = analysis.project.root
       @unknown = []
-      found = unmentioned(analysis.sites.select { |site| candidate?(site.decl) }, analysis.sources)
+      found = unmentioned(analysis.sites.select { |site| candidate?(site.decl) && site.idle? }, analysis.sources)
       @sites = unexpected(found).to_set.compare_by_identity
     end
 
@@ -89,14 +89,7 @@ module Declscope
 
     def candidate?(decl)
       %i[method constant].include?(decl.kind) && decl.visibility == :private && decl.name.match?(/\A\w+[!?=]?\z/) &&
-        @index.uses(decl).all? { |use| inside?(decl, use) } && !@index.uncertain?(decl) &&
-        !@index.overrides?(decl) && !@index.unknown_host?(decl) && !calls_super?(decl)
-    end
-
-    # A recursive call does not keep a method alive.
-    def inside?(decl, use)
-      decl.kind == :method && use.file.equal?(decl.file) &&
-        use.location.start_offset.between?(decl.start.start_offset, decl.start.end_offset)
+        !@index.uncertain?(decl) && !@index.overrides?(decl) && !@index.unknown_host?(decl) && !calls_super?(decl)
     end
 
     # A method that calls super overrides something, even if the project does not show what.

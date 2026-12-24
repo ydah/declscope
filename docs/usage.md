@@ -21,7 +21,7 @@ The Go executable and Ruby executable share a name. Use Bundler to select this o
 | `--allow-errors` | Leave out files with syntax errors. `survey` leaves out their packages and lists them |
 | `survey [paths]` | Summarize packages, enabled rules, crossings and suppressions |
 | `inspect DIR` | Show namespace edges and declarations in one directory. Both reports accept `--format json` or `--format markdown` |
-| `shrink` | Suggest public methods to review for private visibility. Never edits code |
+| `shrink` | Suggest public methods to review for private visibility: those that only their own class or module is seen to call. Never edits code |
 | `dead [paths]` | List private methods and constants that nothing refers to. Names in strings and in installed gems count as references. Never edits code |
 | `baseline [paths]` | Regenerate baseline files for the selected packages |
 | `check FILES` | Report findings at the files or reached from them. Use after editing files |

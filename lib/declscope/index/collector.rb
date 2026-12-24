@@ -405,6 +405,7 @@ module Declscope
       def local_call(node, args)
         via = :self if node.receiver
         use(:method, node.name, node.message_loc || node.location, @level, @included ? :included : via)
+        @packs.derived(node.name).each { |name| @facts.possible_use(name) }
         reflective_use(node, args)
       end
 

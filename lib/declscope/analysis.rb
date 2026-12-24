@@ -288,7 +288,8 @@ module Declscope
       decl = site.decl
       return unless internal?(site.file) && decl.kind == :method && decl.visibility == :public
       return unless site.uses.all? { |use| use.via.nil? && use.owner == decl.owner }
-      return if @index.uncertain?(decl)
+      # Without any caller in sight, a framework is the likely one.
+      return if @index.uncertain?(decl) || site.idle?
 
       report(site, OVERPUBLIC, "#{site.label} has no visible callers outside its owner; consider making it private")
     end

@@ -77,6 +77,7 @@ Declscope::Pack.define("workflow", version: 1) do
   block :configure, self_is: :includer_body
   macro :step, uses: { positional: true, keywords: %i[if unless] }
   macro :expose, defines: { names: :positional, private_if: :private }
+  derive(/\Arun_(\w+)\z/, to: '\1!') # run_deploy calls deploy!
 end
 ```
 

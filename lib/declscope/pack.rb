@@ -13,7 +13,7 @@ module Declscope
     KINDS = %i[method ivar].freeze
 
     attr_reader :name, :version, :gem, :requirement, :rebinds, :macros, :blocks, :reflections,
-                :evaluators, :ancestry
+                :evaluators, :ancestry, :derivations
 
     def self.define(name, version:, &)
       pack = new(name, version)
@@ -30,7 +30,7 @@ module Declscope
 
       @name, @version = name.to_s, version
       @hooks, @rebinds, @evaluators = [], [], []
-      @macros, @blocks, @reflections, @ancestry = [], [], {}, {}
+      @macros, @blocks, @reflections, @ancestry, @derivations = [], [], {}, {}, []
     end
 
     def applies_to(gem:, versions: ">= 0")
@@ -60,6 +60,11 @@ module Declscope
       @ancestry[name] = superclass ? [[:superclass, superclass], *edges] : edges
     end
 
+    # Calls that reach a method of another name, as be_empty reaches empty?. to: templates for sub.
+    def derive(pattern, to:)
+      @derivations << [pattern, Array(to)]
+    end
+
     def block(name, self_is:, receivers: nil)
       raise ArgumentError, "unknown self_is #{self_is.inspect}" unless SELVES.include?(self_is)
 
@@ -81,6 +86,7 @@ module Declscope
         rebinds: rebinds.map(&:to_s).sort, evaluators: evaluators.map(&:to_s).sort,
         reflections: reflections.to_a.map { |n, k| [n.to_s, k.to_s] }.sort,
         ancestry: ancestry.sort.map { |name, edges| [name, edges.map { |edge| edge.map(&:to_s) }] },
+        derivations: derivations.map { |pattern, to| [pattern.source, to] },
         blocks: blocks.map { |b| [b.name.to_s, b.receivers, b.self_is.to_s] },
         macros: macros.map { |m| [m.pattern.is_a?(Regexp) ? m.pattern.source : m.pattern.to_s, m.positional, m.keywords, m.defines, m.private_if] } }
     end

@@ -68,6 +68,14 @@ module Declscope
                       end
     end
 
+    # Whether nothing uses it, apart from a method calling itself.
+    def idle?
+      uses.all? do |use|
+        decl.kind == :method && use.file.equal?(file) &&
+          use.location.start_offset.between?(decl.start.start_offset, decl.start.end_offset)
+      end
+    end
+
     def surplus? = sufficient != scope && sufficient <= scope
 
     # The scope a boundary fix inserts.
