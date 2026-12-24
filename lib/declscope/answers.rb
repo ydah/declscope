@@ -10,7 +10,7 @@ module Declscope
 
     module_function
 
-    # arguments: path, line and column of a location, from, or files, by symbol.
+    # arguments: path, line and column of a location or the name of a declaration, from, or files, by symbol.
     # Raises ArgumentError for a question the project cannot answer.
     def call(workspace, name, arguments)
       query = workspace.query
@@ -28,6 +28,9 @@ module Declscope
     end
 
     def site(query, relative, arguments)
+      return query.named(arguments[:declaration]) if arguments[:declaration]
+      raise ArgumentError, "give a path and line, or a declaration" unless arguments[:path] && arguments[:line]
+
       path = relative.call(arguments.fetch(:path))
       query.subject_at(path, arguments.fetch(:line), arguments[:column]) ||
         raise(ArgumentError, "no declaration or use at #{path}:#{arguments[:line]}")

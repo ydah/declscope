@@ -17,7 +17,7 @@ module Declscope
         baseline          Record the current findings, so that only new ones are reported
         survey            Summarize the project
         inspect DIR       Show the namespaces and declarations of one directory
-        explain LOCATION  Show how the use or declaration at PATH:LINE[:COLUMN] resolves
+        explain LOCATION  Show how a use or declaration resolves, at PATH:LINE[:COLUMN] or by name
         contract FILE     Show what a file keeps private, who uses it and what it borrows
         map MODULE        Draw the private uses around a module
         rename LOCATION NAME
@@ -93,7 +93,7 @@ module Declscope
       parser.parse!(argv)
       return if @done
       raise ArgumentError, "--diff requires --fix" if @diff && !@fix && @command != "rename"
-      raise ArgumentError, "rename expects PATH:LINE[:COLUMN] and a new name" if @command == "rename" && argv.size != 2
+      raise ArgumentError, "rename expects PATH:LINE[:COLUMN] or a declaration, and a new name" if @command == "rename" && argv.size != 2
       raise ArgumentError, "inspect expects one directory" if @command == "inspect" && !(argv.one? && File.directory?(argv.first))
       raise ArgumentError, "#{@command} expects one argument" if QUESTIONS.include?(@command) && !argv.one?
     end
@@ -149,17 +149,18 @@ module Declscope
       0
     end
 
+    # The path, line and column of PATH:LINE[:COLUMN], or nil for the name of a declaration.
     def locate(target)
       path, line, column = target.match(/\A(.+?):(\d+)(?::(\d+))?\z/)&.captures
-      raise ArgumentError, "#{@command} expects PATH:LINE[:COLUMN]" unless path
-
-      [relative(path), line.to_i, column&.to_i]
+      [relative(path), line.to_i, column&.to_i] if path
     end
 
     def rename(workspace, argv)
       target, name = argv
       analysis = workspace ? workspace.analyze(@project) : Analysis.new(@project, fixes: false)
-      sites = Query.new(analysis).subjects_at(*locate(target))
+      query = Query.new(analysis)
+      location = locate(target)
+      sites = location ? query.subjects_at(*location) : [query.named(target)]
       raise ArgumentError, "no declaration or use at #{target}" if sites.empty?
       raise ArgumentError, "#{target} has #{sites.map { |s| s.decl.name }.join(', ')}: add a column" if sites.size > 1
 
@@ -179,13 +180,13 @@ module Declscope
     end
 
     def explain(query, target)
-      path, line, column = locate(target)
-      pairs = query.uses_at(path, line, column)
+      location = locate(target)
+      pairs = location ? query.uses_at(*location) : []
       unless pairs.empty?
         data = pairs.map { |use, site| query.explain_use(use, site) }
         return [data, data.map { |item| query.explain_text(item) }.join("\n")]
       end
-      site = query.declaration_at(path, line, column)
+      site = location ? query.declaration_at(*location) : query.named(target)
       raise ArgumentError, "no declaration or use at #{target}" unless site
 
       data = query.scope_of(site)
@@ -221,7 +222,7 @@ module Declscope
     def measuring? = %w[survey inspect].include?(@command)
 
     def selected?(path, directory: false)
-      full = File.expand_path(path, @project.root)
+      full = path == "." ? @project.root : File.join(@project.root, path)
       if @command == "inspect"
         return @paths.include?(directory ? full : File.dirname(full))
       end

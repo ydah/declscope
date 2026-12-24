@@ -34,6 +34,7 @@ class MCPTest < Minitest::Test
       assert_equal ["private", "shared(descendants)"], scope.values_at("scope", "needs")
       assert_equal [["descendants", false]], scope["uses"].map { |u| u.values_at("relation", "admitted") }
       assert_equal "b.rb:1:24", call.call("uses_of", { path: "a.rb", line: 2 }).dig("uses", 0, "location")
+      assert_equal scope, call.call("scope_of", { declaration: "A#work" })
       can = call.call("can_use", { path: "a.rb", line: 2, from: "c.rb" })
       assert_equal [false, "# declscope:shared(descendants, c)"], can.values_at("allowed", "directive")
       check = call.call("check", { files: ["b.rb"] })

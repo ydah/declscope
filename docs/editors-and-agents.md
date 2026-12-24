@@ -20,7 +20,8 @@ add-on shows the same hover. The
 ## Agents
 
 `bundle exec declscope mcp` serves five read-only MCP tools over stdio:
-`scope_of`, `can_use`, `uses_of`, `check` and `contract`. `check` returns
+`scope_of`, `can_use`, `uses_of`, `check` and `contract`. The first three take a
+path and line, or a declaration as findings name it, such as `User#token`. `check` returns
 proposed directive edits as a diff instead of writing files. Add
 `gem "mcp", "~> 1.14"` to the Gemfile first. For example, register it with
 Claude Code.

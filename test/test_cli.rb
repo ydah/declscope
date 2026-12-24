@@ -201,6 +201,11 @@ class CLITest < Minitest::Test
     map = cli(0, "map", "A")
     assert_includes map, 'f1 -- "work: descendants" --> f0'
     cli(2, "explain", "a.rb:9")
+    assert_equal cli(0, "explain", "a.rb:2"), cli(0, "explain", "A#work")
+    assert_includes cli(2, "explain", "A#wrk"), "no declaration A#wrk. Did you mean work?"
+    assert_includes cli(2, "explain", "B#work"), "no declaration B#work. Did you mean A#work?"
+    assert_includes cli(2, "explain", "a.rb"), "no declaration a.rb: give PATH:LINE[:COLUMN]"
+    assert_equal cli(0, "rename", "a.rb:2:15", "job", "--diff"), cli(0, "rename", "A#work", "job", "--diff")
     write("low.rb", "class A\n  class Low; end\nend\n")
     write("top.rb", "class A\n  X = Low\n  private_constant :Low\nend\n")
     assert_includes cli(0, "explain", "top.rb:2:7"), "verdict: admitted by the private_constant in top.rb"

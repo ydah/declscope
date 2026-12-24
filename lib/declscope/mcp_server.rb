@@ -17,15 +17,16 @@ module Declscope
     LOCATION = {
       path: { type: "string", description: "File path, relative to the project root or absolute" },
       line: { type: "integer", description: "One-based line" },
-      column: { type: "integer", description: "One-based byte column. Optional" }
+      column: { type: "integer", description: "One-based byte column. Optional" },
+      declaration: { type: "string", description: "Instead of path and line, the declaration as findings name it, such as User#token" }
     }.freeze
     TOOLS = {
       "scope_of" => ["The scope of the declaration at a location, where it comes from, and every use with its evidence",
-                     LOCATION, %w[path line]],
+                     LOCATION, []],
       "can_use" => ["Whether a file may use the declaration at a location, and the directive that would allow it",
-                    LOCATION.merge(from: { type: "string", description: "The file that would use it" }), %w[path line from]],
+                    LOCATION.merge(from: { type: "string", description: "The file that would use it" }), %w[from]],
       "uses_of" => ["Every use of the declaration at a location, with evidence and whether its scope admits it",
-                    LOCATION, %w[path line]],
+                    LOCATION, []],
       "check" => ["Diagnostics at the files or reached from them, with proposed directive edits as diffs",
                   { files: { type: "array", items: { type: "string" } } }, %w[files]],
       "contract" => ["The file's private declarations, who shares them, and the private declarations of other files it uses",

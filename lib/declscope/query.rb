@@ -39,6 +39,18 @@ module Declscope
       declaration_at(path, line) || uses_at(path, line).first&.last
     end
 
+    # The declaration that findings call name, such as User#token.
+    def named(name)
+      sites = analysis.sites
+      found = sites.find { |site| site.key == name }
+      return found if found
+
+      owner, last = name[/\A[\w:]*\w/], name[/@{0,2}[^:.#@]+\z/]
+      other = sites.find { |site| site.decl.name == last }
+      hint = other ? ". Did you mean #{other.key}?" : Declscope.suggest(last.to_s, sites.filter_map { |site| site.decl.name if site.decl.owner == owner })
+      raise ArgumentError, "no declaration #{name}#{hint.empty? ? ': give PATH:LINE[:COLUMN] or a name such as User#token' : hint}"
+    end
+
     # The subjects of every declaration and use written at the location.
     def subjects_at(path, line, column = nil)
       decls = sites_in(path).select { |site| site.decl.line == line && (column.nil? || covers?(site.decl, column)) }
