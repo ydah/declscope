@@ -17,6 +17,8 @@ module Declscope
       # A keyword may name an attribute to assign, as in with(name: 1).
       LABEL = /(?<![\w:])([a-z_]\w*):(?!:)/
 
+      attr_reader :counts, :prefixes, :suffixes
+
       def initialize(names)
         @names = names
         @counts, @prefixes, @suffixes = Hash.new(0), Set.new, Set.new
@@ -29,11 +31,28 @@ module Declscope
         text.scan(SUFFIX) { |(suffix)| @suffixes << suffix }
       end
 
+      def add(other)
+        other.counts.each { |word, count| @counts[word] += count }
+        @prefixes.merge(other.prefixes)
+        @suffixes.merge(other.suffixes)
+      end
+
       def count(name) = @counts.fetch(name, 0)
       def built?(name) = name.match?(@built ||= /\A#{Regexp.union(@prefixes.to_a)}|#{Regexp.union(@suffixes.to_a)}\z/)
     end
 
     MODULE = /^\s*(?:class|module)\s+([\w:]+)/
+
+    # The words of the sources. Those of each file are kept for the next analysis, which reads only
+    # changed files again unless it asks for other names.
+    def self.mentioned(sources, names)
+      known = @mentioned&.first == names ? @mentioned.last : {}
+      read = sources.each_with_object({}.compare_by_identity) do |file, words|
+        words[file] = known[file] || Words.new(names).tap { |own| own.read(file.content) }
+      end
+      @mentioned = [names, read]
+      read.each_value.with_object(Words.new(names)) { |own, words| words.add(own) }
+    end
 
     # The words and modules of gems and the standard library. The last answer is kept, because
     # installed code stays the same while the project is edited.
@@ -89,8 +108,7 @@ module Declscope
 
     # Leave out names that the text of the project has more often than the index can account for.
     def unmentioned(sites, sources)
-      words = Words.new(sites.to_set { |site| site.decl.name })
-      sources.each { |file| words.read(file.content) }
+      words = Unreferenced.mentioned(sources, sites.to_set { |site| site.decl.name })
       sites.reject { |site| words.built?(site.decl.name) || words.count(site.decl.name) > @index.mentions(site.decl.name).size }
     end
 
