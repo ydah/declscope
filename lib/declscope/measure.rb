@@ -116,7 +116,7 @@ module Declscope
         end
         boundary = by_decl[[file.path, Rule::BOUNDARY, site.key]]
         site.uses.group_by { |use| use.file.identity }.each do |identity, uses|
-          next if identity == file.identity
+          next if site.home?(identity)
 
           edges << { from: label(dir, uses.first.file), to: name, declaration: site.key,
                      uses: uses.size, kind: site.decl.kind, state: edge_state(site, uses, boundary) }

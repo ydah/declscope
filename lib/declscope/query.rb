@@ -67,7 +67,8 @@ module Declscope
       { location: location(use), name: use.name, kind: use.kind, owner: use.owner, level: use.level,
         ancestors: chain.map(&:first), through:, declaration: declaration(site),
         evidence: evidence(use), namespace: namespace(use.file), admitted: site.admits?(use),
-        relation: relation(access), needs: site.needed.to_s, resolve: resolution(site, use) }
+        relation: relation(access), needs: site.needed.to_s, resolve: resolution(site, use),
+        hidden_in: (site.decl.hider if access.same_namespace && use.file.identity != site.file.identity) }
     end
 
     def scope_of(site)
@@ -143,7 +144,8 @@ module Declscope
       decl = data[:declaration]
       out << "  declaration: #{decl[:declaration]} (#{decl[:location]}, #{decl[:visibility]})\n"
       out << "  evidence: #{data[:evidence].join(', ')}\n"
-      verdict = data[:admitted] ? "admitted by #{decl[:scope]}" : "#{decl[:scope]} does not admit namespace #{data[:namespace].inspect}"
+      by = data[:hidden_in] ? "the private_constant in #{data[:hidden_in]}" : decl[:scope]
+      verdict = data[:admitted] ? "admitted by #{by}" : "#{decl[:scope]} does not admit namespace #{data[:namespace].inspect}"
       out << "  verdict: #{verdict}\n"
       out << "  relation: #{data[:relation] || 'neither descendants nor ancestors'}\n"
       out << "  resolve: #{data[:resolve]}\n" unless data[:admitted]

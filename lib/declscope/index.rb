@@ -13,7 +13,7 @@ module Declscope
     def column = location.start_column
   end
 
-  Declaration = Struct.new(:kind, :owner, :name, :level, :visibility, :file, :location, :start, :parents) do
+  Declaration = Struct.new(:kind, :owner, :name, :level, :visibility, :file, :location, :start, :parents, :hider) do
     include Site
   end
 
@@ -415,13 +415,14 @@ module Declscope
     # exists, so resolutions stay valid. Returns :presence, :content or nil.
     def replay(key)
       owner, level, name = key
-      winner = visibility = pending = nil
+      winner = visibility = pending = hider = nil
       initialized = false
       @member_paths.fetch(key, []).each do |path|
         file = @files[path]
         file.facts.members[key].each do |event, value, initializer|
           if event == :visibility
             winner ? visibility = value : pending = value
+            hider = path if level == :constant
             next
           end
           replace = case value.kind
@@ -448,14 +449,15 @@ module Declscope
       end
       file, template = winner
       visibility = pending || visibility
+      hider = nil unless visibility == :private
       unless existing
-        own[name] = template.dup.tap { |decl| decl.file, decl.visibility = file, visibility }
+        own[name] = template.dup.tap { |decl| decl.file, decl.visibility, decl.hider = file, visibility, hider }
         hold(name, [owner, level])
         return :presence
       end
       before = existing.to_a
       template.each_pair { |field, value| existing[field] = value }
-      existing.file, existing.visibility = file, visibility
+      existing.file, existing.visibility, existing.hider = file, visibility, hider
       :content unless before.zip(existing.to_a).all? { |a, b| a.equal?(b) || (!a.is_a?(Source) && a == b) }
     end
 

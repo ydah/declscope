@@ -56,7 +56,8 @@ A blank line between a header group and the first statement gives it file scope.
 The nearest directive wins, from declaration through enclosing class or module
 bodies to the file. Reopening a class starts a new body.
 A directive on a class also covers its body. To share only a private class, put the
-directive on the `private_constant` that names it in the same file.
+directive on the `private_constant` that names it in the same file. If that call is in
+another file, the namespace of that file may use the constant too.
 
 ```ruby
 # declscope:shared(test) -- used by fixtures

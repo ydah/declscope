@@ -64,7 +64,8 @@ class CLITest < Minitest::Test
 
   def test_diff_says_what_it_cannot_fix
     write("a.rb", "class A\n  class Low\n    private def go = 1\n    def run = go\n  end\nend\n")
-    write("b.rb", "class A\n  X = Low\n  private_constant :Low\nend\n")
+    write("b.rb", "class A\n  private_constant :Low\nend\n")
+    write("c.rb", "class A; X = Low; end\n")
     assert_equal "declscope: 1 finding without an automatic fix\n", cli(3, "--fix", "--diff")
   end
 
@@ -194,5 +195,8 @@ class CLITest < Minitest::Test
     map = cli(0, "map", "A")
     assert_includes map, 'f1 -- "work: descendants" --> f0'
     cli(2, "explain", "a.rb:9")
+    write("low.rb", "class A\n  class Low; end\nend\n")
+    write("top.rb", "class A\n  X = Low\n  private_constant :Low\nend\n")
+    assert_includes cli(0, "explain", "top.rb:2:7"), "verdict: admitted by the private_constant in top.rb"
   end
 end

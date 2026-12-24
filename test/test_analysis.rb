@@ -169,10 +169,17 @@ class AnalysisTest < Minitest::Test
     assert_empty analyze(files.merge("a.rb" => fixed))
   end
 
+  def test_the_file_that_hides_a_constant_may_use_it
+    files = { "low.rb" => "class A\n  class Low; end\nend", "top.rb" => "class A\n  X = Low\n  private_constant :Low\nend" }
+    assert_empty analyze(files)
+    results = analyze(files.merge("z.rb" => "class A; Z = Low; end"))
+    assert_equal ['constant A::Low is private to namespace "low", but is used from namespace "z" (needs shared(z))'], results.map(&:message)
+  end
+
   def test_a_fix_that_does_not_settle_leaves_the_others
     files = { "a.rb" => "class A\n  class Low\n    private def go = 1\n    def run = go\n  end\nend",
-              "b.rb" => "class A\n  X = Low\n  private_constant :Low\nend", "c.rb" => "class C\n  private def go = 1\nend",
-              "d.rb" => "class D < C; def run = go; end" }
+              "b.rb" => "class A\n  private_constant :Low\nend", "c.rb" => "class C\n  private def go = 1\nend",
+              "d.rb" => "class D < C; def run = go; end", "e.rb" => "class A; X = Low; end" }
     fixed = analyze(files).to_h { |d| [d.path, d.edits.any?] }
     assert_equal({ "a.rb" => false, "c.rb" => true }, fixed)
   end

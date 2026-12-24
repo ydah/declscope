@@ -25,9 +25,12 @@ module Declscope
                    Scope::SHARED
                  end
       @scope = origin ? origin.scope : default
-      @outside = uses.reject { |use| use.file.equal?(file) || use.file.identity == file.identity }
+      @outside = uses.reject { |use| use.file.equal?(file) || home?(use.file.identity) }
       @outside = NONE if @outside.empty?
     end
+
+    # Whether a namespace declares it. The file whose private_constant hides a constant has a part in that.
+    def home?(identity) = identity == file.identity || (decl.hider && identity == @index.file(decl.hider)&.identity) || false
 
     def accesses = @accesses ||= outside.empty? ? NONE : outside.map { |use| access(use) }
     # The uses outside that the scope does not admit.
@@ -96,7 +99,7 @@ module Declscope
     def access(use)
       identity = use.file.identity
       relation = @index.relation(use.owner, holder)
-      Access.new(Subject.principal(file, identity), identity == file.identity, use.file.test?,
+      Access.new(Subject.principal(file, identity), home?(identity), use.file.test?,
                  relation == :descendant, relation == :ancestor)
     end
 
