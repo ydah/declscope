@@ -88,6 +88,13 @@ class TestProject < Minitest::Test
     assert_equal "off", project.sources.first.config.dig("rules", "boundary")
   end
 
+  def test_files_named_for_tests_are_tests_only_where_tests_are_kept
+    tests = %w[test_a.rb test/b/test_b.rb gems/x/tests/test_c.rb spec/support/test_d.rb app/e_test.rb lib/f_spec.rb]
+    others = %w[lib/test_flight.rb app/controllers/test_requests_controller.rb tools/test_common.rb]
+    (tests + others).each { |path| write path }
+    assert_equal tests.sort, project.sources.select(&:test?).map(&:path)
+  end
+
   def test_validation
     ["rules: {extra: 3}", "rules: {surplus: on}", "rules: {naming: {fix: sometimes}}",
      "filter: {only: app/}", "tests: {roots: [test]}", "defaults: {private_methods: maybe}",

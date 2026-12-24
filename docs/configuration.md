@@ -27,7 +27,7 @@ filter:
   only: []
   omit: []
 tests:
-  patterns: ["**/*_test.rb", "**/*_spec.rb", "**/test_*.rb"]
+  patterns: ["**/*_test.rb", "**/*_spec.rb", "test_*.rb", "**/{test,tests,spec}/**/test_*.rb"]
   roots:
     spec: [app, lib, "."]
     test: [app, lib, "."]

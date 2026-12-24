@@ -4,7 +4,7 @@
 
 | Goal | Target | Measured |
 | --- | --- | --- |
-| Reports are correct | 95% of a sample | 108 of 110 (98%), judged by a coding agent. A person has yet to confirm it |
+| Reports are correct | 95% of a sample | 167 of 170 (98%), judged by a coding agent. A person has yet to confirm it |
 | Ancestor chains match Ruby | 99% | 98.4% over 25 gems, 84% to 100% each. Rails applications should build the snapshot in CI |
 | Private code that `dead` lists is unused | none wrong | 47 of 47, judged by a coding agent |
 | Crossings that need two or more names | at most 5% per code base | 0% to 4.8% |
@@ -85,7 +85,7 @@ fix.
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | GitLab | 60,736 | 5,138 | 5,138 | 5,837 | 1 | 0 | 0 |
 | Discourse | 13,504 | 633 | 633 | 1,226 | 1 | 0 | 0 |
-| Rails | 3,582 | 1,039 | 1,039 | 1,758 | 1 | 0 | 0 |
+| Rails | 3,582 | 1,039 | 1,039 | 1,750 | 1 | 0 | 0 |
 | Mastodon | 3,398 | 270 | 270 | 367 | 1 | 0 | 0 |
 | RuboCop | 1,814 | 370 | 370 | 422 | 1 | 0 | 0 |
 | Puma | 254 | 100 | 100 | 201 | 1 | 0 | 0 |
@@ -329,10 +329,14 @@ declaration, its visibility and the use. The second sample is
 | 2026-12-21 | Rails `activerecord/lib` | 30 | 0 |
 | 2026-12-23 | Discourse | 9 | 1 |
 | 2026-12-23 | GitLab, Rails, RuboCop and Puma, 10 each | 40 | 0 |
+| 2026-12-25 | Homebrew, fastlane, Vagrant, Chatwoot, Redmine and Sidekiq, 10 each | 59 | 1 |
 
-That is 108 of 110 (98%). Both wrong ones join files that are never loaded
+That is 167 of 170 (98%). Two wrong ones join files that are never loaded
 together: two alternative definitions of `Paperclip::LazyThumbnail`, and two
-scripts that each set `@username` at the top level.
+scripts that each set `@username` at the top level. The third suggested
+`shared(test)` for a use in `lib/trainer/xcresult/test_case_attributes.rb`, which
+counted as a test by its name. Such files in `lib/` no longer do. The last sample
+is of code bases that nothing had been tuned on.
 
 On Active Model, the trace recorded during its tests confirmed 7 of the 21
 static boundary findings and contradicted none. It also showed 26 crossings

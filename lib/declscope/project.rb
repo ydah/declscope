@@ -201,7 +201,7 @@ module Declscope
       entry = entry(relative)
       unless entry.patterns == patterns
         entry.patterns = patterns
-        entry.test = patterns.any? { |glob| File.fnmatch?(glob, relative, File::FNM_PATHNAME) }
+        entry.test = patterns.any? { |glob| File.fnmatch?(glob, relative, File::FNM_PATHNAME | File::FNM_EXTGLOB) }
       end
       entry.test
     end

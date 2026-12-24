@@ -15,7 +15,7 @@ module Declscope
                       "fix" => false, "vocabulary" => {} }
       },
       "filter" => { "only" => [], "omit" => [] },
-      "tests" => { "patterns" => %w[**/*_test.rb **/*_spec.rb **/test_*.rb],
+      "tests" => { "patterns" => %w[**/*_test.rb **/*_spec.rb test_*.rb **/{test,tests,spec}/**/test_*.rb],
                    "roots" => { "spec" => %w[app lib .], "test" => %w[app lib .] } },
       "uses" => { "callbacks" => [] },
       "packs" => { "enable" => [], "disable" => [] },
