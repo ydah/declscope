@@ -28,7 +28,7 @@ The Go executable and Ruby executable share a name. Use Bundler to select this o
 | `explain PATH:LINE[:COL]` | Show how a use resolves and why it is admitted, or a declaration's scope and uses |
 | `contract FILE` | Summarize a file's private declarations, who uses them and what it borrows |
 | `map MODULE` | Print a Mermaid flowchart of private uses between the files around a module |
-| `rename PATH:LINE[:COL] NAME` | Rename a private declaration and every use of it. Refuses when a reference could be missed or the name would clash. Preview with `--diff` |
+| `rename PATH:LINE[:COL] NAME` | Rename a private declaration and every use of it. Refuses when a reference could be missed or the name would clash, and warns when code outside the project may share the name. Preview with `--diff` |
 | `snapshot`, `doctor`, `trace merge` | Record and check runtime evidence. See [runtime evidence](runtime-evidence.md) |
 | `server` | Keep the project in memory. Later commands in the project run on it and reread only changed files. Set `DECLSCOPE_SERVER=0` to bypass it |
 | `skill install --agent codex` | Install the Ruby authoring and adoption skills. Preview with `--dry-run` |

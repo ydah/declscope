@@ -126,6 +126,14 @@ module Declscope
       edits
     end
 
+    # What a rename cannot check: code outside the project that shares an instance with the declaration.
+    def rename_caution(site, name)
+      decl = site.decl
+      outside = @index.unknown_ancestors(decl).compact.sort
+      outside << "what includes #{decl.owner}" if @index.unknown_host?(decl)
+      "#{outside.join(', ')} may also define or use #{decl.name} or #{name}" if outside.any?
+    end
+
     protected
 
     def detach

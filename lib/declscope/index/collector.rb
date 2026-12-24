@@ -100,6 +100,13 @@ module Declscope
         visit(node.body)
       end
 
+      # singleton_class.private :name, which is private :name in class << self.
+      def singleton_macro(node, args)
+        @def_level = :singleton
+        @visibility = :public
+        class_macro(node, args)
+      end
+
       def visit_call_node(node)
         args = node.arguments&.arguments || []
         case node.receiver
@@ -109,12 +116,14 @@ module Declscope
           args = local_call(node, args)
         else
           return if base_body(node)
+          return if singleton_class?(node.receiver) && dup.singleton_macro(node, args)
 
           mixins_into(node, args)
           visit(node.receiver)
           @facts.possible_use(node.name.to_s)
           @facts.dynamic_use(@owner, :all) if @packs.rebind?(node.name) && !args.empty?
         end
+        accessor_variables(node, args)
         args.each { |argument| visit(argument) }
         handle_block(node) if node.block
       end
@@ -460,6 +469,21 @@ module Declscope
             @facts.inherit([receiver], kind, target, @nesting) if target
           end
         end
+      end
+
+      def singleton_class?(node)
+        !@method && !@block && @def_level == :instance && node.is_a?(Prism::CallNode) && node.name == :singleton_class &&
+          (node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode))
+      end
+
+      # Klass.attr_reader :name, mattr_accessor :name and their like tie a variable to each name.
+      def accessor_variables(node, args)
+        macro = node.name
+        macro = args.first.unescaped if %i[send public_send].include?(macro) && args.first.is_a?(Prism::SymbolNode)
+        return unless macro.end_with?("attr", "_accessor", "_reader", "_writer", "_internal")
+
+        names = args.grep(Prism::SymbolNode).map(&:unescaped)
+        names.product(%w[@ @@ @_]) { |name, sigil| @facts.possible_use("#{sigil}#{name}") }
       end
 
       # In def self.included(base), base.class_eval { ... } runs like a concern's included block.

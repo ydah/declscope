@@ -166,8 +166,8 @@ module Declscope
       site = sites.first
       label = site.label
       edits = analysis.rename(site, name)
-      unknown = analysis.index.unknown_ancestors(site.decl).compact
-      warn "declscope: #{unknown.sort.join(', ')} may also define or call #{site.decl.name} or #{name}" if unknown.any?
+      caution = analysis.rename_caution(site, name)
+      warn "declscope: #{caution}" if caution
       if @diff
         edits.group_by(&:file).each { |file, group| print Fix.diff(file, group) }
       else

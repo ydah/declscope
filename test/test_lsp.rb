@@ -77,6 +77,13 @@ class LSPTest < Minitest::Test
       changes = request(9, "textDocument/rename", { **at_use, newName: "task" }).dig("result", "changes")
       assert_equal({ a_uri => [{ "range" => declared, "newText" => "task" }], b_uri => [{ "range" => used, "newText" => "task" }] }, changes)
       assert_includes request(10, "textDocument/rename", { **at_use, newName: "run" }).dig("error", "message"), "B already has run"
+      File.write(File.join(root, "c.rb"), "class C < Vendor::Base\n  private def work = 1\nend\n")
+      send_message(jsonrpc: "2.0", id: 12, method: "textDocument/rename",
+                   params: { textDocument: { uri: "file://#{root}/c.rb" }, position: { line: 1, character: 15 }, newName: "job" })
+      shown = receive
+      assert_equal ["window/showMessage", "declscope: Vendor::Base may also define or use work or job"],
+                   [shown["method"], shown.dig("params", "message")]
+      assert_equal 1, receive.dig("result", "changes").size
       send_message(jsonrpc: "2.0", method: "textDocument/didChange",
                    params: { textDocument: { uri: b_uri }, contentChanges: [{ text: "class B; end\n" }] })
       assert_empty diagnostics_for(a_uri)

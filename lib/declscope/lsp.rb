@@ -153,6 +153,8 @@ module Declscope
           { range: { start: offset_position(file, edit.start), end: offset_position(file, edit.finish) }, newText: edit.text }
         end]
       end
+      caution = current.analysis.rename_caution(site, params["newName"])
+      write(jsonrpc: "2.0", method: "window/showMessage", params: { type: 2, message: "declscope: #{caution}" }) if caution
       { changes: }
     end
 

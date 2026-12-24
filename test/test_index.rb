@@ -23,6 +23,23 @@ class IndexTest < Minitest::Test
     @index = Declscope::Index.new(sources, excluded: { "view.erb" => possible_names })
   end
 
+  def test_macros_called_on_the_singleton_class
+    build(<<~CODE)
+      module Shared; def helper = 1; end
+      class Box
+        singleton_class.attr_accessor :size
+        singleton_class.include Shared
+        def self.open = [size, helper]
+        def self.hidden = 1
+        singleton_class.private :hidden
+      end
+    CODE
+    assert_equal :public, declaration("Box", "size", :singleton).visibility
+    assert_equal :private, declaration("Box", "hidden", :singleton).visibility
+    assert_equal 1, @index.uses(declaration("Box", "size", :singleton)).size
+    assert_equal 1, @index.uses(declaration("Shared", "helper")).size
+  end
+
   def declaration(owner, name, level = :instance)
     @index.declarations.find { |d| d.owner == owner && d.name == name && d.level == level } ||
       flunk("missing #{owner} #{level} #{name}")

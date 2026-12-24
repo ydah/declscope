@@ -107,6 +107,16 @@ class RenameTest < Minitest::Test
     end
   end
 
+  def test_a_variable_behind_an_accessor_defined_elsewhere_is_not_renamed
+    { "singleton_class.attr_accessor :level" => "@level", "mattr_accessor :level" => "@@level",
+      "cattr_reader :level" => "@@level", "attr_internal :level" => "@_level" }.each do |macro, name|
+      files = { "a.rb" => "class A\n  #{name} = 1\n  #{macro}\nend\n" }
+      assert_kind_of String, rename(name, name.sub("level", "depth"), files), macro
+    end
+    files = { "a.rb" => "class A\n  def run = @level = 1\nend\n", "b.rb" => "A.send(:attr_reader, :level)\n" }
+    assert_match(/b.rb may also refer to it/, rename("@level", "@depth", files))
+  end
+
   def test_a_requested_rename_is_refused_when_it_could_miss_or_catch_something
     base = "class A\n  def run(arg) = work(arg)\n  private def work(x) = x\nend\n"
     refused = lambda do |reason, code = "", new = "tidy", source: base, **files|
