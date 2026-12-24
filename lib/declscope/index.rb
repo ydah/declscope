@@ -49,6 +49,13 @@ module Declscope
       @resolver = @resolver.copy(@definitions, @holders)
     end
 
+    # Whether the index already describes these sources.
+    def current?(sources, excluded)
+      sources.size == @files.size && excluded.size == @excluded.size &&
+        sources.all? { |file| @files[file.path].equal?(file) && @identities[file.path] == file.identity } &&
+        excluded.all? { |path, names| @excluded[path].equal?(names) }
+    end
+
     # Bring the index to a later set of sources, redoing only what the difference reaches.
     # Returns the paths whose declarations, uses or relations may have changed, or :all.
     def update(sources, excluded)

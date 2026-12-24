@@ -183,6 +183,28 @@ class WorkspaceTest < Minitest::Test
     end
   end
 
+  def test_an_unchanged_project_is_not_analyzed_again
+    Dir.mktmpdir do |root|
+      File.write(File.join(root, "a.rb"), "class A\n  private def work = 1\nend\n")
+      File.write(File.join(root, "b.rb"), "class B < A\n  def run = work\nend\n")
+      File.write(File.join(root, ".declscope-baseline.yaml"), "packages: {}\n")
+      workspace = Declscope::Workspace.new(root:)
+      expected = outcome(workspace.analysis)
+      revision = workspace.analysis.revision
+      workspace.analysis.diagnostics.each { |d| d.edits = [] }
+      assert_equal expected, outcome(workspace.analysis)
+      assert_equal revision, workspace.analysis.revision
+
+      # What the sources do not hold still counts.
+      assert_equal 1, workspace.analysis.diagnostics.size
+      File.write(File.join(root, ".declscope-baseline.yaml"), %(packages: { ".": { boundary: { a: ["A#work"] } } }\n))
+      assert_empty workspace.analysis.diagnostics
+      File.write(File.join(root, "view.erb"), "<%= work %>")
+      refute_equal revision, workspace.analysis.revision
+      assert_equal outcome(Declscope::Analysis.new(workspace.project)), outcome(workspace.analysis)
+    end
+  end
+
   def test_files_come_and_go_in_directories_seen_before
     Dir.mktmpdir do |dir|
       root = File.realpath(dir)

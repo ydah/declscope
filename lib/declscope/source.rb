@@ -42,6 +42,7 @@ module Declscope
     def empty? = reading.empty
     def included? = !reading.generated
     def namespace = identity.last
+    def directory = @directory ||= File.dirname(path)
     def core? = namespace.empty?
 
     def with_content(text)
@@ -55,7 +56,7 @@ module Declscope
 
       @subject = nil
       @identity = reading.identity
-      dir = File.dirname(path)
+      dir = directory
       config.dig("tests", "roots").each do |from, targets|
         next unless dir == from || dir.start_with?("#{from}/")
 
@@ -72,7 +73,7 @@ module Declscope
     end
 
     def directory?(relative)
-      File.directory?(File.expand_path(relative, File.join(@root, File.dirname(path))))
+      File.directory?(File.expand_path(relative, File.join(@root, directory)))
     end
 
     protected
@@ -98,7 +99,7 @@ module Declscope
         raise Error, "#{path}:#{error.location.start_line}:#{error.location.start_column + 1}: #{error.message}"
       end
       binder = Directive::Binder.new(self, first)
-      identity = binder.identity || [File.dirname(path), Namespace.from_path(path, test?)]
+      identity = binder.identity || [directory, Namespace.from_path(path, test?)]
       bindings = binder.bindings.empty? ? NO_BINDINGS : binder.bindings
       directives = binder.directives.empty? ? NO_DIRECTIVES : binder.directives
       Reading.new(false, encoding, identity, binder.errors, bindings, directives,

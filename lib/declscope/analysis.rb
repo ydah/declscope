@@ -38,6 +38,13 @@ module Declscope
     def update(project, sources: project.sources, evidence: Evidence.load(project.root))
       return analyze(project, sources, evidence) if @broken || evidence || @evidence || renames?(sources)
 
+      if @index.current?(sources, project.excluded) && gem?(project) == @gem && @records.all? { |path, records| records_in(path).equal?(records) }
+        # Callers may have changed the findings they got.
+        @findings = @diagnostics = nil
+        @project, @sources = project, sources
+        return self
+      end
+
       @broken = true
       dirty = @index.update(sources, project.excluded)
       stale = refresh(project, sources)
@@ -181,32 +188,39 @@ module Declscope
       self
     end
 
+    def gem?(project) = @shrink && project.paths.any? { |path| path.end_with?(".gemspec") }
+    def records_in(path) = @baseline ? Baseline.records(path) : Baseline::NONE
+
     # Take over what checks read besides the index. Returns the paths whose checks read a changed part.
     def refresh(project, sources)
       @revision = @revision.to_i + 1
       @findings = @diagnostics = nil
       @project, @sources = project, sources
-      gem = @shrink && project.paths.any? { |path| path.end_with?(".gemspec") }
+      gem = gem?(project)
       @checked.clear if gem != @gem
       @gem = gem
       identities, multiple, records = @identities, @multiple, @records
       @identities = sources.to_set(&:identity)
       nonempty = sources.reject(&:empty?)
-      @multiple = [true, false].to_h do |tests|
-        packages = (tests ? nonempty : nonempty.reject(&:test?)).group_by { |file| File.dirname(file.path) }
-        [tests, packages.transform_values { |files| files.map(&:identity).uniq.size > 1 }]
-      end
-      @records = sources.map { |file| file.config["baseline"] }.uniq.to_h do |path|
-        [path, @baseline ? Baseline.records(path) : Baseline::NONE]
-      end
+      @multiple = { true => several(nonempty), false => several(nonempty.reject(&:test?)) }
+      @records = sources.map { |file| file.config["baseline"] }.uniq.to_h { |path| [path, records_in(path)] }
       renamed = identities != @identities
       stale = sources.select do |file|
         path = file.config["baseline"]
-        dir = File.dirname(file.path)
+        dir = file.directory
         (renamed && file.directives.any? { |_, group| group.any? { |d| d.scope&.names&.any? } }) ||
-          multiple&.dig(file.test?, dir) != @multiple.dig(file.test?, dir) || !records[path].equal?(@records[path])
+          multiple&.dig(file.test?)&.include?(dir) != @multiple[file.test?].include?(dir) || !records[path].equal?(@records[path])
       end
       stale.to_set(&:path)
+    end
+
+    # The directories whose files have more than one namespace.
+    def several(files)
+      first = {}
+      files.each_with_object(Set.new) do |file, found|
+        dir = file.directory
+        found << dir unless (first[dir] ||= file.identity) == file.identity
+      end
     end
 
     # Names a rename fix picks depend on every rename before it.
@@ -301,7 +315,7 @@ module Declscope
       return if Namespace.qualifies?(site.decl.name, site.namespace, naming["vocabulary"])
 
       records = @records[site.file.config["baseline"]]
-      recorded = records.any? { |pkg, _, _, name| pkg == File.dirname(site.file.path) && name == site.key }
+      recorded = records.any? { |pkg, _, _, name| pkg == site.file.directory && name == site.key }
       edits = if (@fixes == :preview || (@fixes == true && naming["fix"])) && !recorded
                 Fix.rename(site, @index, @reserved)
               else
@@ -321,7 +335,7 @@ module Declscope
 
     def naming_target?(site, naming)
       return false if naming[QUALIFY] == "never" || !site.namespace.match?(/\A[a-z_]/)
-      return false if naming[QUALIFY] == "ondemand" && !@multiple[site.file.test?][File.dirname(site.file.path)]
+      return false if naming[QUALIFY] == "ondemand" && !@multiple[site.file.test?].include?(site.file.directory)
       return false unless site.decl.visibility == :private || naming["public"]
 
       owner = site.decl.owner.rpartition("::").last
@@ -331,7 +345,7 @@ module Declscope
 
     def report(site, rule, message, edits: [], uses: [], location: site.decl.location)
       file = site.file
-      key = [File.dirname(file.path), rule, site.namespace, site.key]
+      key = [file.directory, rule, site.namespace, site.key]
       state = if suppressed?(site.ignores, rule)
                 :ignored
               elsif @records[file.config["baseline"]].include?(key)

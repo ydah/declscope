@@ -46,14 +46,17 @@ module Declscope
         paths << @explicit
         settings = settings.load(@explicit)
       end
-      visit(@root, File.stat(@root), settings, nil)
+      @packs = {}.compare_by_identity
+      visit(@root, ".", File.stat(@root), settings, nil)
       collect
       paths.uniq!
-      sources.reject! do |file|
-        next false unless failures.key?(File.dirname(file.path))
+      unless failures.empty?
+        sources.reject! do |file|
+          next false unless failures.key?(file.directory)
 
-        remember_names(file.path, file.content)
-        true
+          remember_names(file.path, file.content)
+          true
+        end
       end
       sources.sort_by!(&:path)
       subjects = sources.reject(&:test?).to_h { |file| [file.path, file] }
@@ -66,8 +69,9 @@ module Declscope
 
     Job = Struct.new(:relative, :content, :settings, :test, :config_paths, :packs)
     # A file as last seen: its settled stat and content on disk, the job and result of reading it,
-    # the last result without a syntax error, and the file's identifiers.
-    Entry = Struct.new(:stat, :disk, :job, :result, :valid, :scanned, :names)
+    # the last result without a syntax error, the file's identifiers, and whether it is a test by
+    # the patterns.
+    Entry = Struct.new(:stat, :disk, :job, :result, :valid, :scanned, :names, :patterns, :test)
     # A directory as last seen: its settled stat and the names in it that matter.
     Listing = Struct.new(:stat, :names)
 
@@ -172,7 +176,17 @@ module Declscope
       configured
     end
 
-    def visit(dir, stat, config, baseline)
+    def test?(relative, patterns)
+      entry = entry(relative)
+      unless entry.patterns == patterns
+        entry.patterns = patterns
+        entry.test = patterns.any? { |glob| File.fnmatch?(glob, relative, File::FNM_PATHNAME) }
+      end
+      entry.test
+    end
+
+    # within: dir relative to the root.
+    def visit(dir, within, stat, config, baseline)
       names = names_in(dir, stat)
       local = discover(dir, names, ".declscope") unless @explicit
       config = config.load(local) if local
@@ -184,16 +198,15 @@ module Declscope
       jobs = []
       filters = config.filters
       nearest_only = filters.reverse_each.find(&:restricted?)
-      packs = Packs.for(settings, root)
+      packs = @packs[config] ||= Packs.for(settings, root)
       patterns = settings.dig("tests", "patterns")
-      each_source_path(dir, names, config, baseline) do |path, template, stat|
-        relative = path.delete_prefix(File.join(root, ""))
-        test = patterns.any? { |glob| File.fnmatch?(glob, relative, File::FNM_PATHNAME) }
+      each_source_path(dir, within, names, config, baseline) do |path, relative, template, stat|
+        test = test?(relative, patterns)
         paths << path
         content = @overlay.fetch(relative) { read(relative, path, stat) }
         next remember_names(relative, content) if template || (test && !@tests)
 
-        packages[File.dirname(relative)] = config
+        packages[within] ||= config
         next remember_names(relative, content) if filters.any? { |filter| filter.omitted?(path) }
 
         unless filters.all? { |filter| filter.admits?(path) }
@@ -208,14 +221,15 @@ module Declscope
       @pending << [cancelled, nearest_only, jobs] unless cancelled.empty?
     end
 
-    def each_source_path(dir, names, config, baseline)
+    def each_source_path(dir, within, names, config, baseline)
       names.each do |name|
         path = File.join(dir, name)
         stat = File.lstat(path)
+        relative = within == "." ? name : "#{within}/#{name}"
         if stat.directory?
-          visit(path, stat, config, baseline) unless name.start_with?(".") || SKIPPED.include?(name)
+          visit(path, relative, stat, config, baseline) unless name.start_with?(".") || SKIPPED.include?(name)
         elsif stat.file? && source?(name)
-          yield path, TEMPLATES.include?(File.extname(name)), stat
+          yield path, relative, TEMPLATES.include?(File.extname(name)), stat
         end
       end
     end

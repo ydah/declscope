@@ -92,7 +92,7 @@ module Declscope
       dir, namespace = identity
       return if namespace.empty?
 
-      base = File.dirname(file.path)
+      base = file.directory
       return namespace[Scope::NAME] if dir == base
 
       @relative ||= {}
@@ -102,7 +102,7 @@ module Declscope
     end
 
     def self.identity(file, name)
-      [Pathname.new(File.dirname(file.path)).join(File.dirname(name)).cleanpath.to_s, File.basename(name)]
+      [Pathname.new(file.directory).join(File.dirname(name)).cleanpath.to_s, File.basename(name)]
     end
     def ignores = directives.select { |d| d.name == "ignore" }
 

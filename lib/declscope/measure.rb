@@ -6,7 +6,7 @@ require_relative "measure/markdown"
 module Declscope
   class Measure
     def initialize(analysis, sources, packages: [])
-      @files = sources.group_by { |file| File.dirname(file.path) }
+      @files = sources.group_by(&:directory)
       @project = analysis.project
       @failed = packages & @project.failures.keys
       (packages - @failed).each { |dir| @files[dir] ||= [] }
