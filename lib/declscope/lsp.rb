@@ -12,7 +12,8 @@ module Declscope
     # workspace that shares its state.
     def initialize(input: $stdin, output: $stdout, workspaces: ->(root) { Workspace.new(root:) }, lock: Mutex.new)
       @input, @output, @workspaces, @lock = input, output, workspaces, lock
-      @published = []
+      @published = {}
+      @lines = {}
     end
 
     def run
@@ -24,6 +25,7 @@ module Declscope
     end
 
     def handle(message)
+      @lines.clear
       id, method, params = message.values_at("id", "method", "params")
       result = case method
                when "initialize" then initialize_server(params)
@@ -72,14 +74,37 @@ module Declscope
       publish
     end
 
+    # Send the diagnostics of each file where they changed. Positions are worked out only for
+    # findings that changed or lie in changed files.
     def publish
-      groups = refresh.analysis.diagnostics.group_by(&:path)
-      (@published - groups.keys).each { |path| notify(path, []) }
-      groups.each do |path, findings|
-        notify(path, findings.map { |d| diagnostic(d) })
+      groups = Hash.new { |hash, path| hash[path] = [] }
+      refresh.analysis.diagnostics.each do |finding|
+        groups[finding.path] << [finding]
+        finding.related.each { |use| groups[use[:path]] << [finding, use] unless use[:path] == finding.path }
       end
-      @published = groups.keys
+      (@published.keys - groups.keys).each { |path| notify(path, []) }
+      @published = groups.to_h do |path, items|
+        state = items.map { |finding, use| use ? state_of_use(finding, use) : state_of(finding) }
+        before, sent = @published[path]
+        next [path, [before, sent]] if before == state
+
+        diagnostics = items.map { |finding, use| use ? use_diagnostic(finding, use) : diagnostic(finding) }
+        notify(path, diagnostics) unless sent == diagnostics
+        [path, [state, diagnostics]]
+      end
     end
+
+    # What a diagnostic is made from. A file stays the same object until it changes.
+    def state_of(finding)
+      files = [finding.path, *finding.related.map { |use| use[:path] }].uniq
+      [finding.line, finding.column, finding.rule, finding.message, finding.related, files.map { |path| query.source(path) }]
+    end
+
+    def state_of_use(finding, use)
+      [use[:line], use[:column], finding.line, finding.column, use_message(finding), query.source(use[:path]), query.source(finding.path)]
+    end
+
+    def use_message(finding) = "#{finding.subject.label} is #{finding.subject.scope} to #{finding.path}"
 
     def notify(path, diagnostics)
       write(jsonrpc: "2.0", method: "textDocument/publishDiagnostics",
@@ -87,13 +112,25 @@ module Declscope
     end
 
     def diagnostic(finding)
-      start = position(finding.path, finding.line, finding.column - 1)
-      related = finding.related.map do |u|
-        at = position(u[:path], u[:line], u[:column] - 1)
-        { location: { uri: uri_of(u[:path]), range: { start: at, end: at } }, message: u[:message] }
-      end
-      { range: { start:, end: start }, severity: 1, source: "declscope", code: finding.rule,
+      related = finding.related.map { |use| { location: place(use[:path], use[:line], use[:column]), message: use[:message] } }
+      { range: token(finding.path, finding.line, finding.column), severity: 1, source: "declscope", code: finding.rule,
         message: finding.message, relatedInformation: related }
+    end
+
+    # Points out a use in another file than the declaration, where the finding is.
+    def use_diagnostic(finding, use)
+      { range: token(use[:path], use[:line], use[:column]), severity: 3, source: "declscope", code: finding.rule,
+        message: use_message(finding),
+        relatedInformation: [{ location: place(finding.path, finding.line, finding.column), message: "declared here" }] }
+    end
+
+    def place(path, line, column) = { uri: uri_of(path), range: token(path, line, column) }
+
+    # The range of the name or comment at a one-based line and column.
+    def token(path, line, column)
+      rest = lines(path)[line - 1].to_s.byteslice(column - 1..).to_s
+      length = rest[/\A(?:#[^\r\n]*|[:@$]*\w+[!?]?)/n].to_s.bytesize
+      { start: position(path, line, column - 1), end: position(path, line, column - 1 + length) }
     end
 
     # Another client of the same server may have moved the shared analysis.
@@ -121,10 +158,8 @@ module Declscope
       site = query.subject_at(path, line, column)
       return [] unless site
 
-      site.uses.map do |use|
-        start = position(use.file.path, use.line, use.column)
-        { uri: uri_of(use.file.path), range: { start:, end: start } }
-      end
+      written = params.dig("context", "includeDeclaration") ? [site.decl, *site.uses] : site.uses
+      written.map { |at| { uri: uri_of(at.file.path), range: range(at.file, at.location) } }
     end
 
     def definition(params)
@@ -148,11 +183,7 @@ module Declscope
       # Without allow_errors, so that no edit relies on a file as it was before a syntax error.
       current = @workspace.query
       site = current.subjects_at(*location(params)).first or raise ArgumentError, "no private declaration here"
-      changes = current.analysis.rename(site, params.fetch("newName")).group_by(&:file).to_h do |file, edits|
-        [uri_of(file.path), edits.map do |edit|
-          { range: { start: offset_position(file, edit.start), end: offset_position(file, edit.finish) }, newText: edit.text }
-        end]
-      end
+      changes = text_edits(current.analysis.rename(site, params.fetch("newName")))
       caution = current.analysis.rename_caution(site, params["newName"])
       write(jsonrpc: "2.0", method: "window/showMessage", params: { type: 2, message: "declscope: #{caution}" }) if caution
       { changes: }
@@ -162,24 +193,43 @@ module Declscope
       { start: offset_position(file, location.start_offset), end: offset_position(file, location.end_offset) }
     end
 
-    # For each boundary finding in range, offer the narrowest admitting scope first, then shared.
+    # For the findings declared or used in range.
     def code_actions(params)
       path = relative(params.dig("textDocument", "uri"))
-      first, last = params.dig("range", "start", "line") + 1, params.dig("range", "end", "line") + 1
-      query.analysis.diagnostics.select { |d| d.path == path && d.rule == Rule::BOUNDARY && d.line.between?(first, last) }
-           .flat_map do |finding|
-        site = finding.subject
-        next [] if site.origin
+      lines = params.dig("range", "start", "line") + 1..params.dig("range", "end", "line") + 1
+      findings = query.analysis.diagnostics.select do |d|
+        (d.path == path && lines.cover?(d.line)) || d.related.any? { |use| use[:path] == path && lines.cover?(use[:line]) }
+      end
+      findings.flat_map { |finding| finding.rule == Rule::BOUNDARY ? sharing(finding.subject) : fixes(finding) }
+    end
 
-        [site.needed, Scope::SHARED].uniq.map do |scope|
-          edit = Fix.insert(site.decl, scope).first
-          next unless edit
+    # The narrowest admitting scope first, then shared.
+    def sharing(site)
+      return [] if site.origin
 
-          at = offset_position(site.file, edit.start)
-          { title: "Share #{site.decl.name} with # declscope:#{scope}", kind: "quickfix",
-            isPreferred: scope == site.needed,
-            edit: { changes: { uri_of(path) => [{ range: { start: at, end: at }, newText: edit.text }] } } }
-        end.compact
+      [site.needed, Scope::SHARED].uniq.flat_map do |scope|
+        Fix.insert(site.decl, scope).map do |edit|
+          action("Share #{site.decl.name} with # declscope:#{scope}", [edit], preferred: scope == site.needed)
+        end
+      end
+    end
+
+    def fixes(finding)
+      return [] if finding.edits.empty?
+
+      text = finding.edits.first.text.strip
+      [action(text.empty? ? "Remove the #{finding.rule} directive" : "Add #{text}", finding.edits, preferred: true)]
+    end
+
+    def action(title, edits, preferred:)
+      { title:, kind: "quickfix", isPreferred: preferred, edit: { changes: text_edits(edits) } }
+    end
+
+    def text_edits(edits)
+      edits.group_by(&:file).to_h do |file, group|
+        [uri_of(file.path), group.map do |edit|
+          { range: { start: offset_position(file, edit.start), end: offset_position(file, edit.finish) }, newText: edit.text }
+        end]
       end
     end
 
@@ -194,9 +244,12 @@ module Declscope
         File.binread(File.join(@workspace.root, path))
     end
 
+    # The lines of a file as bytes, kept while one message is handled.
+    def lines(path) = @lines[path] ||= content(path).b.lines
+
     # LSP position of a one-based line and zero-based byte column.
     def position(path, line, column)
-      text = content(path).b.lines[line - 1].to_s.byteslice(0, column).to_s.force_encoding(Encoding::UTF_8)
+      text = lines(path)[line - 1].to_s.byteslice(0, column).to_s.force_encoding(Encoding::UTF_8)
       { line: line - 1, character: @utf8 ? column : text.encode(Encoding::UTF_16LE).bytesize / 2 }
     rescue EncodingError
       { line: line - 1, character: column }

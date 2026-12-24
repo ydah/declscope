@@ -50,15 +50,20 @@ class LSPTest < Minitest::Test
       send_message(jsonrpc: "2.0", method: "textDocument/didOpen",
                    params: { textDocument: { uri: b_uri, text: "# é\nclass B < A; def run = work; end\n" } })
       diagnostic = diagnostics_for(a_uri).first
-      assert_equal ["boundary", { "line" => 1, "character" => 14 }],
-                   [diagnostic["code"], diagnostic.dig("range", "start")]
-      assert_equal b_uri, diagnostic.dig("relatedInformation", 0, "location", "uri")
+      declared = { "start" => { "line" => 1, "character" => 14 }, "end" => { "line" => 1, "character" => 18 } }
+      used = { "start" => { "line" => 1, "character" => 23 }, "end" => { "line" => 1, "character" => 27 } }
+      assert_equal ["boundary", declared], diagnostic.values_at("code", "range")
+      assert_equal({ "uri" => b_uri, "range" => used }, diagnostic.dig("relatedInformation", 0, "location"))
+      at_use = diagnostics_for(b_uri).first
+      assert_equal [3, used, "method A#work is private to a.rb"], at_use.values_at("severity", "range", "message")
+      assert_equal({ "uri" => a_uri, "range" => declared }, at_use.dig("relatedInformation", 0, "location"))
       actions = request(2, "textDocument/codeAction",
                         { textDocument: { uri: a_uri }, range: { start: { line: 1, character: 0 }, end: { line: 1, character: 0 } },
                           context: { diagnostics: [diagnostic] } })["result"]
       assert_equal ["Share work with # declscope:shared(descendants)", "Share work with # declscope:shared"],
                    actions.map { |a| a["title"] }
       assert_equal "  # declscope:shared(descendants)\n", actions.first.dig("edit", "changes", a_uri, 0, "newText")
+      assert_equal actions, request(13, "textDocument/codeAction", { textDocument: { uri: b_uri }, range: used, context: {} })["result"]
       hover = request(3, "textDocument/hover", { textDocument: { uri: b_uri }, position: { line: 1, character: 24 } })
       assert_includes hover.dig("result", "contents", "value"), "relation: descendants"
       refs = request(4, "textDocument/references", { textDocument: { uri: a_uri }, position: { line: 1, character: 16 },
@@ -68,8 +73,8 @@ class LSPTest < Minitest::Test
                                                      context: { includeDeclaration: false } })["result"]
       assert_equal [[b_uri, 1]], refs.map { |r| [r["uri"], r.dig("range", "start", "line")] }
       at_use = { textDocument: { uri: b_uri }, position: { line: 1, character: 24 } }
-      declared = { "start" => { "line" => 1, "character" => 14 }, "end" => { "line" => 1, "character" => 18 } }
-      used = { "start" => { "line" => 1, "character" => 23 }, "end" => { "line" => 1, "character" => 27 } }
+      refs = request(14, "textDocument/references", { **at_use, context: { includeDeclaration: true } })["result"]
+      assert_equal [{ "uri" => a_uri, "range" => declared }, { "uri" => b_uri, "range" => used }], refs
       assert_equal [{ "uri" => a_uri, "range" => declared }], request(7, "textDocument/definition", at_use)["result"]
       assert_equal({ "range" => used, "placeholder" => "work" }, request(8, "textDocument/prepareRename", at_use)["result"])
       at_end = { textDocument: { uri: b_uri }, position: { line: 1, character: 27 } }
@@ -89,11 +94,26 @@ class LSPTest < Minitest::Test
       assert_empty diagnostics_for(a_uri)
       # A half-typed file keeps its last valid content, and a broken one elsewhere does not matter.
       File.write(File.join(root, "broken.rb"), "class (")
-      [["class B < A; def run = work; end\n", 1], ["class B < A; def run = work; def", 1]].each do |text, count|
-        send_message(jsonrpc: "2.0", method: "textDocument/didChange",
-                     params: { textDocument: { uri: b_uri }, contentChanges: [{ text: }] })
-        assert_equal count, diagnostics_for(a_uri).size
+      change = ->(uri, text) do
+        send_message(jsonrpc: "2.0", method: "textDocument/didChange", params: { textDocument: { uri: }, contentChanges: [{ text: }] })
       end
+      change.call(b_uri, "class B < A; def run = work; end\n")
+      assert_equal 1, diagnostics_for(a_uri).size
+      assert_equal 1, diagnostics_for(b_uri).size
+      # What stays the same is not sent again.
+      ["class B < A; def run = work; def", "class B < A; def run = work; end # more\n"].each { |text| change.call(b_uri, text) }
+      send_message(jsonrpc: "2.0", id: 15, method: "textDocument/definition", params: at_use)
+      assert_equal 15, receive["id"]
+      change.call(b_uri, "class B; end\n")
+      assert_empty diagnostics_for(a_uri)
+      assert_empty diagnostics_for(b_uri)
+      change.call(a_uri, "class A\n  # declscope:private\n  private def work = 1\nend\n")
+      unused = diagnostics_for(a_uri).first
+      assert_equal ["unused", { "start" => { "line" => 1, "character" => 2 }, "end" => { "line" => 1, "character" => 21 } }], unused.values_at("code", "range")
+      action = request(16, "textDocument/codeAction", { textDocument: { uri: a_uri }, range: unused["range"], context: {} })["result"].first
+      assert_equal "Remove the unused directive", action["title"]
+      assert_equal [{ "range" => { "start" => { "line" => 1, "character" => 0 }, "end" => { "line" => 2, "character" => 0 } }, "newText" => "" }],
+                   action.dig("edit", "changes", a_uri)
       request(5, "shutdown", nil)
       send_message(jsonrpc: "2.0", method: "exit")
       assert thread.value.success?
