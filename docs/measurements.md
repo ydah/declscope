@@ -6,15 +6,15 @@
 | --- | --- | --- |
 | Reports are correct | 95% of a sample | 167 of 170 (98%), judged by a coding agent. A person has yet to confirm it |
 | Ancestor chains match Ruby | 99% | 98.4% over 25 gems, 84% to 100% each. Rails applications should build the snapshot in CI |
-| Private code that `dead` lists is unused | none wrong | 47 of 47, judged by a coding agent |
+| Private code that `dead` lists is unused | none wrong | 58 of 58, judged by a coding agent |
 | Crossings that need two or more names | at most 5% per code base | 0% to 4.8% |
 | Public methods that `shrink` lists can be private | none wrong | 553 of 553 in RuboCop, Active Record, Active Support and ten gems, by their tests |
 | Whole Mastodon `app/` and `lib/`, cold | 2 s | 0.8 s |
 | The same after editing one file, through the server | 200 ms | 78 ms median, 90 ms at most |
 | 50,000 files, cold, four processes | 60 s | 26 s for 60,736 files |
 | 50,000 files, cached, unchanged | 5 s | 0.7 s to 1.1 s |
-| Code bases a baseline clears without configuration | 3 | 7 of 7 |
-| Fixes that break or do not settle | 0 | 0 in 7 code bases |
+| Code bases a baseline clears without configuration | 3 | 13 of 13 |
+| Fixes that break or do not settle | 0 | 0 in 13 code bases |
 
 Sections below give the conditions. Those dated 2026-12-23 ran on arm64 macOS
 with 12 cores and Ruby 4.0.10, under a load average of 3 to 8.
@@ -90,6 +90,10 @@ fix.
 | RuboCop | 1,814 | 370 | 370 | 422 | 1 | 0 | 0 |
 | Puma | 254 | 100 | 100 | 201 | 1 | 0 | 0 |
 | Jekyll | 173 | 15 | 15 | 58 | 1 | 0 | 0 |
+
+On 2026-12-25 the same held for Homebrew, fastlane, Vagrant, Chatwoot, Redmine and
+Sidekiq: all 1,088 crossings were fixed in one pass, with no invalid file, and a
+baseline cleared them.
 
 RuboCop's own suite passed before the fixes, after the default fixes and after
 all fixes: 38,573 examples each time. Active Support and Active Model load with
@@ -210,6 +214,8 @@ installed. The applications did not.
 | Jekyll | 2 | 2 |
 | RuboCop | 1 | 1 |
 | Mastodon and Puma | 0 | 0 |
+| Chatwoot, fastlane and Homebrew | 11 | 11 |
+| Redmine, Sidekiq and Vagrant | 0 | 0 |
 | Gems above, without the one in the RuboCop row | 9 | 9 |
 
 Nine in GitLab are writers of an `attr_accessor` that is only read.

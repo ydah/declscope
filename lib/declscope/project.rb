@@ -125,6 +125,8 @@ module Declscope
       queue.map do |job|
         result = entry(job.relative).result
         next result unless result.is_a?(Error)
+        # Generators keep ERB in templates named .rb. Like other templates, they only mention names.
+        next if job.relative.match?(%r{(?:\A|/)templates?/}) && job.content.include?("<%")
         raise result unless @allow_errors
 
         case @allow_errors

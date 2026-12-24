@@ -58,6 +58,17 @@ class TestProject < Minitest::Test
     assert_includes error.message, "lib/oops.rb"
   end
 
+  def test_a_generator_template_only_mentions_names
+    template = "class <%= name %>\n  def run = helper\nend"
+    write "a.rb", "class A\n  private def helper = 1\n  private def unused = 1\nend"
+    write "lib/generators/x/templates/model.rb", template
+    files = project
+    assert_equal %w[Gemfile a.rb], files.sources.map(&:path)
+    assert_includes files.excluded.fetch("lib/generators/x/templates/model.rb"), "helper"
+    write "lib/generators/x/model.rb", template
+    assert_raises(Error) { project }
+  end
+
   def test_composition
     write ".declscope.yaml", <<~YAML
       defaults: {private_methods: shared}
