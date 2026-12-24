@@ -72,11 +72,24 @@ module Declscope
       self.subject = subjects[File.join(dir, "#{namespace}.rb").delete_prefix("./")]
     end
 
+    # Take the place of an earlier reading of this file. False if its namespace is another,
+    # because tests may share it.
+    def replace(earlier)
+      return true if equal?(earlier)
+      return false unless [reading.identity, reading.named] == [earlier.reading.identity, earlier.reading.named]
+
+      @identity = reading.identity
+      self.subject = earlier.subject
+      true
+    end
+
     def directory?(relative)
       File.directory?(File.expand_path(relative, File.join(@root, directory)))
     end
 
     protected
+
+    attr_reader :subject
 
     def subject=(file)
       @subject = file

@@ -66,6 +66,26 @@ module Declscope
 
     def excluded_names = excluded.each_value.reduce(Set.new) { |names, more| names.merge(more) }
 
+    # The project after an edit of one analyzed file, without a look at the disk.
+    # nil when the edit may change what other files are, which takes a new project.
+    def edited(relative, content)
+      return unless @allow_errors == :stale
+
+      at = sources.bsearch_index { |file| file.path >= relative }
+      return unless at && sources[at].path == relative
+
+      job = @queue.find { |queued| queued.relative == relative }.dup
+      job.content = content
+      file = parsed([job]).first
+      return unless file&.included? && file.replace(sources[at])
+
+      dup.tap { |copy| copy.sources = [*sources[...at], file, *sources[at + 1..]] }
+    end
+
+    protected
+
+    attr_writer :sources
+
     private
 
     Job = Struct.new(:relative, :content, :settings, :test, :config_paths, :packs)

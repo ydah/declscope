@@ -61,9 +61,9 @@ class WorkspaceTest < Minitest::Test
   end
 
   def test_incremental_results_equal_a_full_analysis
-    seen = 0
+    seen = replaced = 0
     seeds.each do |seed|
-      rng = Random.new(seed)
+      rng, typing = Random.new(seed), Random.new(seed)
       Dir.mktmpdir do |dir|
         root = File.realpath(dir)
         Dir.mkdir(File.join(root, "spec"))
@@ -97,10 +97,21 @@ class WorkspaceTest < Minitest::Test
           incremental = workspace.analysis
           seen += incremental.diagnostics.size
           assert_equal outcome(full), outcome(incremental), "seed #{seed}, step #{step}"
+
+          # Typing in one file, without a look at the others.
+          project = workspace.project(allow_errors: :stale)
+          name = names.sample(random: typing)
+          overlay["#{name}.rb"] = workspace.open("#{name}.rb", random_file(typing, name))
+          next unless (project = project.edited("#{name}.rb", overlay["#{name}.rb"]))
+
+          replaced += 1
+          full = Declscope::Analysis.new(Declscope::Project.new(root:, overlay:), fixes: :directives)
+          assert_equal outcome(full), outcome(workspace.analyze(project)), "seed #{seed}, step #{step}, typing"
         end
       end
     end
     assert_operator seen, :>, 100
+    assert_operator replaced, :>, 50
   end
 
   def test_files_that_are_not_saved_yet_are_analyzed

@@ -299,6 +299,17 @@ during an analysis are now analyzed together.
 | Discourse | 2.2 s to 5.4 s | 0.5 s to 0.7 s |
 | GitLab | 13.2 s to 13.6 s | 2.9 s to 3.2 s |
 
+CPU time from one edit to its diagnostics, median of 10, for a client that watches files.
+Such an edit no longer looks at the other files on disk, and fixes are checked when a quick
+fix needs them. The diagnostics were identical.
+
+| Code | Before | Now |
+| --- | ---: | ---: |
+| Mastodon | 76 ms | 23 ms |
+| Rails | 246 ms | 93 ms |
+| Discourse | 458 ms | 175 ms |
+| GitLab | 2.2 s | 0.5 s |
+
 ## Report accuracy
 
 Boundary findings drawn with a fixed seed, each checked by reading the

@@ -17,6 +17,7 @@ module Declscope
     def initialize(input: $stdin, output: $stdout, workspaces: ->(root) { Workspace.new(root:) }, lock: Mutex.new)
       @input, @output, @workspaces, @lock = input, output, workspaces, lock
       @published = {}
+      @edits = {}
       @lines = {}
     end
 
@@ -36,7 +37,10 @@ module Declscope
       result = case method
                when "initialize" then initialize_server(params)
                when "initialized" then return watch
-               when nil, "$/cancelRequest", "exit" then return
+               when nil
+                 @watches = false if message["error"]
+                 return
+               when "$/cancelRequest", "exit" then return
                when "textDocument/didSave", "workspace/didChangeWatchedFiles" then return outdate
                when "shutdown" then nil
                when "textDocument/didOpen", "textDocument/didChange", "textDocument/didClose"
@@ -69,8 +73,10 @@ module Declscope
     private
 
     # Analyze again before the next answer, and publish once no more messages are waiting.
-    def outdate
+    # The files on disk need another look unless only the text of path changed and the client watches them.
+    def outdate(path = nil, text = nil)
       @query = nil
+      path && @watches ? @edits[path] = text : @project = nil
       @outdated = true
       nil
     end
@@ -109,7 +115,9 @@ module Declscope
       case method
       when "textDocument/didClose" then @workspace.close(path)
       when "textDocument/didOpen" then @workspace.open(path, params.dig("textDocument", "text"))
-      else @workspace.open(path, params["contentChanges"].last.fetch("text"))
+      else
+        text = @workspace.open(path, params["contentChanges"].last.fetch("text"))
+        return outdate(path, text)
       end
       outdate
     end
@@ -177,7 +185,12 @@ module Declscope
     def query = @query && @query.analysis.revision == @revision ? @query : refresh
 
     def refresh
-      @query = @workspace.query(allow_errors: :stale)
+      project = @edits.reduce(@project) { |current, (path, text)| current&.edited(path, text) }
+      @project = nil
+      project ||= @workspace.project(allow_errors: :stale)
+      @query = Query.new(@workspace.analyze(project))
+      @edits.clear
+      @project = project if @watches
       @revision = @query.analysis.revision
       @query
     end
@@ -240,7 +253,15 @@ module Declscope
       findings = query.analysis.diagnostics.select do |d|
         (d.path == path && lines.cover?(d.line)) || d.related.any? { |use| use[:path] == path && lines.cover?(use[:line]) }
       end
+      verify if findings.any? { |finding| finding.rule != Rule::BOUNDARY && finding.edits.any? }
       findings.flat_map { |finding| finding.rule == Rule::BOUNDARY ? sharing(finding.subject) : fixes(finding) }
+    end
+
+    # Drop the edits that would cause other findings, once for each set of findings.
+    def verify
+      analysis = query.analysis
+      analysis.verify unless @verified.equal?(analysis.diagnostics)
+      @verified = analysis.diagnostics
     end
 
     # The narrowest admitting scope first, then shared.
