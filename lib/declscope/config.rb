@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require "yaml"
 require_relative "rule"
 require_relative "namespace"
 require_relative "config/filter"
@@ -33,6 +32,8 @@ module Declscope
     end
 
     def load(file)
+      # Loading it takes half of a run without configuration.
+      require "yaml"
       layer = YAML.safe_load(File.read(file, encoding: Encoding::UTF_8), fallback: {})
       dir = File.dirname(file)
       validate(layer, DEFAULTS, "")

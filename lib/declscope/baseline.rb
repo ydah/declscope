@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require "yaml"
 require "tempfile"
 require "set"
 require_relative "rule"
@@ -28,6 +27,7 @@ module Declscope
     def load(path)
       return [] unless path && File.exist?(path)
 
+      require "yaml"
       document = YAML.safe_load_file(path)
       invalid = "invalid baseline: #{path}"
       raise ArgumentError, invalid unless document.is_a?(Hash) && document.keys == ["packages"]
@@ -52,6 +52,7 @@ module Declscope
     end
 
     def write(targets, packages, merge:, prune: false, shrink: true)
+      require "yaml"
       documents = targets.to_h do |path, keys|
         keys &= load(path) if prune
         if merge || prune
