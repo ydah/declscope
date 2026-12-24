@@ -150,12 +150,7 @@ module Declscope
     def unknown_host?(decl) = mixin?(decl) && decl.level == :instance && children(decl.owner, :instance).size < 2
 
     # Whether a module related to the declaring one declares the same name.
-    def overrides?(decl)
-      return false unless decl.kind == :method
-
-      others = @holders.fetch(decl.name) - [[decl.owner, decl.level]]
-      others.any? && (unknown_host?(decl) || others.any? { |key| @resolver.related(decl).include?(key) })
-    end
+    def overrides?(decl) = decl.kind == :method && !!twin(decl)
 
     # Uses of the methods that decl overrides. On an instance of its module they reach decl itself.
     def inherited_uses(decl)
@@ -185,7 +180,7 @@ module Declscope
       return false if uncertain?(decl) || @possible.key?(new_name) || blocked.include?(decl.name)
       return false if reserved.include?(new_name) || @resolver.unknown(decl).any?
       return false if @evidence&.defined_names(decl.owner)&.include?(new_name)
-      return false if two_sided?(decl)
+      return false if two_sided?(decl) || twin(decl)
       return false if decl.kind == :constant && @modules.key?([decl.owner, decl.name].reject(&:empty?).join("::"))
 
       if decl.kind == :constant
@@ -194,9 +189,7 @@ module Declscope
       end
 
       @resolver.related(decl).none? do |key|
-        own = @definitions.fetch(key, {})
-        prior = own[decl.name]
-        (prior && !prior.equal?(decl)) || own.key?(new_name) || @definitions.dig([key.first, :constant], new_name)
+        @definitions.fetch(key, {}).key?(new_name) || @definitions.dig([key.first, :constant], new_name)
       end
     end
 
@@ -221,7 +214,7 @@ module Declscope
         return "Ruby defines #{new_name} for every object"
       end
 
-      twin = related.filter_map { |holder| @definitions.dig(holder, old) }.find { |other| !other.equal?(decl) }
+      twin = twin(decl)
       return "#{twin.owner} defines it too" if twin
 
       owners = related.to_set(&:first)
@@ -257,6 +250,16 @@ module Declscope
     end
 
     private
+
+    # Another declaration of the name that may meet this one in an object: in a related module, or
+    # with either in a mixin that only unknown code includes.
+    def twin(decl)
+      others = @holders.fetch(decl.name).map { |key| @definitions[key][decl.name] }.reject { |other| other.equal?(decl) }
+      return others.first if others.empty? || unknown_host?(decl)
+
+      related = @resolver.related(decl)
+      others.find { |other| related.include?([other.owner, other.level]) || unknown_host?(other) }
+    end
 
     # Whether a module uses the variable in its singleton and its instance methods. module_function
     # and extend self run the latter on the module itself.

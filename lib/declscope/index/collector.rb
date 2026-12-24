@@ -568,13 +568,19 @@ module Declscope
         return dup.enter_listed(block, listed) if listed
 
         self_is = @packs.block(node.name, node.receiver && constant_path(node.receiver))
-        if self_is == :instance
+        if self_is == :instance && !defined_elsewhere?(node)
           dup.enter_block(block, false, :instance)
-        elsif self_is == :unknown || @packs.rebind?(node.name)
+        elsif self_is || @packs.rebind?(node.name)
           dup.enter_anonymous(block)
         else
           visit(block)
         end
+      end
+
+      # Whether define_method gives the method to another module, as in Klass.define_method or in an
+      # instance method of ClassMethods.
+      def defined_elsewhere?(node)
+        !(node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)) || (@method && @level == :instance)
       end
 
       def reflective_use(node, args)

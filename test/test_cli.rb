@@ -44,9 +44,9 @@ class CLITest < Minitest::Test
     assert_equal "class B < A; def run = task; end\n", File.read(File.join(@dir, "b.rb"))
     assert_includes cli(2, "rename", "b.rb:1", "job"), "b.rb:1 has B, run, A, task: add a column"
     assert_includes cli(2, "rename", "a.rb:2", "run"), "B already has run"
-    write("c.rb", "class C < Vendor::Base; private def work = 1; end\nmodule M; private def work = 1; end\n")
+    write("c.rb", "class C < Vendor::Base; private def work = 1; end\nmodule M; private def lift = 1; end\n")
     assert_includes cli(0, "rename", "c.rb:1:37", "job", "--diff"), "Vendor::Base may also define or use work or job"
-    assert_includes cli(0, "rename", "c.rb:2:23", "job", "--diff"), "what includes M may also define or use work or job"
+    assert_includes cli(0, "rename", "c.rb:2:23", "job", "--diff"), "what includes M may also define or use lift or job"
     cli(2, "rename", "a.rb:2")
     cli(2, "rename", "a.rb:9", "job")
   end

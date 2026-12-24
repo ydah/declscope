@@ -18,6 +18,12 @@ class DeadTest < Minitest::Test
     end
   end
 
+  def test_an_override_of_a_mixin_that_unknown_code_includes_is_not_dead
+    found, = dead("a.rb" => "class A\n  private def ripen_quince = 1\n  private def spare_quince = 1\nend\n",
+                  "b.rb" => "module Runs\n  def run = ripen_quince\n  private def ripen_quince = nil\nend\n", "c.rb" => "KINDS.each { |k| k.include(Runs) }\n")
+    assert_equal ["method A#spare_quince"], found
+  end
+
   def test_only_declarations_without_any_reference
     found, = dead("harvester.rb" => <<~'CODE', "view.tt" => "<%= shown_in_template %>")
       class Harvester

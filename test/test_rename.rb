@@ -117,6 +117,25 @@ class RenameTest < Minitest::Test
     assert_match(/b.rb may also refer to it/, rename("@level", "@depth", files))
   end
 
+  def test_a_variable_in_a_method_defined_on_an_unknown_class_is_not_renamed
+    ["module Part\n  def build = define_method(:go) { @seen }\nend\n", "A.define_method(:go) { @seen }\n"].each do |code|
+      files = { "a.rb" => "class A\n  def initialize = @seen = 1\nend\n", "b.rb" => code }
+      assert_match(/b.rb may also refer to it/, rename("@seen", "@count", files), code)
+    end
+    files = { "a.rb" => "class A\n  def initialize = @seen = 1\n  def self.build = define_method(:go) { @seen }\nend\n" }
+    assert_equal files.transform_values { |code| code.gsub("@seen", "@count") }, rename("@seen", "@count", files)
+  end
+
+  def test_a_method_that_a_mixin_of_unknown_classes_may_override_is_not_renamed
+    files = {
+      "a.rb" => "class A\n  def run = work\n  private def work = 1\nend\n",
+      "b.rb" => "module Quiet\n  private def work = nil\nend\n",
+      "c.rb" => "def quiet(a)\n  class << a\n    prepend Quiet\n  end\nend\n"
+    }
+    assert_match(/Quiet defines it too/, rename("work", "tidy", files))
+    assert_match(/A defines it too/, rename("work", "tidy", files.transform_keys("b.rb" => "0.rb")))
+  end
+
   def test_a_requested_rename_is_refused_when_it_could_miss_or_catch_something
     base = "class A\n  def run(arg) = work(arg)\n  private def work(x) = x\nend\n"
     refused = lambda do |reason, code = "", new = "tidy", source: base, **files|
