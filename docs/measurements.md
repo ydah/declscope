@@ -109,20 +109,20 @@ commits added, and one that was there before on a line a commit changed.
 
 ## Speed
 
-Measured on 2026-12-23. "Edit" is one changed file in a process that has the
+Measured on 2026-12-24. "Edit" is one changed file in a process that has the
 project in memory, with fixes verified.
 
 | Project | Cold, fixes verified | Unchanged | Edit, median |
 | --- | ---: | ---: | ---: |
-| Mastodon `app/` and `lib/` | 1.0 s | 32 ms | 54 ms to 89 ms |
-| GitLab | 37 s to 43 s | 3.0 s | 4.2 s to 8.0 s |
+| Mastodon `app/` and `lib/` | 0.8 s | 26 ms | 39 ms |
+| GitLab | 25 s | 0.7 s to 1.1 s | 1.3 s to 1.4 s |
 
 `declscope check FILE --format json` through `declscope server`, from process
-start to exit, took 119 ms after an edit on Mastodon at the median of ten and
-133 ms at most. Starting Ruby alone takes 36 ms of that. `declscope --format json`
-on GitLab took 43 s with a peak of 3.0 GB in the main process.
+start to exit, took 78 ms after an edit on Mastodon at the median of ten and
+90 ms at most. Starting Ruby alone takes 37 ms of that. `declscope --format json`
+on GitLab took 26 s with a peak of 2.2 GB in the main process.
 
-Reading and parsing Discourse took 5.3 s with one process, 3.7 s with two, 2.6 s
+On 2026-12-23, reading and parsing Discourse took 5.3 s with one process, 3.7 s with two, 2.6 s
 with four and 1.9 s with eight.
 
 The server is the only cache. On GitLab, a file with everything read from the
