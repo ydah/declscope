@@ -41,6 +41,9 @@ module Declscope
       def built?(name) = name.match?(@built ||= /\A#{Regexp.union(@prefixes.to_a)}|#{Regexp.union(@suffixes.to_a)}\z/)
     end
 
+    # Where the bake command finds its tasks, which are methods at the top level.
+    TASKS = %r{(?:\A|/)bake(?:/|\.rb\z)}
+    CARRIERS = %r{\A#{Regexp.escape(RbConfig::CONFIG["rubylibdir"])}/(?:bundler|rubygems)/}
     MODULE = /^\s*(?:class|module)\s+([\w:]+)/
 
     # The words of the sources. Those of each file are kept for the next analysis, which reads only
@@ -66,7 +69,8 @@ module Declscope
       files.each do |path|
         text = File.binread(path)
         words.read(text)
-        text.scan(MODULE) { |(path)| modules.merge(path.split("::")) }
+        # Bundler and RubyGems carry copies of gems such as Thor, and names such as Plugin.
+        text.scan(MODULE) { |(name)| modules.merge(name.split("::")) } unless path.match?(CARRIERS)
       end
       @installed = [key, [words, modules]]
       @installed.last
@@ -89,6 +93,7 @@ module Declscope
 
     def candidate?(decl)
       %i[method constant].include?(decl.kind) && decl.visibility == :private && decl.name.match?(/\A\w+[!?=]?\z/) &&
+        !(decl.owner == "Object" && decl.file.path.match?(TASKS)) &&
         !@index.uncertain?(decl) && !@index.overrides?(decl) && !@index.unknown_host?(decl) && !calls_super?(decl)
     end
 

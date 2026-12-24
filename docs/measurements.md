@@ -220,6 +220,12 @@ installed. The applications did not.
 
 Nine in GitLab are writers of an `attr_accessor` that is only read.
 
+On 2026-12-25 the latest installed version of 719 gems, 25,684 files, was analyzed one
+gem at a time, without a lockfile. None failed, and 4,893 of 4,897 crossings got a
+fix. `dead` listed 210 declarations, checked only by searching each gem for the name.
+That search found a task of `bake` and two methods of Virtus that `instance_eval`
+brings together, all of them in use. Tasks of `bake` are no longer listed.
+
 ## Renames
 
 Checked on 2026-12-24 on copies of each code base. In each copy, `Analysis#rename` gave

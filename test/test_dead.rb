@@ -24,6 +24,12 @@ class DeadTest < Minitest::Test
     assert_equal ["method A#spare_quince"], found
   end
 
+  def test_tasks_of_bake_are_run_by_their_path
+    task = "def ripen_quince = 1\nclass Quince\n  private def spare_quince = 1\nend\n"
+    found, = dead("bake.rb" => task, "bake/fruit.rb" => "def peel_quince = 1\n", "lib/fruit.rb" => "def core_quince = 1\n")
+    assert_equal ["method Object#core_quince", "method Quince#spare_quince"], found.sort
+  end
+
   def test_only_declarations_without_any_reference
     found, = dead("harvester.rb" => <<~'CODE', "view.tt" => "<%= shown_in_template %>")
       class Harvester
@@ -105,6 +111,10 @@ class DeadTest < Minitest::Test
       end
     CODE
     assert_equal ["method Set#forgotten_helper"], found
+    assert_match(/left out 1 declaration that/, err)
+    # Bundler has a module of this name, which says nothing about the one here.
+    found, err = dead("app.rb" => "class Linter < Plugin\n  private def odd_hook = 1\nend\n")
+    assert_empty found
     assert_match(/left out 1 declaration that/, err)
   end
 
