@@ -287,7 +287,7 @@ module Declscope
     def check_boundary(site)
       return unless site.rules[BOUNDARY] == "on"
 
-      uses = site.outside.reject { |u| site.admits?(u) }
+      uses = site.crossing
       return if uses.empty?
 
       edits = @fixes && !site.origin ? Fix.insert(site.decl, site.insertion) : []

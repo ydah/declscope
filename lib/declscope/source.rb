@@ -10,6 +10,11 @@ module Declscope
     # What reading one file yields. It holds plain data, so a worker process can send it back.
     Reading = Struct.new(:generated, :encoding, :identity, :errors, :bindings, :directives, :named, :empty, :facts)
 
+    # Most files have no directive, so they share these.
+    NO_DIRECTIVES = Hash.new([].freeze).freeze
+    NO_BINDINGS = {}.freeze
+    private_constant :NO_DIRECTIVES, :NO_BINDINGS
+
     attr_reader :root, :config_paths, :path, :config, :content, :result, :identity, :packs
 
     # reading: the outcome of Source.read for the same arguments, if another process already has it.
@@ -94,7 +99,9 @@ module Declscope
       end
       binder = Directive::Binder.new(self, first)
       identity = binder.identity || [File.dirname(path), Namespace.from_path(path, test?)]
-      Reading.new(false, encoding, identity, binder.errors, binder.bindings, binder.directives,
+      bindings = binder.bindings.empty? ? NO_BINDINGS : binder.bindings
+      directives = binder.directives.empty? ? NO_DIRECTIVES : binder.directives
+      Reading.new(false, encoding, identity, binder.errors, bindings, directives,
                   !binder.identity.nil?, result.value.statements.body.empty?, Index::Facts.collect(self))
     end
   end

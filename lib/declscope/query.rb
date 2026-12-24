@@ -106,7 +106,7 @@ module Declscope
       own = sites_in(path).select { |site| site.decl.visibility == :private || site.origin }.map do |site|
         users = site.outside.map { |use| namespace(use.file) }.uniq.sort
         { declaration: site.key, scope: site.scope.to_s, usedBy: users,
-          crossing: site.outside.any? { |use| !site.admits?(use) } }
+          crossing: site.crossing.any? }
       end
       used = borrowed(path).group_by { |_, site| site }.map do |site, pairs|
         { declaration: site.key, path: site.file.path, scope: site.scope.to_s,

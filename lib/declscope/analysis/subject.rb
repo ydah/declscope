@@ -6,7 +6,10 @@ module Declscope
   class Subject
     DEFAULTS = { method: "private_methods", constant: "private_constants",
                  ivar: "instance_variables", cvar: "instance_variables" }.freeze
-    attr_reader :decl, :uses, :chain, :directives, :scope, :default, :outside, :accesses
+    # Most declarations have no directive and no use outside, so they share this.
+    NONE = [].freeze
+    private_constant :NONE
+    attr_reader :decl, :uses, :directives, :scope, :default, :outside
     attr_accessor :qualify
     # Every declaration that starts on this line. A directive above it binds to all of them.
     attr_writer :line
@@ -15,17 +18,23 @@ module Declscope
       @decl = decl
       @uses = uses
       @index = index
-      @chain = [[nil, decl.start.start_line], *decl.parents, [nil, nil]]
-      @directives = chain.flat_map { |_, line| file.directives.fetch(line, []) }
+      @directives = file.directives.empty? ? NONE : chain.flat_map { |_, line| file.directives.fetch(line, NONE) }
       @default = if decl.visibility == :private
                    Scope.parse(file.config.fetch("defaults").fetch(DEFAULTS.fetch(decl.kind)))
                  else
                    Scope::SHARED
                  end
       @scope = origin ? origin.scope : default
-      @outside = uses.reject { |use| use.file.identity == file.identity }
-      @accesses = outside.map { |use| access(use) }
+      @outside = uses.reject { |use| use.file.equal?(file) || use.file.identity == file.identity }
+      @outside = NONE if @outside.empty?
     end
+
+    def accesses = @accesses ||= outside.empty? ? NONE : outside.map { |use| access(use) }
+    # The uses outside that the scope does not admit.
+    def crossing = scope.everyone? ? NONE : outside.reject.with_index { |_, i| scope.admits?(accesses[i]) }
+
+    # The lines a directive may stand on, from the declaration out to the whole file.
+    def chain = [[nil, decl.start.start_line], *decl.parents, [nil, nil]]
 
     def needed = @needed ||= Scope.narrowest(line_accesses, max_names:, classic: classic?)
 
@@ -43,7 +52,7 @@ module Declscope
 
     def file = decl.file
     def rules = file.config["rules"]
-    def scopes = @scopes ||= directives.select(&:scope)
+    def scopes = @scopes ||= directives.empty? ? NONE : directives.select(&:scope)
     def origin = scopes.first
     def fallback = scopes[1] ? scopes[1].scope : default
     def classic? = file.config["compat"] == "declscope"
@@ -71,15 +80,10 @@ module Declscope
     end
 
     def access(use)
-      @access ||= {}.compare_by_identity
-      @access[use] ||= begin
-        identity = use.file.identity
-        @principals ||= {}.compare_by_identity
-        principal = @principals.fetch(identity) { @principals[identity] = Subject.principal(file, identity) }
-        relation = @index.relation(use.owner, holder)
-        Access.new(principal, identity == file.identity, use.file.test?,
-                   relation == :descendant, relation == :ancestor)
-      end
+      identity = use.file.identity
+      relation = @index.relation(use.owner, holder)
+      Access.new(Subject.principal(file, identity), identity == file.identity, use.file.test?,
+                 relation == :descendant, relation == :ancestor)
     end
 
     # A namespace's name as seen from a declaration's file. Core namespaces have no name, and

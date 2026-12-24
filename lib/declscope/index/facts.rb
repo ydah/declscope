@@ -26,6 +26,11 @@ module Declscope
       attr_reader :modules, :edges, :members, :references, :possible, :reserved, :dynamic, :blocked, :claims,
                   :names, :owners, :prefixes
 
+      # Most files leave some of these empty.
+      NO_NAMES = Set.new.freeze
+      NO_MEMBERS = {}.freeze
+      private_constant :NO_NAMES, :NO_MEMBERS
+
       def self.collect(file)
         facts = new
         Collector.new(facts, file).visit(file.result.value)
@@ -46,6 +51,9 @@ module Declscope
         # Path segments that decide which module a constant path starts from.
         @prefixes = @references.select { |ref| ref.kind == :constant && ref.name.include?("::") }
                                .flat_map { |ref| ref.name.split("::")[..-2] }.to_set
+        @possible, @reserved, @dynamic, @blocked, @prefixes =
+          [@possible, @reserved, @dynamic, @blocked, @prefixes].map { |names| names.empty? ? NO_NAMES : names }
+        @members = NO_MEMBERS if @members.empty?
         self
       end
 
