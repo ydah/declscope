@@ -216,16 +216,25 @@ Nine in GitLab are writers of an `attr_accessor` that is only read.
 
 ## Renames
 
-Checked on 2026-12-24 on two copies of RuboCop. In each, `Analysis#rename` gave
-2,500 private declarations of `lib/`, drawn at random, another name one after another.
+Checked on 2026-12-24 on copies of each code base. In each copy, `Analysis#rename` gave
+private declarations another name one after another: 2,500 drawn at random from `lib/`
+of RuboCop, and all of them in the Rails components. The tests then ran on the result.
 
-| Copy | Renamed | Refused | Examples that ran | New failures |
+| Copy | Renamed | Refused | Tests that ran | New failures |
 | --- | ---: | ---: | ---: | ---: |
-| First | 1,931 | 569 | 28,174 | 0 |
-| Second | 1,999 | 501 | 28,174 | 0 |
+| RuboCop, first | 1,931 | 569 | 28,174 | 0 |
+| RuboCop, second | 1,999 | 501 | 28,174 | 0 |
+| Active Record, on SQLite | 878 | 2,514 | 10,523 | 0 |
+| Active Model and Active Support | 652 | 1,259 | 8,004 | 2 |
 
-The examples leave out the lint cops and the servers. Six fail without any
-rename too. Most refusals are for a name that also appears as a symbol or a string.
+The two failures come from a variable that `as_json` reads through `instance_variables`,
+which syntax does not show. The last row leaves out 57 renames that come with a warning
+about code outside the project. One of them, of a variable that `Logger` also uses,
+breaks 17 tests.
+
+Tests that fail without any rename are not counted. The RuboCop examples leave out the
+lint cops and the servers. Most refusals are for a name that also appears as a symbol or
+a string, or for code that computes names.
 
 Of 400 private declarations drawn from each code base, with the project in memory:
 
