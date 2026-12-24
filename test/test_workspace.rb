@@ -103,6 +103,23 @@ class WorkspaceTest < Minitest::Test
     assert_operator seen, :>, 100
   end
 
+  def test_files_that_are_not_saved_yet_are_analyzed
+    Dir.mktmpdir do |dir|
+      root = File.realpath(dir)
+      FileUtils.mkdir_p(File.join(root, "lib/vendor"))
+      File.write(File.join(root, "base.rb"), "class Base\n  private def token = 1\nend\n")
+      workspace = Declscope::Workspace.new(root:)
+      users = -> { workspace.analysis.diagnostics.flat_map(&:related).map { |use| use[:path] }.sort }
+      text = "class User < Base\n  def call = token\nend\n"
+      %w[user.rb lib/user.rb lib/vendor/user.rb user.txt ../user.rb].each { |path| workspace.open(path, text) }
+      assert_equal %w[lib/user.rb user.rb], users.call
+      File.write(File.join(root, "user.rb"), text)
+      assert_equal %w[lib/user.rb user.rb], users.call
+      %w[user.rb lib/user.rb].each { |path| workspace.close(path) }
+      assert_equal %w[user.rb], users.call
+    end
+  end
+
   # Each edit reaches a file other than the edited one without changing which uses exist there.
   REACHING_EDITS = {
     "a superclass gives a constant path another meaning" => [

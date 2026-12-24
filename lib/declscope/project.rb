@@ -25,10 +25,11 @@ module Declscope
     # allow_errors: what to leave out when a file has a syntax error: its :package or the :file.
     # :stale takes the file as it last was without one.
     # cache: a Hash that keeps files between projects of one long-lived process.
-    # overlay: unsaved contents by project-relative path.
+    # overlay: unsaved contents by project-relative path. A file in a directory of the project need not be on disk.
     def initialize(root: Project.root, config: nil, tests: true, allow_errors: false, cache: nil, overlay: {})
       @root = File.realpath(root)
       @cache, @overlay = cache || {}, overlay
+      @unsaved = overlay.keys.group_by { |relative| File.dirname(relative) }
       @queue = []
       @pending = []
       @tests = tests
@@ -231,6 +232,12 @@ module Declscope
         elsif stat.file? && source?(name)
           yield path, relative, TEMPLATES.include?(File.extname(name)), stat
         end
+      end
+      @unsaved.fetch(within, []).each do |relative|
+        name = File.basename(relative)
+        next if names.include?(name) || !source?(name)
+
+        yield File.join(dir, name), relative, TEMPLATES.include?(File.extname(name)), nil
       end
     end
 
