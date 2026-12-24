@@ -331,7 +331,8 @@ class ServerTest < Minitest::Test
       assert_equal "declscope", receive.call.dig("result", "serverInfo", "name")
       send.call(jsonrpc: "2.0", method: "textDocument/didOpen",
                 params: { textDocument: { uri:, text: "class B < A; def run = work; end\n" } })
-      assert_equal ["boundary"], receive.call.dig("params", "diagnostics").map { |d| d["code"] }
+      published = Array.new(2) { receive.call["params"] }.to_h { |params| [File.basename(params["uri"]), params["diagnostics"].map { |d| d["severity"] }] }
+      assert_equal({ "a.rb" => [1], "b.rb" => [3] }, published)
 
       # The unsaved buffer stays with the editor.
       assert_empty Declscope::Client.answer(root, "check", { files: ["b.rb"] })["findings"]
