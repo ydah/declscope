@@ -138,6 +138,7 @@ module Declscope
       decl = site.decl
       outside = @index.unknown_ancestors(decl).compact.sort
       outside << "what includes #{decl.owner}" if @index.unknown_host?(decl)
+      outside.concat(extensions(decl))
       "#{outside.join(', ')} may also define or use #{decl.name} or #{name}" if outside.any?
     end
 
@@ -152,6 +153,15 @@ module Declscope
     end
 
     private
+
+    # The gems with a file that has both the name and the outermost module of the declaration.
+    def extensions(decl)
+      mod, name = /\b#{decl.owner[/\w+/]}\b/, /(?<![\w@$])#{Regexp.escape(decl.name)}(?!\w)/
+      found = Packs.neighbors(@project.root).select do |_, dir|
+        Dir[File.join(dir, "{lib,app}/**/*.rb")].any? { |path| File.binread(path).then { |text| text.match?(name) && text.match?(mod) } }
+      end
+      found.keys.sort.map { |gem| "the gem #{gem}" }
+    end
 
     # The number of uses of each declaration, by its name as the block gives it.
     def census(index)

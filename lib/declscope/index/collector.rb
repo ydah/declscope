@@ -220,12 +220,15 @@ module Declscope
         @facts.possible_use(node.unescaped)
       end
 
-      # The whole string may be a name. RuboCop's node patterns call methods as in (send #name? _).
+      # The whole string may be a name, and its text may be code that has @name or calls .name.
+      # RuboCop's node patterns call methods as in (send #name? _).
       # A # at the start or after a word is a heading such as describe "#name".
       def visit_string_node(node)
         text = node.unescaped
         @facts.possible_use(text)
-        text.scan(/\W#([a-z_]\w*[!?]?)/) { |(name)| @facts.possible_use(name) } if text.include?("#") && text.valid_encoding?
+        return unless text.valid_encoding? && text.match?(/[#.@]/)
+
+        text.scan(/(?:\W#|\.)([a-z_]\w*[!?]?)|(@{1,2}[a-z_]\w*)/) { |method, variable| @facts.possible_use(method || variable) }
       end
 
       def visit_constant_read_node(node)

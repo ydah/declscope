@@ -36,6 +36,18 @@ module Declscope
       @lockfiles[[path, File.mtime(path), File.size(path)]] ||= File.read(path).scan(/^    ([^\s(]+) \(([^)\s-]+)(?:-[^)]*)?\)$/).to_h
     end
 
+    # The locked gems besides those in root, by name, if root holds a gem. They may extend it.
+    def self.neighbors(root)
+      own = Dir[File.join(root, "*.gemspec")].map { |path| File.basename(path, ".gemspec") }
+      return {} if own.empty?
+
+      lockfile(root).except(*own).each_with_object({}) do |(gem, version), found|
+        found[gem] = Gem::Specification.find_by_name(gem, version).full_gem_path
+      rescue Gem::MissingSpecError
+        next
+      end
+    end
+
     def self.for(config, root = nil)
       enable = config.dig("packs", "enable") || []
       disable = config.dig("packs", "disable") || []

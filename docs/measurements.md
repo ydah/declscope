@@ -8,7 +8,7 @@
 | Ancestor chains match Ruby | 99% | 98.4% over 25 gems, 84% to 100% each. Rails applications should build the snapshot in CI |
 | Private code that `dead` lists is unused | none wrong | 47 of 47, judged by a coding agent |
 | Crossings that need two or more names | at most 5% per code base | 0% to 4.8% |
-| Public methods that `shrink` lists can be private | none wrong | 267 of 267 in RuboCop, Active Record and Active Support, by their tests |
+| Public methods that `shrink` lists can be private | none wrong | 553 of 553 in RuboCop, Active Record, Active Support and ten gems, by their tests |
 | Whole Mastodon `app/` and `lib/`, cold | 2 s | 0.8 s |
 | The same after editing one file, through the server | 200 ms | 78 ms median, 90 ms at most |
 | 50,000 files, cold, four processes | 60 s | 26 s for 60,736 files |
@@ -227,10 +227,11 @@ of RuboCop, and all of them in the Rails components. The tests then ran on the r
 | RuboCop, second | 1,999 | 501 | 28,174 | 0 |
 | Active Record, on SQLite | 878 | 2,514 | 10,523 | 0 |
 | Active Model and Active Support | 652 | 1,259 | 8,004 | 2 |
+| Ten gems: Faraday, I18n, IRB, Kramdown, Mustache, Rack, RDoc, Reline, Rouge, Thor | 967 | 1,454 | 12,438 | 0 |
 
 The two failures come from a variable that `as_json` reads through `instance_variables`,
-which syntax does not show. The last row leaves out 57 renames that come with a warning
-about code outside the project. One of them, of a variable that `Logger` also uses,
+which syntax does not show. The last two rows leave out 57 and 156 renames that come with a
+warning about code outside the project. One of them, of a variable that `Logger` also uses,
 breaks 17 tests.
 
 Tests that fail without any rename are not counted. The RuboCop examples leave out the
@@ -254,6 +255,7 @@ copy of the code base, and the tests ran on the result, as for renames.
 | --- | ---: | ---: | ---: |
 | RuboCop | 174 | 28,174 | 0 |
 | Active Record, on SQLite, and Active Support | 93 | 18,527 | 0 |
+| The ten gems above | 286 | 12,438 | 0 |
 
 Methods without any visible caller are not listed. A framework or generated code calls many
 of them: making them private broke 675 tests of RuboCop and 73 of Active Record.

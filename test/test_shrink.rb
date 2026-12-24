@@ -12,11 +12,12 @@ class ShrinkTest < Minitest::Test
       text = <<~CODE
         class Item
           def candidate = 1
-          def run = candidate + ignored + (matched? ? 1 : 0)
+          def run = candidate + ignored + (matched? ? in_an_example : 0)
           def called_by_a_framework(n) = n.zero? ? 0 : called_by_a_framework(n - 1)
           def reflected = 2
           def rendered = 3
           def matched? = true
+          def in_an_example = 6
           def self.external = 4
           # declscope:ignore overpublic
           def ignored = 5
@@ -25,6 +26,7 @@ class ShrinkTest < Minitest::Test
         Item.new.run
         expect(Item.new).to be_matched
         Item.new.send(:reflected)
+        run_ruby("puts Item.new.in_an_example")
       CODE
       File.write(file, text)
       File.write(File.join(dir, "view.erb"), "<%= item.rendered %>")

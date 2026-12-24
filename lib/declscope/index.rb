@@ -242,6 +242,8 @@ module Declscope
 
           found = @resolver.resolve(ref)
           return "a use in #{file.path} may reach another #{old}" if found.size > 1 && found.include?(decl)
+          # Nothing sets this variable where it is read, so the code may run on another object.
+          return "a use in #{file.path} has no declaration of its own" if found.empty? && ref.kind == :ivar
         end
       end
       nil

@@ -136,6 +136,38 @@ class RenameTest < Minitest::Test
     assert_match(/A defines it too/, rename("work", "tidy", files.transform_keys("b.rb" => "0.rb")))
   end
 
+  def test_a_variable_that_code_without_its_own_reads_is_not_renamed
+    source = "class A\n  def initialize = @seen = 1\n  def go(rule) = instance_exec(&rule)\n  def mix = singleton_class.prepend(Extra)\nend\n"
+    rule = "class Rule\n  def self.build = proc { @seen }\nend\n"
+    [rule, "module Extra\n  def show = @seen\nend\n"].each do |code|
+      assert_match(/a use in b.rb has no declaration of its own/, rename("@seen", "@count", "a.rb" => source, "b.rb" => code))
+    end
+    own = rule.sub("  def ", "  @seen = 2\n  def ")
+    assert_kind_of Hash, rename("@seen", "@count", "a.rb" => source, "b.rb" => own)
+  end
+
+  def test_a_name_in_the_code_of_a_string_is_not_renamed
+    source = "class A\n  def initialize = @seen = work\n  private def work = 1\nend\n"
+    refused = ->(old, new, text) { assert_match(/b.rb may also refer to it/, rename(old, new, "a.rb" => source, "b.rb" => "run(<<~RUBY)\n  #{text}\nRUBY\n")) }
+    refused.call("@seen", "@count", "puts a.instance_variable_get(:@seen)")
+    refused.call("work", "tidy", "puts a.work + 1")
+  end
+
+  def test_a_name_that_a_gem_uses_with_the_module_comes_with_a_warning
+    Dir.mktmpdir do |root|
+      File.write(File.join(root, "a.rb"), "module Prism\n  class Mine\n    private def compact_child_nodes = 1\n    private def own_affair = 2\n  end\nend\n")
+      File.write(File.join(root, "Gemfile.lock"), "GEM\n  specs:\n    prism (#{Gem.loaded_specs.fetch("prism").version})\n")
+      caution = lambda do |name|
+        analysis = Declscope::Analysis.new(Declscope::Project.new(root:))
+        analysis.rename_caution(analysis.sites.find { |site| site.decl.name == name }, "other")
+      end
+      assert_nil caution.call("compact_child_nodes")
+      File.write(File.join(root, "mine.gemspec"), "")
+      assert_equal "the gem prism may also define or use compact_child_nodes or other", caution.call("compact_child_nodes")
+      assert_nil caution.call("own_affair")
+    end
+  end
+
   def test_a_requested_rename_is_refused_when_it_could_miss_or_catch_something
     base = "class A\n  def run(arg) = work(arg)\n  private def work(x) = x\nend\n"
     refused = lambda do |reason, code = "", new = "tidy", source: base, **files|
