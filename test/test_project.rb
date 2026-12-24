@@ -47,6 +47,11 @@ class TestProject < Minitest::Test
     %w[old_secret @cache @email downcase].each { |name| assert_includes files.excluded_names, name }
   end
 
+  def test_code_that_only_an_older_ruby_accepts
+    write "a.rb", "class A\n  private def go = 1\n  def set(x) = x[0, k: 1] = go\nend"
+    assert_includes project.sources.map(&:path), "a.rb"
+  end
+
   def test_syntax_error
     write "lib/oops.rb", "def oops("
     error = assert_raises(Error) { project.sources }

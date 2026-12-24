@@ -59,8 +59,8 @@ module Declscope
 
       @paths = select_paths(argv)
       @sources = @project.sources.select { |file| selected?(file.path) }
-      @project.skipped.each_value { |message| warn "declscope: left out #{message}" }
-      @project.sources.map(&:packs).uniq.flat_map(&:warnings).uniq.each { |message| warn "declscope: #{message}" }
+      @project.skipped.each_value { |message| $stderr.puts "declscope: left out #{message}" }
+      @project.sources.map(&:packs).uniq.flat_map(&:warnings).uniq.each { |message| $stderr.puts "declscope: #{message}" }
       baseline = @command == "baseline"
       fixes = @command == "inspect" ? :preview : [nil, "check"].include?(@command)
       fixes = !workspace.nil? if QUESTIONS.include?(@command)
@@ -72,14 +72,14 @@ module Declscope
       results = analysis.diagnostics.select { |d| selected?(d.path) || (@command == "check" && related?(d)) }
       results.select! { |d| @changes.touches?(d) } if @changes
       if (unknown = analysis.unreferenced&.unknown&.size.to_i).positive?
-        warn "declscope: left out #{unknown} declaration#{"s" if unknown > 1} that may override a method of a gem that is not installed or not locked"
+        $stderr.puts "declscope: left out #{unknown} declaration#{"s" if unknown > 1} that may override a method of a gem that is not installed or not locked"
       end
       baseline ? record(results) : report(analysis, results)
     rescue OptionParser::ParseError, ArgumentError => e
-      warn "declscope: #{e.message}"
+      $stderr.puts "declscope: #{e.message}"
       2
     rescue Error, SystemCallError, IOError => e
-      warn "declscope: #{e.message}"
+      $stderr.puts "declscope: #{e.message}"
       1
     end
 
@@ -167,7 +167,7 @@ module Declscope
       label = site.label
       edits = analysis.rename(site, name)
       caution = analysis.rename_caution(site, name)
-      warn "declscope: #{caution}" if caution
+      $stderr.puts "declscope: #{caution}" if caution
       if @diff
         edits.group_by(&:file).each { |file, group| print Fix.diff(file, group) }
       else
@@ -211,7 +211,7 @@ module Declscope
         results.reject! { |d| d.edits.any? }
       end
       if @diff
-        warn "declscope: #{results.size} finding#{'s' if results.size > 1} without an automatic fix" if results.any?
+        $stderr.puts "declscope: #{results.size} finding#{'s' if results.size > 1} without an automatic fix" if results.any?
       else
         display(results)
       end

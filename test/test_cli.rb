@@ -62,6 +62,12 @@ class CLITest < Minitest::Test
     assert_includes out, "A#work"
   end
 
+  def test_errors_show_without_warnings
+    write("bad.rb", "class (")
+    _, err, = Open3.capture3(RbConfig.ruby, "-W0", EXE, chdir: @dir)
+    assert_includes err, "declscope: bad.rb:1:"
+  end
+
   def test_diff_says_what_it_cannot_fix
     write("a.rb", "class A\n  class Low\n    private def go = 1\n    def run = go\n  end\nend\n")
     write("b.rb", "class A\n  private_constant :Low\nend\n")

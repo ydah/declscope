@@ -100,6 +100,11 @@ module Declscope
 
     def read
       @result = Prism.parse(content, filepath: path, version: "latest")
+      # Later Rubies reject some code that the oldest supported one runs.
+      if @result.failure?
+        oldest = Prism.parse(content, filepath: path, version: "3.3.0")
+        @result = oldest if oldest.success?
+      end
       @content = result.source.source
       encoding = @content.encoding
       first = result.value.statements.body.first&.start_line || Float::INFINITY
