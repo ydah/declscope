@@ -5,7 +5,8 @@
 `bundle exec declscope lsp` is a language server over stdio. It publishes
 diagnostics for unsaved buffers, both at a private declaration and, as information, at the
 uses in other files that its scope does not admit. Quick fixes at either place offer the
-narrowest scope and `shared`. Others add or remove a directive as `--fix` would.
+narrowest scope and `shared`. Others add or remove a directive as `--fix` would. On save an
+editor can apply the latter with `source.fixAll`, which never admits a crossing.
 It also explains a use or declaration on hover, finds definitions and cross-file uses,
 and renames private declarations when no reference could be missed.
 Diagnostics follow changes made outside the editor, such as a branch switch, when the client

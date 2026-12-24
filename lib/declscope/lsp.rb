@@ -12,6 +12,8 @@ module Declscope
     WATCHED = ["**/*{#{(Project::RUBY_FILES + Project::TEMPLATES).join(',')}}", "**/{Gemfile,Rakefile}",
                "**/.declscope*.{yaml,yml}", "**/{Gemfile.lock,gems.locked}", "**/tmp/declscope/*.json"].freeze
 
+    FIX_ALL = "source.fixAll.declscope"
+
     # workspaces: returns a workspace for a root. lock: held while handling a message, for a
     # workspace that shares its state.
     def initialize(input: $stdin, output: $stdout, workspaces: ->(root) { Workspace.new(root:) }, lock: Mutex.new)
@@ -104,7 +106,7 @@ module Declscope
       @watches = params.dig("capabilities", "workspace", "didChangeWatchedFiles", "dynamicRegistration")
       { capabilities: { positionEncoding: @utf8 ? "utf-8" : "utf-16",
                         textDocumentSync: { openClose: true, change: 1, save: true },
-                        hoverProvider: true, codeActionProvider: { codeActionKinds: ["quickfix"] },
+                        hoverProvider: true, codeActionProvider: { codeActionKinds: ["quickfix", FIX_ALL] },
                         referencesProvider: true, definitionProvider: true,
                         renameProvider: { prepareProvider: true } },
         serverInfo: { name: "declscope", version: VERSION } }
@@ -249,6 +251,21 @@ module Declscope
     # For the findings declared or used in range.
     def code_actions(params)
       path = relative(params.dig("textDocument", "uri"))
+      only = params.dig("context", "only")
+      asked = ->(kind) { only.any? { |wanted| wanted.empty? || "#{kind}.".start_with?("#{wanted}.") } }
+      [*(quick_fixes(path, params) if only.nil? || asked.call("quickfix")), *(fix_all(path) if only && asked.call(FIX_ALL))]
+    end
+
+    # Every fix in one file but those that admit a use, which someone should decide on.
+    def fix_all(path)
+      verify
+      edits = query.analysis.diagnostics.select { |d| d.path == path && d.rule != Rule::BOUNDARY }.flat_map(&:edits).uniq
+      return [] if edits.empty? || edits.any? { |edit| edit.file.path != path }
+
+      [action("Fix all declscope findings but crossings", edits, kind: FIX_ALL)]
+    end
+
+    def quick_fixes(path, params)
       lines = params.dig("range", "start", "line") + 1..params.dig("range", "end", "line") + 1
       findings = query.analysis.diagnostics.select do |d|
         (d.path == path && lines.cover?(d.line)) || d.related.any? { |use| use[:path] == path && lines.cover?(use[:line]) }
@@ -270,7 +287,7 @@ module Declscope
 
       [site.needed, Scope::SHARED].uniq.flat_map do |scope|
         Fix.insert(site.decl, scope).map do |edit|
-          action("Share #{site.decl.name} with # declscope:#{scope}", [edit], preferred: scope == site.needed)
+          action("Share #{site.decl.name} with # declscope:#{scope}", [edit], isPreferred: scope == site.needed)
         end
       end
     end
@@ -279,11 +296,11 @@ module Declscope
       return [] if finding.edits.empty?
 
       text = finding.edits.first.text.strip
-      [action(text.empty? ? "Remove the #{finding.rule} directive" : "Add #{text}", finding.edits, preferred: true)]
+      [action(text.empty? ? "Remove the #{finding.rule} directive" : "Add #{text}", finding.edits, isPreferred: true)]
     end
 
-    def action(title, edits, preferred:)
-      { title:, kind: "quickfix", isPreferred: preferred, edit: { changes: text_edits(edits) } }
+    def action(title, edits, kind: "quickfix", **options)
+      { title:, kind:, **options, edit: { changes: text_edits(edits) } }
     end
 
     def text_edits(edits)

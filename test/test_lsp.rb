@@ -114,6 +114,16 @@ class LSPTest < Minitest::Test
       assert_equal "Remove the unused directive", action["title"]
       assert_equal [{ "range" => { "start" => { "line" => 1, "character" => 0 }, "end" => { "line" => 2, "character" => 0 } }, "newText" => "" }],
                    action.dig("edit", "changes", a_uri)
+      # Fixing all on save tidies directives and leaves crossings to a person.
+      change.call(b_uri, "class B < A; def run = work; end\n")
+      asked = ->(id, *only) do
+        request(id, "textDocument/codeAction", { textDocument: { uri: a_uri }, range: unused["range"], context: { diagnostics: [], only: } })["result"]
+      end
+      assert_equal [["source.fixAll.declscope", action["edit"]]], asked.call(17, "source.fixAll").map { |a| a.values_at("kind", "edit") }
+      assert_equal ["quickfix"], asked.call(18, "quickfix").map { |a| a["kind"] }
+      assert_empty asked.call(19, "source.organizeImports")
+      change.call(a_uri, "class A\n  private def work = 1\nend\n")
+      assert_empty asked.call(20, "source.fixAll.declscope")
       request(5, "shutdown", nil)
       send_message(jsonrpc: "2.0", method: "exit")
       assert thread.value.success?
