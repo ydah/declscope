@@ -288,6 +288,17 @@ Hover and references landed on the right column after multibyte text in both.
 The check found one bug, now fixed: references on a line that both declares a
 method and uses another took the declaration even with the cursor on the use.
 
+On 2026-12-24 Neovim 0.13.0 also updated its diagnostics after `a.rb` changed on disk.
+
+The wait for a hover sent after 20 edits, 100 ms apart, on a busy machine. Edits that arrive
+during an analysis are now analyzed together.
+
+| Code | One analysis per edit | Now |
+| --- | ---: | ---: |
+| Rails | 0.7 s to 0.8 s | 0.3 s to 0.4 s |
+| Discourse | 2.2 s to 5.4 s | 0.5 s to 0.7 s |
+| GitLab | 13.2 s to 13.6 s | 2.9 s to 3.2 s |
+
 ## Report accuracy
 
 Boundary findings drawn with a fixed seed, each checked by reading the

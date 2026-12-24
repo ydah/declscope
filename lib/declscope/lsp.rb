@@ -8,6 +8,10 @@ module Declscope
   # A language server over stdio: diagnostics, scope code actions, hover, definitions, references and
   # renames of private declarations.
   class LSP
+    # Files whose changes outside the editor change results.
+    WATCHED = ["**/*{#{(Project::RUBY_FILES + Project::TEMPLATES).join(',')}}", "**/{Gemfile,Rakefile}",
+               "**/.declscope*.{yaml,yml}", "**/{Gemfile.lock,gems.locked}", "**/tmp/declscope/*.json"].freeze
+
     # workspaces: returns a workspace for a root. lock: held while handling a message, for a
     # workspace that shares its state.
     def initialize(input: $stdin, output: $stdout, workspaces: ->(root) { Workspace.new(root:) }, lock: Mutex.new)
@@ -21,6 +25,8 @@ module Declscope
         response = @lock.synchronize { handle(message) }
         write(response) if response
         break if message["method"] == "exit"
+
+        @lock.synchronize { publish } if @outdated && !@input.wait_readable(0)
       end
     end
 
@@ -29,7 +35,9 @@ module Declscope
       id, method, params = message.values_at("id", "method", "params")
       result = case method
                when "initialize" then initialize_server(params)
-               when "initialized", "$/cancelRequest", "textDocument/didSave", "exit" then return
+               when "initialized" then return watch
+               when nil, "$/cancelRequest", "exit" then return
+               when "textDocument/didSave", "workspace/didChangeWatchedFiles" then return outdate
                when "shutdown" then nil
                when "textDocument/didOpen", "textDocument/didChange", "textDocument/didClose"
                  document(method, params)
@@ -48,7 +56,38 @@ module Declscope
       { jsonrpc: "2.0", id:, error: { code: -32_603, message: e.message } } if id
     end
 
+    # Send the diagnostics of each file where they changed.
+    def publish
+      @outdated = false
+      send_changes
+      @trouble = nil
+    rescue Error, ArgumentError, SystemCallError => e
+      show(1, e.message) unless @trouble == e.message
+      @trouble = e.message
+    end
+
     private
+
+    # Analyze again before the next answer, and publish once no more messages are waiting.
+    def outdate
+      @query = nil
+      @outdated = true
+      nil
+    end
+
+    def watch
+      return unless @watches
+
+      watchers = WATCHED.map { |pattern| { globPattern: pattern } }
+      write(jsonrpc: "2.0", id: "watch", method: "client/registerCapability", params: { registrations: [
+              { id: "watch", method: "workspace/didChangeWatchedFiles", registerOptions: { watchers: } }
+            ] })
+      nil
+    end
+
+    def show(type, message)
+      write(jsonrpc: "2.0", method: "window/showMessage", params: { type:, message: "declscope: #{message}" })
+    end
 
     def initialize_server(params)
       uri = params["rootUri"] || (params["workspaceFolders"] || []).first&.fetch("uri")
@@ -56,6 +95,7 @@ module Declscope
       @workspace = @workspaces.call(File.realpath(root))
       encodings = params.dig("capabilities", "general", "positionEncodings") || []
       @utf8 = encodings.include?("utf-8")
+      @watches = params.dig("capabilities", "workspace", "didChangeWatchedFiles", "dynamicRegistration")
       { capabilities: { positionEncoding: @utf8 ? "utf-8" : "utf-16",
                         textDocumentSync: { openClose: true, change: 1, save: true },
                         hoverProvider: true, codeActionProvider: { codeActionKinds: ["quickfix"] },
@@ -71,12 +111,12 @@ module Declscope
       when "textDocument/didOpen" then @workspace.open(path, params.dig("textDocument", "text"))
       else @workspace.open(path, params["contentChanges"].last.fetch("text"))
       end
-      publish
+      outdate
     end
 
-    # Send the diagnostics of each file where they changed. Positions are worked out only for
-    # findings that changed or lie in changed files.
-    def publish
+    # Positions are worked out only for findings that changed or lie in changed files.
+    def send_changes
+      @lines.clear
       groups = Hash.new { |hash, path| hash[path] = [] }
       refresh.analysis.diagnostics.each do |finding|
         groups[finding.path] << [finding]
@@ -185,7 +225,7 @@ module Declscope
       site = current.subjects_at(*location(params)).first or raise ArgumentError, "no private declaration here"
       changes = text_edits(current.analysis.rename(site, params.fetch("newName")))
       caution = current.analysis.rename_caution(site, params["newName"])
-      write(jsonrpc: "2.0", method: "window/showMessage", params: { type: 2, message: "declscope: #{caution}" }) if caution
+      show(2, caution) if caution
       { changes: }
     end
 

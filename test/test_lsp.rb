@@ -121,4 +121,48 @@ class LSPTest < Minitest::Test
       @stdin&.close
     end
   end
+
+  def test_changes_outside_the_editor_and_changes_that_wait
+    Dir.mktmpdir do |dir|
+      root = File.realpath(dir)
+      write = ->(name, text) { File.write(File.join(root, name), text) }
+      write.call("Gemfile", "")
+      write.call("a.rb", "class A\n  private def work = 1\nend\n")
+      write.call("b.rb", "class B; end\n")
+      @stdin, @stdout, = Open3.popen3({ "DECLSCOPE_SERVER" => "0" }, RbConfig.ruby, EXE, "lsp", chdir: root)
+      a_uri, b_uri = "file://#{root}/a.rb", "file://#{root}/b.rb"
+      request(1, "initialize", { rootUri: "file://#{root}", capabilities: { workspace: { didChangeWatchedFiles: { dynamicRegistration: true } } } })
+      send_message(jsonrpc: "2.0", method: "initialized", params: {})
+      registration = receive
+      assert_equal "workspace/didChangeWatchedFiles", registration.dig("params", "registrations", 0, "method")
+      send_message(jsonrpc: "2.0", id: registration["id"], result: nil)
+      changed = { jsonrpc: "2.0", method: "workspace/didChangeWatchedFiles", params: { changes: [] } }
+
+      write.call("b.rb", "class B < A; def run = work; end\n")
+      send_message(changed)
+      assert_equal 1, diagnostics_for(a_uri).size
+      assert_equal 1, diagnostics_for(b_uri).size
+      write.call(".declscope.yaml", "unknown: 1\n")
+      send_message(changed)
+      shown = receive
+      assert_equal ["window/showMessage", 1], [shown["method"], shown.dig("params", "type")]
+      File.delete(File.join(root, ".declscope.yaml"))
+      write.call("b.rb", "class B; end\n")
+      send_message(jsonrpc: "2.0", method: "textDocument/didSave", params: { textDocument: { uri: b_uri } })
+      assert_empty diagnostics_for(a_uri)
+      assert_empty diagnostics_for(b_uri)
+
+      # Changes that arrive together are analyzed once, and a question is answered from the last.
+      texts = ["class B < A; def run = work; end\n", "class B; end\n", "class B < A; def go = work; end\n"]
+      messages = texts.map { |text| { jsonrpc: "2.0", method: "textDocument/didChange", params: { textDocument: { uri: b_uri }, contentChanges: [{ text: }] } } }
+      messages << { jsonrpc: "2.0", id: 2, method: "textDocument/definition", params: { textDocument: { uri: b_uri }, position: { line: 0, character: 23 } } }
+      @stdin.write(messages.map { |message| JSON.generate(message).then { |body| "Content-Length: #{body.bytesize}\r\n\r\n#{body}" } }.join)
+      @stdin.flush
+      answer = receive
+      assert_equal [2, a_uri], [answer["id"], answer.dig("result", 0, "uri")]
+      assert_equal [a_uri, b_uri], Array.new(2) { receive.dig("params", "uri") }.sort
+    ensure
+      @stdin&.close
+    end
+  end
 end
