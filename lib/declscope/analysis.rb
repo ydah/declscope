@@ -68,7 +68,7 @@ module Declscope
     def sites_in(path)
       @sites[path] ||= begin
         sites = @index.declarations_in(path).map { |decl| Subject.new(decl, @index.uses(decl), @index) }
-        sites.group_by { |site| site.decl.start.start_line }.each_value do |line|
+        sites.group_by { |site| site.anchor.start_line }.each_value do |line|
           line.each { |site| site.line = line } if line.size > 1
         end
         sites
@@ -315,7 +315,7 @@ module Declscope
       uses = site.crossing
       return if uses.empty?
 
-      edits = @fixes && !site.origin ? Fix.insert(site.decl, site.insertion) : []
+      edits = @fixes && !site.origin ? Fix.insert(site, site.insertion) : []
       report(site, BOUNDARY, site.boundary_message(uses), edits:, uses:)
     end
 
@@ -443,7 +443,7 @@ module Declscope
                location: directive.location)
       elsif mode == "strict"
         wide.each do |site|
-          edits = @fixes ? Fix.insert(site.decl, site.sufficient) : []
+          edits = @fixes ? Fix.insert(site, site.sufficient) : []
           report(site, SURPLUS, "surplus #{site.scope} scope on #{site.label}: #{site.sufficient} suffices", edits:)
         end
       end

@@ -22,7 +22,8 @@ module Declscope
     # they can be cached and passed between processes.
     class Facts
       # members: events by [owner, level, name], where constants have the level :constant. An event is
-      # [:declare, declaration, initializer] or [:visibility, value, location].
+      # [:declare, declaration, initializer] or [:visibility, value, location, call]. call is the
+      # location of a private_constant and its like.
       attr_reader :modules, :edges, :members, :references, :possible, :reserved, :dynamic, :blocked, :claims,
                   :names, :owners, :prefixes
 
@@ -68,8 +69,8 @@ module Declscope
         event([decl.owner, level, decl.name], [:declare, decl, initializer])
       end
 
-      def visibility(owner, level, name, value, location)
-        event([owner, level, name], [:visibility, value, location])
+      def visibility(owner, level, name, value, location, call = nil)
+        event([owner, level, name], [:visibility, value, location, call])
       end
 
       def use(kind, owner, name, level, via, parents, location)

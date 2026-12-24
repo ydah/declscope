@@ -286,7 +286,7 @@ module Declscope
       return [] if site.origin
 
       [site.needed, Scope::SHARED].uniq.flat_map do |scope|
-        Fix.insert(site.decl, scope).map do |edit|
+        Fix.insert(site, scope).map do |edit|
           action("Share #{site.decl.name} with # declscope:#{scope}", [edit], isPreferred: scope == site.needed)
         end
       end

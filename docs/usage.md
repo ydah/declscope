@@ -55,6 +55,8 @@ Place a directive on the declaration line or in the preceding comment group.
 A blank line between a header group and the first statement gives it file scope.
 The nearest directive wins, from declaration through enclosing class or module
 bodies to the file. Reopening a class starts a new body.
+A directive on a class also covers its body. To share only a private class, put the
+directive on the `private_constant` that names it in the same file.
 
 ```ruby
 # declscope:shared(test) -- used by fixtures

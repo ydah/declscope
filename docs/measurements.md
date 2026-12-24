@@ -75,19 +75,18 @@ use the executable test fixtures, since the corpus applications are never run.
 
 ## Code bases
 
-Checked on 2026-12-23 with `corpus/run.rb` on the commits in
+Checked on 2026-12-24 with `corpus/run.rb` on the commits in
 [corpora.yml](https://github.com/ydah/declscope/blob/master/corpus/corpora.yml), without configuration. A nightly
 job repeats this. "All fixes" adds strict surplus and unused checks and renames
 with `qualify: always`. Passes are the runs of `--fix` until nothing is left to
-fix. Only one declaration at a time takes a given new name, so Rails, where six
-unrelated classes need the same one, takes six.
+fix.
 
 | Code base | Files | Crossings | Fixed | Fixed with all fixes | Passes | Invalid files | After a baseline |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| GitLab | 60,736 | 5,138 | 5,128 | 5,848 | 1 | 0 | 0 |
-| Discourse | 13,504 | 633 | 631 | 1,234 | 1 | 0 | 0 |
-| Rails | 3,582 | 1,039 | 1,009 | 1,747 | 6 | 0 | 0 |
-| Mastodon | 3,398 | 270 | 270 | 368 | 1 | 0 | 0 |
+| GitLab | 60,736 | 5,138 | 5,138 | 5,837 | 1 | 0 | 0 |
+| Discourse | 13,504 | 633 | 633 | 1,226 | 1 | 0 | 0 |
+| Rails | 3,582 | 1,039 | 1,039 | 1,758 | 1 | 0 | 0 |
+| Mastodon | 3,398 | 270 | 270 | 367 | 1 | 0 | 0 |
 | RuboCop | 1,814 | 370 | 370 | 422 | 1 | 0 | 0 |
 | Puma | 254 | 100 | 100 | 201 | 1 | 0 | 0 |
 | Jekyll | 173 | 15 | 15 | 58 | 1 | 0 | 0 |

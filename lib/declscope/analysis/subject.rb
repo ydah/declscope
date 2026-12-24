@@ -11,7 +11,7 @@ module Declscope
     private_constant :NONE
     attr_reader :decl, :uses, :directives, :scope, :default, :outside
     attr_accessor :qualify
-    # Every declaration that starts on this line. A directive above it binds to all of them.
+    # Every declaration with an anchor on this line. A directive above it binds to all of them.
     attr_writer :line
 
     def initialize(decl, uses, index)
@@ -34,7 +34,13 @@ module Declscope
     def crossing = scope.everyone? ? NONE : outside.reject.with_index { |_, i| scope.admits?(accesses[i]) }
 
     # The lines a directive may stand on, from the declaration out to the whole file.
-    def chain = [[nil, decl.start.start_line], *decl.parents, [nil, nil]]
+    def chain
+      hiding = @index.hiding(decl)
+      [([nil, hiding.start_line] if hiding), [nil, decl.start.start_line], *decl.parents, [nil, nil]].compact
+    end
+
+    # Where a directive for this declaration alone goes. One above a class also reaches its body.
+    def anchor = (@index.hiding(decl) if decl.kind == :constant && @index.module?(key)) || decl.start
 
     def needed = @needed ||= Scope.narrowest(line_accesses, max_names:, classic: classic?)
 

@@ -63,7 +63,8 @@ class CLITest < Minitest::Test
   end
 
   def test_diff_says_what_it_cannot_fix
-    write("a.rb", "class A; private def work = 1; end")
+    write("a.rb", "class A\n  class Low\n    private def go = 1\n    def run = go\n  end\nend\n")
+    write("b.rb", "class A\n  X = Low\n  private_constant :Low\nend\n")
     assert_equal "declscope: 1 finding without an automatic fix\n", cli(3, "--fix", "--diff")
   end
 

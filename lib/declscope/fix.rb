@@ -6,14 +6,13 @@ module Declscope
   module Fix
     module_function
 
-    def insert(decl, scope)
-      offset = decl.start.start_offset
-      start = offset - decl.start.start_column
-      indent = decl.file.content.byteslice(start...offset)
-      return [] unless indent.match?(/\A[ \t]*\z/)
-
-      newline = decl.file.content.include?("\r\n") ? "\r\n" : "\n"
-      [Edit.new(decl.file, start, start, "#{indent}# declscope:#{scope}#{newline}")]
+    def insert(site, scope)
+      offset = site.anchor.start_offset
+      start = offset - site.anchor.start_column
+      # The directive binds to the whole line, so it goes above even if the declaration starts later.
+      indent = site.file.content.byteslice(start...offset)[/\A[ \t]*/]
+      newline = site.file.content.include?("\r\n") ? "\r\n" : "\n"
+      [Edit.new(site.file, start, start, "#{indent}# declscope:#{scope}#{newline}")]
     end
 
     def remove(file, directive)

@@ -225,7 +225,7 @@ module Declscope
       if site.origin
         "replace # declscope:#{site.origin.name} with # declscope:#{target}"
       else
-        "add # declscope:#{target} to the declaration, or move #{site.decl.name} to #{use.file.path}"
+        "add # declscope:#{target} to the #{site.anchor.equal?(site.decl.start) ? 'declaration' : 'private_constant'}, or move #{site.decl.name} to #{use.file.path}"
       end
     end
   end

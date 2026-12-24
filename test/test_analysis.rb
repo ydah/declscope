@@ -152,9 +152,26 @@ class AnalysisTest < Minitest::Test
     end
   end
 
+  def test_a_directive_on_private_constant_leaves_the_body_of_the_class_alone
+    files = { "a.rb" => "class A\n  class Low\n    private def go = @go = 1\n    def run = go\n  end\n  private_constant :Low\nend",
+              "b.rb" => "class A; X = Low.new.run; end" }
+    fixed = files["a.rb"].sub("  private_constant", "  # declscope:shared(b)\n  private_constant")
+    assert_equal [fixed], Declscope::Fix.changes(analyze(files)).values
+    assert_empty analyze(files.merge("a.rb" => fixed))
+    inside = analyze(files.merge("a.rb" => fixed, "c.rb" => "class A::Low; def z = @go; end"))
+    assert_equal ["A::Low\#@go"], inside.map { |d| d.subject.key }
+  end
+
+  def test_a_declaration_within_a_line_is_fixed_above_the_line
+    files = { "a.rb" => "class A\n  def initialize\n    x, @go = 1, 2\n  end\nend", "b.rb" => "class A; def z = @go; end" }
+    fixed = files["a.rb"].sub("    x,", "    # declscope:shared(b)\n    x,")
+    assert_equal [fixed], Declscope::Fix.changes(analyze(files)).values
+    assert_empty analyze(files.merge("a.rb" => fixed))
+  end
+
   def test_a_fix_that_does_not_settle_leaves_the_others
-    files = { "a.rb" => "class A\n  class Low\n    private def go = 1\n    def run = go\n  end\n  private_constant :Low\nend",
-              "b.rb" => "class A; X = Low; end", "c.rb" => "class C\n  private def go = 1\nend",
+    files = { "a.rb" => "class A\n  class Low\n    private def go = 1\n    def run = go\n  end\nend",
+              "b.rb" => "class A\n  X = Low\n  private_constant :Low\nend", "c.rb" => "class C\n  private def go = 1\nend",
               "d.rb" => "class D < C; def run = go; end" }
     fixed = analyze(files).to_h { |d| [d.path, d.edits.any?] }
     assert_equal({ "a.rb" => false, "c.rb" => true }, fixed)

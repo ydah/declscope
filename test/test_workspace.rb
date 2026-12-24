@@ -31,9 +31,13 @@ class WorkspaceTest < Minitest::Test
       lines << "  def self.#{hook}(base) = base.#{how}(#{CLASSES.sample(random: rng)})"
     end
     lines << "  LIMIT = 1" if rng.rand < 0.3
-    lines << "  private_constant :LIMIT" if rng.rand < 0.3
+    if rng.rand < 0.3
+      lines << "  # declscope:#{%w[shared private shared(child)].sample(random: rng)}" if rng.rand < 0.3
+      lines << "  private_constant :LIMIT"
+    end
     lines << "  #{["class", "module"].sample(random: rng)} Inner; private def m2 = LIMIT; end" if rng.rand < 0.2
     lines << "  class Part < Inner; def go = m2; end" if rng.rand < 0.1
+    lines << "  # declscope:shared" << "  private_constant :Inner" if rng.rand < 0.1
     rng.rand(0..3).times do
       lines << "  # declscope:#{%w[shared private ignore].sample(random: rng)}" if rng.rand < 0.2
       lines << "  private def m#{rng.rand(4)} = #{NAMES.sample(random: rng)}"

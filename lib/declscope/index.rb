@@ -249,6 +249,14 @@ module Declscope
       nil
     end
 
+    # The location of the private_constant that hides a constant, if its file has one.
+    def hiding(decl)
+      return unless decl.kind == :constant && decl.visibility == :private
+
+      event = decl.file.facts.members[[decl.owner, :constant, decl.name]]&.reverse_each&.find { |kind, value| kind == :visibility && value == :private }
+      event&.last
+    end
+
     # Where private :name and similar calls name the declaration, as [file, location].
     def visibility_sites(decl)
       key = [decl.owner, decl.kind == :constant ? :constant : decl.level, decl.name]

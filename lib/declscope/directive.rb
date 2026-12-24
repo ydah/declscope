@@ -92,6 +92,7 @@ module Declscope
       when Prism::CallNode
         return false if node.receiver && !node.receiver.is_a?(Prism::SelfNode)
         return true if %i[attr attr_reader attr_writer attr_accessor define_method].include?(node.name)
+        return true if node.name == :private_constant && node.arguments
         return true if @source.packs.macro(node.name)&.defines
 
         %i[public private protected private_class_method public_class_method module_function].include?(node.name) &&

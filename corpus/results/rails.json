@@ -4,15 +4,15 @@
     "boundary": 1039
   },
   "fix": {
-    "fixable": 1009,
+    "fixable": 1039,
     "passes": 1,
     "left_fixable": 0,
     "new": 0,
     "invalid": 0
   },
   "all_fixes": {
-    "fixable": 1747,
-    "passes": 6,
+    "fixable": 1758,
+    "passes": 1,
     "left_fixable": 0,
     "new": 0,
     "invalid": 0

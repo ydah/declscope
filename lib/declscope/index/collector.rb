@@ -533,11 +533,12 @@ module Declscope
                 else @def_level
                 end
         value = name == "module_function" ? :public : name.split("_").first.to_sym
+        call = Location.from(node.location) if level == :constant
         args.each do |arg|
           case arg
           when Prism::DefNode then visit_def_node(arg, value, node.location)
           when Prism::SymbolNode, Prism::StringNode
-            @facts.visibility(@owner, level, arg.unescaped, value, Location.from(literal_location(arg)))
+            @facts.visibility(@owner, level, arg.unescaped, value, Location.from(literal_location(arg)), call)
           when Prism::CallNode
             ATTRS.include?(arg.name) ? attributes(arg, value, node.location) : visit(arg)
           else visit(arg)
