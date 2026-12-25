@@ -147,6 +147,22 @@ class CLITest < Minitest::Test
     assert_includes cli(0, "--fix", "--diff"), "# declscope:shared(test)"
   end
 
+  def test_baseline_of_one_file_keeps_the_entries_of_others_in_its_directory
+    write("c.rb", "class C; private def idle = 1; end")
+    write("d.rb", "class D < C; def run = idle; end")
+    cli(0, "baseline")
+    before = File.read(File.join(@dir, ".declscope-baseline.yaml"))
+    write("a.rb", "class A; end")
+    cli(0, "baseline", "--merge", "c.rb")
+    cli(0, "baseline", "--prune", "c.rb")
+    assert_equal before, File.read(File.join(@dir, ".declscope-baseline.yaml"))
+    cli(0, "baseline", "--prune", "a.rb")
+    recorded = File.read(File.join(@dir, ".declscope-baseline.yaml"))
+    refute_includes recorded, "A#work"
+    assert_includes recorded, "C#idle"
+    assert_includes cli(2, "baseline", "--since", "HEAD"), "invalid option: --since"
+  end
+
   def test_subdirectory_does_not_replace_root_baseline
     write("Gemfile", "")
     write(".declscope-baseline.yaml", "packages: {}\n")
