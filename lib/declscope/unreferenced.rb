@@ -74,22 +74,27 @@ module Declscope
     MODULE = /(?:class|module)[ \t]+([\w:]+)/
 
     # The words of the sources. Those of each file are kept for the next analysis, which reads only
-    # changed files again unless it asks for other names.
+    # changed files again, and the others for names that are new.
     def self.mentioned(sources, names)
-      known = @mentioned&.first == names ? @mentioned.last : {}
-      unread = Words.new(names)
+      old, known = @mentioned
+      old, known = Set.new, {} unless old&.intersect?(names)
+      all, further = Words.new(old | names), Words.new(names - old)
       read = sources.each_with_object({}.compare_by_identity) do |file, words|
-        words[file] = known[file] || unread.dup.tap { |own| own.read(file.content) }
+        own = known[file]
+        next words[file] = own if own && old.superset?(names)
+
+        more = (own ? further : all).dup
+        more.read(file.content)
+        words[file] = own ? all.dup.tap { |sum| [own, more].each { |part| sum.add(part) } } : more
       end
-      @mentioned = [names, read]
+      @mentioned = [old | names, read]
       read.each_value.with_object(Words.new(names)) { |own, words| words.add(own) }
     end
 
     # The words and modules of gems and the standard library. The last answer is kept, because
     # installed code stays the same while the project is edited.
     def self.installed(directories, names)
-      key = [directories, names]
-      return @installed.last if @installed&.first == key
+      return @installed.last if @installed&.first == directories && @installed[1].superset?(names)
 
       words, modules = Words.new(names), Set.new
       files = directories.flat_map { |dir| Dir[File.join(dir, "{lib,app}/**/*.rb")] }
@@ -106,7 +111,7 @@ module Declscope
           modules.merge(name.split("::")) if text[line...keyword].strip.empty?
         end
       end
-      @installed = [key, [words, modules]]
+      @installed = [directories, names, [words, modules]]
       @installed.last
     end
 
