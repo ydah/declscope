@@ -184,7 +184,7 @@ module Declscope
 
     # An executable such as bin/setup, which only its first line tells to be Ruby.
     def script?(name, path, stat)
-      !name.include?(".") && stat.executable? && File.binread(path, 100).to_s.match?(/\A#!.*\bruby/n)
+      !name.include?(".") && stat.executable? && stat.readable? && File.binread(path, 100).to_s.match?(/\A#!.*\bruby/n)
     end
 
     def discover(dir, names, stem)
