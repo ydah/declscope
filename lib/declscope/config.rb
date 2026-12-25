@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+# Loaded before YAML, it keeps RubyGems from searching every installed gem for it.
+require "stringio"
 require_relative "rule"
 require_relative "namespace"
 require_relative "config/filter"
