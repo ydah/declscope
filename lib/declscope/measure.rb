@@ -115,7 +115,7 @@ module Declscope
                      state: finding.state == :ignored ? :exempt : finding.state, fixable: !finding.edits.empty? }
         end
         boundary = by_decl[[file.path, Rule::BOUNDARY, site.key]]
-        site.uses.reject { |use| site.home?(use) }.group_by { |use| use.file.identity }.each_value do |uses|
+        site.outside.group_by { |use| use.file.identity }.each_value do |uses|
           edges << { from: label(dir, uses.first.file), to: name, declaration: site.key,
                      uses: uses.size, kind: site.decl.kind, state: edge_state(site, uses, boundary) }
         end
@@ -128,7 +128,7 @@ module Declscope
     end
 
     def edge_state(site, uses, finding)
-      if uses.any? { |use| !site.admits?(use) }
+      if !site.scope.everyone? && uses.any? { |use| !site.admits?(use) }
         return finding&.state || :unchecked
       end
       return :"declared(test)" if site.scope == Scope::SHARED_TEST
