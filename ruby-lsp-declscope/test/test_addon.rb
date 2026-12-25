@@ -21,6 +21,23 @@ class AddonTest < Minitest::Test
     pop_result(server).response&.contents&.value.to_s
   end
 
+  def test_a_long_analysis_does_not_hold_up_the_editor
+    addon = RubyLsp::Declscope::Addon.new
+    ready = Queue.new
+    workspace = Object.new
+    workspace.define_singleton_method(:query) { |**| ready.pop }
+    addon.instance_variable_set(:@workspace, workspace)
+    addon.instance_variable_set(:@lock, Mutex.new)
+    assert_nil addon.query
+    ready << :first
+    sleep 0.01 until (found = addon.query)
+    assert_equal :first, found
+    addon.workspace_did_change_watched_files([])
+    ready << :second
+    assert_equal :second, addon.query
+    assert_equal :second, addon.query
+  end
+
   def test_hover_while_other_files_are_broken
     Dir.mktmpdir do |dir|
       root = File.realpath(dir)
