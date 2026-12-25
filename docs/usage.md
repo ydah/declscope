@@ -120,6 +120,7 @@ drop entries that no longer apply without recording new findings. Entries track
 package, rule, namespace and declaration, so moving code between lines is safe.
 Ignores take precedence. A recorded name blocks automatic renaming.
 After `rename`, record the baseline again if it lists the old name.
+It cannot see a name that code in an unrelated class builds at run time, such as `send("hel#{x}")`.
 
 ## Ruby API
 

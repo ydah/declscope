@@ -12,6 +12,8 @@ module Declscope
       MIXINS = %i[include extend prepend].freeze
       # Methods that Ruby calls on a mixin with the module that takes it.
       HOOKS = %i[included extended prepended].freeze
+      # Methods that take code as a string.
+      EVALS = %i[eval class_eval module_eval instance_eval].freeze
 
       def initialize(facts, file)
         @facts = facts
@@ -124,6 +126,7 @@ module Declscope
           @facts.dynamic_use(@owner, :all) if @packs.rebind?(node.name) && !args.empty?
         end
         accessor_variables(node, args)
+        evaluated_names(args.first) if EVALS.include?(node.name)
         args.each { |argument| visit(argument) }
         handle_block(node) if node.block
       end
@@ -220,7 +223,7 @@ module Declscope
         @facts.possible_use(node.unescaped)
       end
 
-      # The whole string may be a name, and its text may be code that has @name, :name or calls .name.
+      # The whole string may be a name, and its text may be code that has @name, :name or Name::Name, or calls .name.
       # RuboCop's node patterns call methods as in (send #name? _).
       # A # at the start or after a word is a heading such as describe "#name".
       def visit_string_node(node)
@@ -228,7 +231,7 @@ module Declscope
         @facts.possible_use(text)
         return unless text.valid_encoding? && text.match?(/[#.@:]/)
 
-        text.scan(/(?:\W[#:]|\.)([a-z_]\w*[!?]?)|(@{1,2}[a-z_]\w*)/) { |method, variable| @facts.possible_use(method || variable) }
+        text.scan(/(?:\W[#:]|\.)([a-z_]\w*[!?]?)|(@{1,2}[a-z_]\w*)|::([A-Z]\w*)/) { |names| @facts.possible_use(names.compact.first) }
       end
 
       def visit_constant_read_node(node)
@@ -238,7 +241,8 @@ module Declscope
       def visit_constant_path_node(node)
         visit(node.parent)
         path = constant_path(node)
-        use(:constant, path, node.name_loc, :singleton) if path
+        # The parent of self.class::NAME is known only at run time.
+        path ? use(:constant, path, node.name_loc, :singleton) : @facts.possible_use(node.name.to_s)
       end
 
       def visit_constant_write_node(node)
@@ -481,13 +485,22 @@ module Declscope
       end
 
       # Klass.attr_reader :name, mattr_accessor :name and their like tie a variable to each name.
+      # In tests of Rails controllers, assigns(:name) reads @name.
       def accessor_variables(node, args)
         macro = node.name
         macro = args.first.unescaped if %i[send public_send].include?(macro) && args.first.is_a?(Prism::SymbolNode)
-        return unless macro.end_with?("attr", "_accessor", "_reader", "_writer", "_internal")
+        return unless macro.end_with?("attr", "_accessor", "_reader", "_writer", "_internal", "assigns")
 
         names = args.grep(Prism::SymbolNode).map(&:unescaped)
         names.product(%w[@ @@ @_]) { |name, sigil| @facts.possible_use("#{sigil}#{name}") }
+      end
+
+      # Every word of a string that runs as code may be a name.
+      def evaluated_names(code)
+        parts = code.is_a?(Prism::InterpolatedStringNode) ? code.parts : [code]
+        parts.grep(Prism::StringNode).map(&:unescaped).select(&:valid_encoding?).each do |text|
+          text.scan(/@{0,2}[A-Za-z_]\w*[!?]?/) { |name| @facts.possible_use(name) }
+        end
       end
 
       # In def self.included(base), base.class_eval { ... } runs like a concern's included block.
