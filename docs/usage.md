@@ -2,7 +2,7 @@
 
 ## Project and paths
 
-The nearest enclosing directory with a Gemfile or gems.rb is the project root.
+The nearest enclosing directory with a Gemfile or gems.rb in the same git repository is the project root.
 Without one, the working directory is the root. Paths limit the reports.
 The index includes callers elsewhere in the project. A rename may edit those files too.
 Review the preview and run the project's tests after applying changes.

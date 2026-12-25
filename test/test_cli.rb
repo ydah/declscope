@@ -308,6 +308,16 @@ class CLITest < Minitest::Test
     assert_equal within, JSON.parse(quality).dig(0, "location", "path")
   end
 
+  def test_project_ends_at_the_repository
+    write("Gemfile", "")
+    write("gems.rb", "")
+    FileUtils.mkdir_p(File.join(@dir, "inner/lib"))
+    root = -> { Open3.capture3(RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-r", "declscope", "-e", "puts Declscope::Project.root", chdir: File.join(@dir, "inner/lib")).first.strip }
+    assert_equal File.realpath(@dir), root.call
+    assert system("git init -q", chdir: File.join(@dir, "inner"))
+    assert_equal File.realpath(File.join(@dir, "inner/lib")), root.call
+  end
+
   def test_since_in_a_clone_without_history
     git = ->(dir, *args) { system("git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", *args, out: File::NULL, err: File::NULL) || flunk("git #{args}") }
     write("Gemfile", "")
