@@ -32,6 +32,14 @@ module Declscope
       end
     end
 
+    # The finding with paths from a directory above the project.
+    def below(dir, finding)
+      finding.dup.tap do |moved|
+        moved.path = File.join(dir, finding.path)
+        moved.related = finding.related.map { |use| use.merge(path: File.join(dir, use[:path])) }
+      end
+    end
+
     def text(findings)
       findings.map do |d|
         lines = ["#{d.path}:#{d.line}:#{d.column}: #{d.message}"]
