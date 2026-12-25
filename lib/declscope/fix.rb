@@ -70,27 +70,39 @@ module Declscope
       end
     end
 
+    CONTEXT = 3
+
+    # A unified diff that git apply and patch accept.
     def diff(file, edits)
       lines = file.content.lines
-      out = +"--- a/#{file.path}\n+++ b/#{file.path}\n"
-      delta = 0
-      edits.uniq.group_by { |edit| file.content.byteslice(0...edit.start).count("\n") }.sort.each do |line, group|
-        old = lines.fetch(line)
-        updated = old.dup
-        offset = lines.take(line).sum(&:bytesize)
+      starts = lines.each_with_object([0]) { |line, all| all << all.last + line.bytesize }
+      updated = edits.uniq.group_by { |edit| starts.bsearch_index { |start| start > edit.start } - 1 }.to_h do |number, group|
+        text = lines[number].dup
         group.sort_by(&:start).reverse_each do |edit|
-          updated.bytesplice((edit.start - offset)...(edit.finish - offset), edit.text)
+          text.bytesplice((edit.start - starts[number])...(edit.finish - starts[number]), edit.text)
         end
-        out << "@@ -#{line + 1},1 +#{line + 1 + delta - (updated.empty? ? 1 : 0)},#{updated.lines.size} @@\n"
-        [["-", old], ["+", updated]].each do |prefix, content|
-          content.each_line do |part|
-            out << prefix << part
-            out << "\n\\ No newline at end of file\n" unless part.end_with?("\n")
-          end
-        end
-        delta += updated.lines.size - 1
+        [number, text]
       end
-      out
+      # A tab ends a name that has a space.
+      name = "#{file.path}#{"\t" if file.path.include?(" ")}"
+      delta = 0
+      hunks = updated.keys.sort.slice_when { |a, b| b - a > 2 * CONTEXT }.map do |group|
+        first = [group.first - CONTEXT, 0].max
+        range = first..[group.last + CONTEXT, lines.size - 1].min
+        body = range.flat_map { |number| changed(lines[number], updated.fetch(number, lines[number])) }
+        size = body.count { |sign, _| sign != "-" }
+        header = "@@ -#{first + 1},#{range.size} +#{first + delta + (size.zero? ? 0 : 1)},#{size} @@\n"
+        delta += size - range.size
+        header + body.map { |sign, line| "#{sign}#{line}#{"\n\\ No newline at end of file\n" unless line.end_with?("\n")}" }.join
+      end
+      "--- a/#{name}\n+++ b/#{name}\n#{hunks.join}"
+    end
+
+    # The lines of a diff that turn old into new, each with its sign.
+    def changed(old, new)
+      return new.delete_suffix(old).lines.map { |line| ["+", line] } << [" ", old] if new == old || new.end_with?("\n#{old}")
+
+      [["-", old], *new.lines.map { |line| ["+", line] }]
     end
   end
 end
