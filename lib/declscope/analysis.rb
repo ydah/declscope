@@ -146,11 +146,7 @@ module Declscope
     end
 
     # The analysis of an earlier state, for a comparison of the findings.
-    def before(project)
-      return Analysis.new(project, baseline: @baseline, fixes: false, shrink: @shrink, dead: @dead) if @shrink || @dead || !@baseline
-
-      dup.detach.update(project)
-    end
+    def before(project) = dup.detach.update(project)
 
     protected
 
@@ -224,7 +220,9 @@ module Declscope
       alike = alike?(sources)
       @project, @sources = project, sources
       gems = gems(project)
-      @checked.clear if gems != @gems
+      @unreferenced = nil
+      # These checks read more than the parts that the index reports as changed.
+      @checked.clear if gems != @gems || @shrink || @dead
       @gems = gems
       identities, multiple, records = @identities, @multiple, @records
       unless alike
