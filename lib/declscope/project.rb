@@ -15,6 +15,9 @@ module Declscope
     TEMPLATES = %w[.erb .haml .slim .rhtml .tt .builder .rabl .arb .axlsx .prawn].freeze
     # Directories that hold no code of the project.
     SKIPPED = %w[vendor node_modules tmp].freeze
+    CONFIGS = %w[.declscope.yaml .declscope.yml].freeze
+    BASELINES = %w[.declscope-baseline.yaml .declscope-baseline.yml].freeze
+    private_constant :CONFIGS, :BASELINES
 
     # excluded: identifiers in each file the analysis leaves out, by path.
     # failures: messages by package left out, skipped: by file left out.
@@ -93,8 +96,10 @@ module Declscope
     # the last result without a syntax error, the file's identifiers, and whether it is a test by
     # the patterns.
     Entry = Struct.new(:stat, :disk, :job, :result, :valid, :scanned, :names, :patterns, :test)
-    # A directory as last seen: its settled stat and the names in it that matter.
-    Listing = Struct.new(:stat, :names)
+    # A directory as last seen: its settled stat, the names in it that matter and a Child for each.
+    # A large project has too many files to build their paths again for every edit.
+    Listing = Struct.new(:stat, :names, :children)
+    Child = Struct.new(:name, :path, :relative, :source, :template)
 
     def collect
       parsed(@queue).each_with_index do |file, i|
@@ -151,18 +156,19 @@ module Declscope
 
     # Yields to read a file or directory again unless it is as it was the last time.
     def reread(record, stat)
-      key = [stat.mtime, stat.size, stat.ino]
-      return if record.stat == key
+      last = record.stat
+      # This compares the times.
+      return if last && (last <=> stat).zero? && last.size == stat.size && last.ino == stat.ino
 
       # Like git's racy check, trust a stat only if the file was older than timestamp granularity when read.
       settled = stat.mtime < Time.now - 2
       yield
-      record.stat = (key if settled)
+      record.stat = (stat if settled)
     end
 
-    # The names of directories, sources and configuration in dir. Adding or removing one changes
+    # The directories, sources and configuration in dir. Adding or removing one changes
     # the time of dir, so other files need no look again.
-    def names_in(dir, stat)
+    def listing(dir, within, stat)
       listing = @cache["#{dir}/"] ||= Listing.new
       reread(listing, stat) do
         listing.names = Dir.children(dir, encoding: Encoding::UTF_8).sort.select do |name|
@@ -173,9 +179,14 @@ module Declscope
 
           File.lstat(File.join(dir, name)).directory?
         end
+        listing.children = listing.names.map do |name|
+          Child.new(name, File.join(dir, name), within == "." ? name : "#{within}/#{name}", source?(name), template?(name))
+        end
       end
-      listing.names
+      listing
     end
+
+    def template?(name) = TEMPLATES.include?(File.extname(name))
 
     def source?(name)
       extension = File.extname(name)
@@ -187,20 +198,13 @@ module Declscope
       !name.include?(".") && stat.executable? && stat.readable? && File.binread(path, 100).to_s.match?(/\A#!.*\bruby/n)
     end
 
-    def discover(dir, names, stem)
-      %w[yaml yml].each do |extension|
-        name = "#{stem}.#{extension}"
-        file = File.join(dir, name)
-        next unless names.include?(name) && File.file?(file)
-
-        paths << file
-        return file
-      end
-      nil
+    def discover(dir, names, candidates)
+      name = candidates.find { |candidate| names.include?(candidate) && File.file?(File.join(dir, candidate)) }
+      File.join(dir, name).tap { |file| paths << file } if name
     end
 
     def baseline_for(dir, names, configured, inherited)
-      return discover(dir, names, ".declscope-baseline") || inherited unless configured
+      return discover(dir, names, BASELINES) || inherited unless configured
 
       paths << configured if File.file?(configured)
       configured
@@ -217,8 +221,9 @@ module Declscope
 
     # within: dir relative to the root.
     def visit(dir, within, stat, config, baseline)
-      names = names_in(dir, stat)
-      local = discover(dir, names, ".declscope") unless @explicit
+      listing = listing(dir, within, stat)
+      names = listing.names
+      local = discover(dir, names, CONFIGS) unless @explicit
       config = config.load(local) if local
       settings = config.settings
       baseline = baseline_for(dir, names, settings["baseline"], baseline)
@@ -227,10 +232,10 @@ module Declscope
       cancelled = []
       jobs = []
       filters = config.filters
-      nearest_only = filters.reverse_each.find(&:restricted?)
+      nearest_only = filters.reverse.find(&:restricted?)
       packs = @packs[config] ||= Packs.for(settings, root)
       patterns = settings.dig("tests", "patterns")
-      each_source_path(dir, within, names, config, baseline) do |path, relative, template, stat|
+      each_source_path(dir, within, listing, config, baseline) do |path, relative, template, stat|
         test = test?(relative, patterns)
         paths << path
         content = @overlay.fetch(relative) { read(relative, path, stat) }
@@ -251,22 +256,21 @@ module Declscope
       @pending << [cancelled, nearest_only, jobs] unless cancelled.empty?
     end
 
-    def each_source_path(dir, within, names, config, baseline)
-      names.each do |name|
-        path = File.join(dir, name)
+    def each_source_path(dir, within, listing, config, baseline)
+      listing.children.each do |child|
+        name, path, relative = child.name, child.path, child.relative
         stat = File.lstat(path)
-        relative = within == "." ? name : "#{within}/#{name}"
         if stat.directory?
           visit(path, relative, stat, config, baseline) unless name.start_with?(".") || SKIPPED.include?(name)
-        elsif stat.file? && (source?(name) || script?(name, path, stat))
-          yield path, relative, TEMPLATES.include?(File.extname(name)), stat
+        elsif stat.file? && (child.source || script?(name, path, stat))
+          yield path, relative, child.template, stat
         end
       end
       @unsaved.fetch(within, []).each do |relative|
         name = File.basename(relative)
-        next if names.include?(name) || !source?(name)
+        next if listing.names.include?(name) || !source?(name)
 
-        yield File.join(dir, name), relative, TEMPLATES.include?(File.extname(name)), nil
+        yield File.join(dir, name), relative, template?(name), nil
       end
     end
 

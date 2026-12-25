@@ -214,14 +214,17 @@ module Declscope
     def refresh(project, sources)
       @revision = @revision.to_i + 1
       @findings = @diagnostics = nil
+      alike = alike?(sources)
       @project, @sources = project, sources
       gems = gems(project)
       @checked.clear if gems != @gems
       @gems = gems
       identities, multiple, records = @identities, @multiple, @records
-      @identities = sources.to_set(&:identity)
-      nonempty = sources.reject(&:empty?)
-      @multiple = { true => several(nonempty), false => several(nonempty.reject(&:test?)) }
+      unless alike
+        @identities = sources.to_set(&:identity)
+        nonempty = sources.reject(&:empty?)
+        @multiple = { true => several(nonempty), false => several(nonempty.reject(&:test?)) }
+      end
       @records = sources.map { |file| file.config["baseline"] }.uniq.to_h { |path| [path, records_in(path)] }
       renamed = identities != @identities
       stale = sources.select do |file|
@@ -231,6 +234,17 @@ module Declscope
           multiple&.dig(file.test?)&.include?(dir) != @multiple[file.test?].include?(dir) || !records[path].equal?(@records[path])
       end
       stale.to_set(&:path)
+    end
+
+    # Whether the sources have the namespaces they had. A file that stays may take that of another,
+    # but only when the other one changes.
+    def alike?(sources)
+      return false unless @identities && sources.size == @sources.size
+
+      sources.each_with_index.all? do |file, i|
+        old = @sources[i]
+        old.equal?(file) || [old.path, old.identity, old.test?, old.empty?] == [file.path, file.identity, file.test?, file.empty?]
+      end
     end
 
     # The directories whose files have more than one namespace.
