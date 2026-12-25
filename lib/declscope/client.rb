@@ -74,7 +74,8 @@ module Declscope
 
       def connect(root, method, params)
         path = socket_path(root)
-        return if ENV["DECLSCOPE_SERVER"] == "0" || !File.socket?(path)
+        # Others can write to the directory for temporary files, so trust only a socket of this user.
+        return if ENV["DECLSCOPE_SERVER"] == "0" || !File.socket?(path) || !File.owned?(path)
 
         UNIXSocket.open(path) do |socket|
           socket.puts(JSON.generate(jsonrpc: "2.0", id: 1, method:, params: params.merge(version: VERSION)))
