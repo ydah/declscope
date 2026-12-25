@@ -41,6 +41,18 @@ class RenameTest < Minitest::Test
     assert_kind_of Hash, rename("known?", "seen?", "client.rb" => code, "other.rb" => format(other, "client.read"))
   end
 
+  def test_a_declaration_that_other_code_names_out_of_sight_is_not_renamed
+    code = "class Client\n  LIMIT = 3\n  private_constant :LIMIT\n\n  def read = [known(1), @seen, LIMIT]\n\n  private\n\n  def known(x) = @seen = x\nend\n"
+    { "known" => ["Client.new.instance_eval 'known(1)'", "Client.class_eval <<~CODE\n  def \#{name} = known(1)\nCODE", "eval 'x = known + 1', binding"],
+      "LIMIT" => ["'Client::LIMIT'.constantize", "stub_const('Client::LIMIT', 4)", "Client.class_eval 'x = LIMIT + 1'",
+                  "class Sub < Client\n  def limit = self.class::LIMIT\nend"],
+      "@seen" => ["assert_equal 1, assigns(:seen)"] }.each do |name, uses|
+      new = { "known" => "found", "LIMIT" => "BOUND", "@seen" => "@found" }.fetch(name)
+      assert_kind_of Hash, rename(name, new, "client.rb" => code, "other.rb" => "puts 'the known LIMIT, seen'\n")
+      uses.each { |use| assert_kind_of String, rename(name, new, "client.rb" => code, "other.rb" => "#{use}\n"), use }
+    end
+  end
+
   def test_a_variable_that_module_functions_share_with_the_module_is_not_renamed
     [["module_function", "def read(key) = @seen[key]"], ["", "def read(key) = @seen[key]\n  module_function :read"],
      ["", "module_function def read(key) = @seen[key]"], ["extend self", "def read(key) = @seen[key]"]].each do |first, read|
