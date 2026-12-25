@@ -33,6 +33,15 @@ class TestProject < Minitest::Test
     project.sources.find { |file| file.path == path }
   end
 
+  def test_files_that_go_away_during_the_search
+    write "a.rb"
+    gone = [write("gone.rb"), File.dirname(write("gone/b.rb"))]
+    racing = Class.new(Project) do
+      define_method(:listing) { |*args| super(*args).tap { FileUtils.rm_rf(gone) } }
+    end
+    assert_equal ["Gemfile", "a.rb"], racing.new(root: @root).sources.map(&:path)
+  end
+
   def test_root_and_file_selection
     %w[vendor tmp node_modules .git].each { |dir| write "lib/#{dir}/a.rb", "bad syntax(" }
     paths = %w[Gemfile Rakefile app/a.rb app/b.rake app/c.ru app/d.gemspec app/e.jbuilder]
