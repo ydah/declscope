@@ -152,6 +152,17 @@ class AnalysisTest < Minitest::Test
     end
   end
 
+  def test_a_file_that_defines_the_method_uses_its_own
+    script = "private def ask = 1\nask\n"
+    assert_empty analyze("a.rb" => script, "b.rb" => script)
+    assert_equal ["c.rb"], analyze("a.rb" => script, "b.rb" => script, "c.rb" => "ask\n").flat_map { |d| d.related.map { |use| use[:path] } }
+    # super reaches the definition of the other file.
+    files = { "a.rb" => "class A\n  private def go = 1\nend", "b.rb" => "class B < A\n  private def go = super\nend" }
+    assert_equal ["b.rb"], analyze(files).flat_map { |d| d.related.map { |use| use[:path] } }
+    # A variable has one declaration, whichever files assign it.
+    assert_equal 1, analyze("a.rb" => "class A\n  def initialize = @x = 1\nend", "b.rb" => "class A\n  def set = @x = 2\nend").size
+  end
+
   def test_a_directive_on_private_constant_leaves_the_body_of_the_class_alone
     files = { "a.rb" => "class A\n  class Low\n    private def go = @go = 1\n    def run = go\n  end\n  private_constant :Low\nend",
               "b.rb" => "class A; X = Low.new.run; end" }

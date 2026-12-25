@@ -1,17 +1,17 @@
 {
   "files": 1814,
   "rules": {
-    "boundary": 370
+    "boundary": 368
   },
   "fix": {
-    "fixable": 370,
+    "fixable": 368,
     "passes": 1,
     "left_fixable": 0,
     "new": 0,
     "invalid": 0
   },
   "all_fixes": {
-    "fixable": 422,
+    "fixable": 420,
     "passes": 1,
     "left_fixable": 0,
     "new": 0,
