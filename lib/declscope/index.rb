@@ -90,8 +90,7 @@ module Declscope
         reached.each { |owner| declared_by(owner) { |decl| dirty << decl.file.path } }
       end
       relink(relink, dirty, all: renamed || !reached.empty?)
-      names.each { |name| @holders[name]&.each { |key| dirty << @definitions[key][name].file.path } }
-      possible.each { |name| @definitions.each_value { |own| dirty << own[name].file.path if own.key?(name) } }
+      [*names, *possible].each { |name| @holders[name]&.each { |key| dirty << @definitions[key][name].file.path } }
       dynamic ? :all : dirty
     end
 
