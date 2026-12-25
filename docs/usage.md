@@ -17,7 +17,7 @@ The Go executable and Ruby executable share a name. Use Bundler to select this o
 | `--no-test` | Skip test files during resolution |
 | `--config PATH` | Use one YAML file in place of configuration discovery |
 | `--fix` | Apply edits after rechecking the proposed changes in memory |
-| `--fix --diff` | Print a unified diff without changing files |
+| `--fix --diff` | Print a unified diff that `git apply` accepts, without changing files |
 | `--allow-errors` | Leave out files with syntax errors. `survey` leaves out their packages and lists them |
 | `survey [paths]` | Summarize packages, enabled rules, crossings and suppressions |
 | `inspect DIR` | Show namespace edges and declarations in one directory. Both reports accept `--format json` or `--format markdown` |

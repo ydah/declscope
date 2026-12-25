@@ -3,6 +3,12 @@
 
 require_relative "../lib/declscope/version"
 
+# Without a locale, as in many containers, Ruby would take paths and what git prints for ASCII.
+if Encoding.default_external == Encoding::US_ASCII
+  Encoding.default_external = Encoding::UTF_8
+  ARGV.map! { |argument| argument.dup.force_encoding(Encoding::UTF_8) }
+end
+
 # End on Ctrl-C as the signal does, without a backtrace. Forked readers do the same.
 at_exit do
   if $!.is_a?(Interrupt)

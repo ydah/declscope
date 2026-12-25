@@ -194,6 +194,24 @@ class CLITest < Minitest::Test
     assert_includes cli(3, "check", "--files", "b.rb"), "A#work"
   end
 
+  def test_since_and_diff_with_names_that_git_quotes
+    names = ["my file", 'q"uote', "\u65E5\u672C"]
+    names.each_with_index do |name, i|
+      write("#{name}.rb", "# \u65E5\n\n\n\n\nclass N#{i}\n  private def work = 1\nend\n")
+      write("#{name}_sub.rb", "class M#{i} < N#{i}; def run = work; end\n")
+    end
+    assert system("git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm x", chdir: @dir)
+    names.each_with_index { |name, i| write("#{name}_sub.rb", "class M#{i} < N#{i}; def run = work; end # \u65E5\n") }
+    env = { "LC_ALL" => "C" }
+    out, err, = Open3.capture3(env, RbConfig.ruby, EXE, "--since", "HEAD", chdir: @dir)
+    assert_equal names.sort, out.force_encoding("UTF-8").scan(/^(.*)\.rb:7:/).flatten.sort, err
+
+    patch, = Open3.capture3(env, RbConfig.ruby, EXE, "--fix", "--diff", chdir: @dir)
+    _, err, status = Open3.capture3("git", "apply", "-", stdin_data: patch, chdir: @dir)
+    assert status.success?, err
+    cli(0)
+  end
+
   def test_since
     git = ->(*args) { system("git", "-C", @dir, *args, out: File::NULL, err: File::NULL) || flunk("git #{args}") }
     git.call("init", "-q")

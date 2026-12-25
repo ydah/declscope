@@ -17,7 +17,10 @@ module Declscope
       git(root, "diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-renames",
           "--src-prefix=a/", "--dst-prefix=b/", revision, "--", ".").each_line do |line|
         case line
-        when %r{\A\+\+\+ (?:b/(.*)|/dev/null)$} then path = Regexp.last_match(1) && relative(Regexp.last_match(1))
+        # Git ends a name that has a space with a tab, and quotes one that has a quote or a backslash.
+        when %r{\A\+\+\+ (?:b/(.*?)\t?|"b/(.*)"\t?|/dev/null)$}
+          name = Regexp.last_match(1) || Regexp.last_match(2)&.gsub(/\\(["\\])/, '\1')
+          path = name && relative(name)
         when /\A@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/
           next unless path
 
@@ -27,8 +30,8 @@ module Declscope
           @lines[path].merge(range)
         end
       end
-      git(root, "ls-files", "--others", "--exclude-standard", "--", ".").each_line do |line|
-        @lines[line.chomp] = ALL
+      git(root, "ls-files", "--others", "--exclude-standard", "-z", "--", ".").split("\0").each do |name|
+        @lines[name] = ALL
       end
     end
 
