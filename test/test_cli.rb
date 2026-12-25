@@ -256,6 +256,10 @@ class CLITest < Minitest::Test
     map = cli(0, "map", "A")
     assert_includes map, 'f1 -- "work: descendants" --> f0'
     cli(2, "explain", "a.rb:9")
+    write("d.rb", "class D < A\n  def run = work\n  def twice = work + work\nend\n")
+    write("a.rb", "class A\n  private def work = 1\n  def run = work\nend\n")
+    assert_equal [%(  b.rb:1:24: namespace "b", descendants, not admitted), %(  d.rb:2:13: namespace "d", descendants, not admitted, also at line 3),
+                  %(  a.rb:3:13: namespace "a", no relation, admitted)], cli(0, "explain", "A#work").lines(chomp: true).last(3)
     assert_equal cli(0, "explain", "a.rb:2"), cli(0, "explain", "A#work")
     assert_includes cli(2, "explain", "A#wrk"), "no declaration A#wrk. Did you mean work?"
     assert_includes cli(2, "explain", "B#work"), "no declaration B#work. Did you mean A#work?"

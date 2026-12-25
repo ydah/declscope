@@ -170,9 +170,15 @@ module Declscope
     def scope_text(data)
       out = +"#{data[:location]}: #{data[:declaration]}\n  scope: #{data[:scope]}"
       out << " (#{data[:origin] || 'default'})\n  needs: #{data[:needs]}\n"
-      data[:uses].each do |use|
-        verdict = use[:admitted] ? "admitted" : "not admitted"
-        out << "  #{use[:location]}: namespace #{use[:namespace].inspect}, #{use[:relation] || 'no relation'}, #{verdict}\n"
+      # One line for each file and verdict, those not admitted first.
+      place = ->(use) { use[:location].match(/\A(.*):(\d+):\d+\z/m).captures }
+      groups = data[:uses].group_by { |use| [place[use].first, *use.values_at(:namespace, :relation, :admitted)] }
+      groups.partition { |key, _| !key.last }.flatten(1).each do |(_, namespace, relation, admitted), uses|
+        first = uses.first
+        lines = uses.map { |use| place[use].last }.uniq - [place[first].last]
+        also = ", also at line#{"s" if lines.size > 1} #{lines.join(", ")}" unless lines.empty?
+        verdict = admitted ? "admitted" : "not admitted"
+        out << "  #{first[:location]}: namespace #{namespace.inspect}, #{relation || 'no relation'}, #{verdict}#{also}\n"
       end
       out
     end
