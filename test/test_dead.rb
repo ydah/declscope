@@ -141,6 +141,17 @@ class DeadTest < Minitest::Test
     assert_match(/left out 1 declaration that/, err)
   end
 
+  def test_a_variable_before_a_colon_is_not_a_keyword
+    found, = dead("a.rb" => <<~CODE)
+      class A
+        def run(set) = set ? @total:nil
+        private
+        attr_writer :total
+      end
+    CODE
+    assert_equal ["method A#total="], found
+  end
+
   def test_an_ignore_that_hides_nothing
     found, = dead("a.rb" => <<~CODE)
       class A
