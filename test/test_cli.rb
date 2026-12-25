@@ -160,6 +160,16 @@ class CLITest < Minitest::Test
     assert_includes File.read(File.join(@dir, "sub/.declscope-baseline.yaml")), "C#foo"
   end
 
+  def test_files_that_cannot_be_read_as_usual
+    write("deep.rb", "X = x#{".y" * 20_000}\n")
+    assert_includes cli(1), "deep.rb:1:1: nested too deeply to analyze"
+    assert_includes cli(3, "--allow-errors"), "left out deep.rb:1:1"
+    File.delete(File.join(@dir, "deep.rb"))
+    write("Gemfile", "")
+    File.binwrite(File.join(@dir, "Gemfile.lock"), "GEM\n  specs:\n    a\xFF (1.0)\n    b (2.0)\n")
+    refute_includes cli(3), "invalid byte"
+  end
+
   def test_survey_can_report_failed_packages
     Dir.mkdir(File.join(@dir, "bad"))
     write("bad/error.rb", "def (")

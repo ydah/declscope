@@ -33,7 +33,7 @@ module Declscope
       return {} unless path
 
       @lockfiles ||= {}
-      @lockfiles[[path, File.mtime(path), File.size(path)]] ||= File.read(path).scan(/^    ([^\s(]+) \(([^)\s-]+)(?:-[^)]*)?\)$/).to_h
+      @lockfiles[[path, File.mtime(path), File.size(path)]] ||= File.read(path).scrub.scan(/^    ([^\s(]+) \(([^)\s-]+)(?:-[^)]*)?\)$/).to_h
     end
 
     # The locked gems besides those in root, by name, if root holds a gem. They may extend it.

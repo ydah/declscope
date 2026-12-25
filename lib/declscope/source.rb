@@ -143,6 +143,8 @@ module Declscope
       directives = binder.directives.empty? ? NO_DIRECTIVES : binder.directives
       Reading.new(false, encoding, identity, binder.errors, bindings, directives,
                   !binder.identity.nil?, result.value.statements.body.empty?, Index::Facts.collect(self))
+    rescue SystemStackError
+      raise Error, "#{path}:1:1: nested too deeply to analyze"
     end
   end
 end
