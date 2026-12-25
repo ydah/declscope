@@ -52,7 +52,7 @@ module Declscope
     end
 
     # others: the package and namespace of each file outside the run, whose entries stay.
-    def write(targets, packages, others, merge:, prune: false, shrink: true)
+    def write(targets, packages, merge:, others: [], prune: false, shrink: true)
       require "yaml"
       documents = targets.to_h do |path, keys|
         keys &= load(path) if prune
