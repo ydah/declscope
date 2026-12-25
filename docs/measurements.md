@@ -75,7 +75,7 @@ use the executable test fixtures, since the corpus applications are never run.
 
 ## Code bases
 
-Checked on 2026-12-25, GitLab on 2026-12-24, with `corpus/run.rb` on the commits in
+Checked on 2026-12-25 with `corpus/run.rb` on the commits in
 [corpora.yml](https://github.com/ydah/declscope/blob/master/corpus/corpora.yml), without configuration. A nightly
 job repeats this. "All fixes" adds strict surplus and unused checks and renames
 with `qualify: always`. Passes are the runs of `--fix` until nothing is left to
@@ -83,7 +83,7 @@ fix.
 
 | Code base | Files | Crossings | Fixed | Fixed with all fixes | Passes | Invalid files | After a baseline |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| GitLab | 60,736 | 5,138 | 5,138 | 5,837 | 1 | 0 | 0 |
+| GitLab | 60,836 | 5,129 | 5,129 | 5,870 | 1 | 0 | 0 |
 | Discourse | 13,532 | 621 | 621 | 1,322 | 1 | 0 | 0 |
 | Rails | 3,611 | 1,026 | 1,026 | 1,737 | 1 | 0 | 0 |
 | Mastodon | 3,411 | 266 | 266 | 363 | 1 | 0 | 0 |
