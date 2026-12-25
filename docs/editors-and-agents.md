@@ -23,7 +23,8 @@ add-on shows the same hover. The
 `scope_of`, `can_use`, `uses_of`, `check` and `contract`. The first three take a
 path and line, or a declaration as findings name it, such as `User#token`. `check` returns
 proposed directive edits as a diff instead of writing files. For each finding it
-lists up to 20 uses in a file it was asked about and one in any other file. `scope_of` lists up to
+lists up to 20 uses in a file it was asked about and one in any other file. `notChecked` lists
+paths that are no source of the project. `scope_of` lists up to
 20 uses and `uses_of` up to 200, those that cross first. `moreUses` counts the rest. Add
 `gem "mcp", "~> 1.14"` to the Gemfile first. For example, register it with
 Claude Code.

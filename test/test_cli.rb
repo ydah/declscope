@@ -287,7 +287,11 @@ class CLITest < Minitest::Test
     assert_equal [%(  b.rb:1:24: namespace "b", descendants, not admitted), %(  d.rb:2:13: namespace "d", descendants, not admitted, also at line 3),
                   %(  a.rb:3:13: namespace "a", no relation, admitted)], cli(0, "explain", "A#work").lines(chomp: true).last(3)
     assert_equal cli(0, "explain", "a.rb:2"), cli(0, "explain", "A#work")
-    assert_includes cli(2, "explain", "A#wrk"), "no declaration A#wrk. Did you mean work?"
+    assert_includes cli(2, "explain", "A#wrk"), "no declaration A#wrk. Did you mean A#work?"
+    Dir.mktmpdir do |other|
+      File.symlink(File.realpath(@dir), link = File.join(other, "link"))
+      assert_equal cli(0, "contract", "a.rb"), cli(0, "contract", File.join(link, "a.rb"))
+    end
     assert_includes cli(2, "explain", "B#work"), "no declaration B#work. Did you mean A#work?"
     assert_includes cli(2, "explain", "a.rb"), "no declaration a.rb: give PATH:LINE[:COLUMN]"
     assert_equal cli(0, "rename", "a.rb:2:15", "job", "--diff"), cli(0, "rename", "A#work", "job", "--diff")

@@ -44,6 +44,13 @@ class MCPTest < Minitest::Test
       File.write(File.join(root, "b.rb"), "class B < A\n  def run = [#{(["work"] * 30).join(", ")}]\nend\n")
       brief = ->(file) { call.call("check", { files: [file] })["findings"].first.then { |d| [d["related"].size, d["moreUses"]] } }
       assert_equal [[20, 10], [1, 29]], [brief.call("b.rb"), brief.call("a.rb")]
+      names = ->(files) { call.call("check", { files: }).then { |d| [d["findings"].size, d["notChecked"]] } }
+      Dir.mktmpdir do |other|
+        File.symlink(root, link = File.join(other, "link"))
+        assert_equal [[1, nil]] * 2, [names.call([File.join(link, "b.rb")]), names.call([link])]
+        assert_equal "a.rb:2:15", call.call("scope_of", { path: File.join(link, "a.rb"), line: 2 })["location"]
+      end
+      assert_equal [[1, nil], [0, nil], [1, %w[nope.rb notes.txt]]], [names.call(["."]), names.call(["c.rb"]), names.call(%w[nope.rb b.rb notes.txt])]
       assert_includes call.call("contract", { path: "a.rb" })["summary"], "A#work  private, used from b, crossing"
       assert_equal "class A\n  private def work = 1\nend\n", File.read(File.join(root, "a.rb"))
       File.write(File.join(root, "a.rb"), "class A\n  private def work = 1\n  def run = [#{(["work"] * 190).join(", ")}]\nend\n")

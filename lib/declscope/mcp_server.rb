@@ -27,8 +27,9 @@ module Declscope
                     LOCATION.merge(from: { type: "string", description: "The file that would use it" }), %w[from]],
       "uses_of" => ["Up to 200 uses of the declaration at a location, with evidence and whether its scope admits them",
                     LOCATION, []],
-      "check" => ["Diagnostics at the files or reached from them, with proposed directive edits as diffs",
-                  { files: { type: "array", items: { type: "string" } } }, %w[files]],
+      "check" => ["Diagnostics at the files or reached from them, with proposed directive edits as diffs. " \
+                  "notChecked lists paths that are no source of the project",
+                  { files: { type: "array", items: { type: "string" }, minItems: 1, description: "Files or directories" } }, %w[files]],
       "contract" => ["The file's private declarations, who shares them, and the private declarations of other files it uses",
                      LOCATION.slice(:path), %w[path]]
     }.freeze
