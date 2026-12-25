@@ -66,7 +66,7 @@ In an existing project, record today's findings and report only new ones.
 bundle exec declscope baseline
 ```
 
-Or skip the baseline and check only the lines a branch changes.
+Or skip the baseline and report only what a branch changes.
 
 ```sh
 bundle exec declscope --since origin/main

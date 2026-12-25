@@ -288,6 +288,31 @@ class CLITest < Minitest::Test
     assert_empty cli(0, "--since", "@{-1}")
   end
 
+  def test_since_reports_what_a_change_brings_about_elsewhere
+    git = ->(*args) { system("git", "-C", @dir, "-c", "user.name=t", "-c", "user.email=t@example.com", *args, out: File::NULL, err: File::NULL) || flunk("git #{args}") }
+    write("Gemfile", "")
+    write("a.rb", "class A\n  def odd_open = 1\n\n  def go = odd_kept\n\n  private def odd_kept = 1\nend\n")
+    write("b.rb", "class B < Middle; def run = odd_open; end\n")
+    Dir.mkdir(File.join(@dir, "old"))
+    write("old/middle.rb", "class Middle < A; def other = odd_kept; end\n")
+    git.call("init", "-q")
+    git.call("add", ".")
+    git.call("commit", "-qm", "init")
+    git.call("mv", "old", "new")
+    out = cli(3, "--since", "HEAD")
+    assert_includes out, "A#odd_kept"
+    refute_includes out, "A#odd_open"
+    git.call("commit", "-qm", "move")
+
+    write("a.rb", "class A\n  def odd_open = 1\n\n  def go = 1\n\n  private def odd_kept = 1\n  private :odd_open\nend\n")
+    out = cli(3, "--since", "HEAD")
+    assert_includes out, "A#odd_open"
+    refute_includes out, "A#odd_kept"
+    assert_empty cli(0, "dead", "--since", "HEAD")
+    write("new/middle.rb", "class Middle < A; end\n")
+    assert_includes cli(3, "dead", "--since", "HEAD"), "a.rb:6:15: nothing refers to private method A#odd_kept"
+  end
+
   def test_explain_contract_and_map
     text = cli(0, "explain", "b.rb:1:24")
     assert_includes text, "declaration: method A#work (a.rb:2:15, private)"

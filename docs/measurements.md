@@ -109,7 +109,8 @@ also reach the declarations inside it.
 
 `--since` was compared with full analyses over 128 consecutive commits: 60 of
 RuboCop, 50 of Mastodon and 18 of Discourse. It reported all 16 crossings the
-commits added, and one that was there before on a line a commit changed.
+commits added, and one that was there before on a line a commit changed. Over another 75 steps of
+one to twelve commits each in RuboCop, Mastodon and Chatwoot, it reported all 74 findings that they brought about.
 
 ## Speed
 

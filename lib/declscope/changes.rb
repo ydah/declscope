@@ -3,21 +3,26 @@
 require "open3"
 require "pathname"
 require "set"
+require "stringio"
+require_relative "project"
 
 module Declscope
-  # Lines changed since a git revision, by project-relative path.
+  # Lines changed since a git revision, by project-relative path, and what the files were.
   class Changes
     ALL = :all
+    SOURCES = [*Project::RUBY_FILES, *Project::TEMPLATES].freeze
+    private_constant :SOURCES
 
     def initialize(root, revision)
       raise ArgumentError, "--since: bad revision '#{revision}'" if revision.start_with?("-")
 
       top = git(root, "rev-parse", "--show-toplevel").strip
       @prefix = Pathname.new(File.realpath(root)).relative_path_from(File.realpath(top.force_encoding(Encoding::UTF_8))).to_s
+      @root, @from = root, fork(root, revision)
       @lines = Hash.new { |h, k| h[k] = Set.new }
       path = nil
       git(root, "diff", "--unified=0", "--inter-hunk-context=0", "--no-color", "--no-ext-diff", "--no-textconv", "--text",
-          "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", fork(root, revision), "--", ".").each_line do |line|
+          "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", @from, "--", ".").each_line do |line|
         case line
         # Git ends a name that has a space with a tab, and quotes one that has a quote or a backslash.
         when %r{\A\+\+\+ (?:b/(.*?)\t?|"b/(.*)"\t?|/dev/null)$}
@@ -42,6 +47,22 @@ module Declscope
       lines == ALL || lines&.include?(line) || false
     end
 
+    # The contents that changed files had, by path. A new file had none.
+    def before
+      files = @lines.select { |_, lines| lines == ALL }.transform_values { "" }
+      raw = git(@root, "diff", "--raw", "-z", "--no-abbrev", "--no-ext-diff", "--no-renames", @from, "--", ".")
+      blobs = raw.split("\0").each_slice(2).to_h { |status, path| [relative(path), status.split.values_at(0, 2)] }
+      files.merge!(blobs.transform_values { "" })
+      blobs = blobs.select { |path, (mode, _)| mode.start_with?(":100") && (File.extname(path).empty? || SOURCES.include?(File.extname(path))) }
+      out = StringIO.new(git(@root, "cat-file", "--batch", stdin_data: blobs.map { |_, (_, blob)| "#{blob}\n" }.join))
+      blobs.each_key do |path|
+        size = out.gets.split.last.to_i
+        files[path] = out.read(size)
+        out.getc
+      end
+      files
+    end
+
     # A finding is new if its own line or any related use changed.
     def touches?(finding)
       touched?(finding.path, finding.line) || finding.related.any? { |u| touched?(u[:path], u[:line]) }
@@ -62,8 +83,8 @@ module Declscope
     end
 
     # The output as bytes, since a changed file may be an image.
-    def git(root, *args)
-      out, err, status = Open3.capture3("git", "-C", root, "-c", "core.quotePath=false", *args, binmode: true)
+    def git(root, *args, **)
+      out, err, status = Open3.capture3("git", "-C", root, "-c", "core.quotePath=false", "-c", "diff.relative=false", *args, binmode: true, **)
       raise ArgumentError, "--since: #{err.force_encoding(Encoding::UTF_8).scrub.strip}" unless status.success?
 
       out

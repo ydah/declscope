@@ -145,6 +145,13 @@ module Declscope
       "#{outside.join(', ')} may also define or use #{decl.name} or #{name}" if outside.any?
     end
 
+    # The analysis of an earlier state, for a comparison of the findings.
+    def before(project)
+      return Analysis.new(project, baseline: @baseline, fixes: false, shrink: @shrink, dead: @dead) if @shrink || @dead || !@baseline
+
+      dup.detach.update(project)
+    end
+
     protected
 
     def detach
