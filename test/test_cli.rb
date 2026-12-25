@@ -38,6 +38,14 @@ class CLITest < Minitest::Test
     cli(0)
   end
 
+  def test_text_has_one_line_for_each_file_that_uses_a_declaration
+    write("b.rb", "class B < A\n  def run = work + work\n  def go = work\n  def do = work\nend\n")
+    write("c.rb", "class C < A\n  def run = work\n  def go = work\nend\n")
+    uses = cli(3).lines.grep(/used here/).map { |line| line.delete("\t").chomp }
+    assert_equal ['b.rb:2:13: used here, in namespace "b", also at lines 3, 4', 'c.rb:2:13: used here, in namespace "c", also at line 3'], uses
+    assert_equal 6, JSON.parse(cli(3, "--format", "json").lines.first)["findings"].first["related"].size
+  end
+
   def test_rename
     before = File.read(File.join(@dir, "a.rb"))
     assert_includes cli(0, "rename", "b.rb:1:28", "task", "--diff"), "+  private def task = 1"
@@ -57,6 +65,7 @@ class CLITest < Minitest::Test
     cli(2, "--diff")
     cli(2, "--format", "xml")
     assert_includes cli(2, "missing.rb"), "no such command, file or directory: missing.rb"
+    assert_includes cli(2, "chek", "a.rb"), "no such command, file or directory: chek\nDid you mean?  check\n"
     write("bad.rb", "class (")
     assert_includes cli(1, "a.rb"), "bad.rb"
     out = cli(3, "--allow-errors")
@@ -72,7 +81,7 @@ class CLITest < Minitest::Test
 
   def test_ends_quietly_when_its_reader_has_gone
     write("b.rb", "class B < A\n  def run\n#{"    work\n" * 2000}  end\nend\n")
-    Open3.popen3(RbConfig.ruby, EXE, chdir: @dir) do |_, out, err, process|
+    Open3.popen3(RbConfig.ruby, EXE, "--format", "json", chdir: @dir) do |_, out, err, process|
       out.close
       assert_empty err.read
       assert_equal Signal.list["PIPE"], process.value.termsig

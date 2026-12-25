@@ -35,9 +35,16 @@ module Declscope
     def text(findings)
       findings.map do |d|
         lines = ["#{d.path}:#{d.line}:#{d.column}: #{d.message}"]
-        d.related.each { |u| lines << "#{u[:path]}:#{u[:line]}:#{u[:column]}: \t#{u[:message]}" }
+        d.related.group_by { |u| u[:path] }.each_value { |uses| lines << uses_in_file(uses) }
         lines.join("\n")
       end.join("\n")
+    end
+
+    def uses_in_file(uses)
+      first = uses.first
+      others = uses.map { |u| u[:line] }.uniq - [first[:line]]
+      also = ", also at line#{"s" if others.size > 1} #{others.join(", ")}" unless others.empty?
+      "#{first[:path]}:#{first[:line]}:#{first[:column]}: \t#{first[:message]}#{also}"
     end
 
     def github(d)

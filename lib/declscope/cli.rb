@@ -129,7 +129,8 @@ module Declscope
       paths = (argv.empty? ? ["."] : argv).map do |path|
         File.realpath(path)
       rescue Errno::ENOENT
-        raise ArgumentError, "no such command, file or directory: #{path}"
+        near = DidYouMean::SpellChecker.new(dictionary: COMMANDS).correct(path).first if defined?(DidYouMean)
+        raise ArgumentError, "no such command, file or directory: #{path}#{"\nDid you mean?  #{near}" if near}"
       end
       @changes = Changes.new(@project.root, @since) if @since
       paths
