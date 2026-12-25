@@ -77,20 +77,7 @@ module Declscope
 
       @subject = nil
       @identity = reading.identity
-      dir = directory
-      config.dig("tests", "roots").each do |from, targets|
-        next unless dir == from || dir.start_with?("#{from}/")
-
-        suffix = dir.delete_prefix(from).delete_prefix("/")
-        targets.each do |target|
-          candidate = File.join(target, suffix, "#{namespace}.rb").delete_prefix("./")
-          if subjects.key?(candidate)
-            self.subject = subjects[candidate]
-            return
-          end
-        end
-      end
-      self.subject = subjects[File.join(dir, "#{namespace}.rb").delete_prefix("./")]
+      self.subject = subjects[subject_paths.find { |path| subjects.key?(path) }]
     end
 
     # Take the place of an earlier reading of this file. False if its namespace is another,
@@ -118,6 +105,19 @@ module Declscope
     end
 
     private
+
+    # Where the code that a test is about may be, best first.
+    def subject_paths
+      @subject_paths ||= begin
+        dirs = config.dig("tests", "roots").flat_map do |from, targets|
+          next [] unless directory == from || directory.start_with?("#{from}/")
+
+          suffix = directory.delete_prefix(from).delete_prefix("/")
+          targets.map { |target| File.join(target, suffix) }
+        end
+        [*dirs, directory].map { |dir| File.join(dir, "#{reading.identity.last}.rb").delete_prefix("./") }
+      end
+    end
 
     def read
       @result = Prism.parse(content, filepath: path, version: "latest")

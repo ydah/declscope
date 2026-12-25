@@ -113,13 +113,13 @@ commits added, and one that was there before on a line a commit changed.
 
 ## Speed
 
-Measured on 2026-12-24. "Edit" is one changed file in a process that has the
+Measured on 2026-12-24, the edit on GitLab on 2026-12-25. "Edit" is one changed file in a process that has the
 project in memory, with fixes verified.
 
 | Project | Cold, fixes verified | Unchanged | Edit, median |
 | --- | ---: | ---: | ---: |
 | Mastodon `app/` and `lib/` | 0.8 s | 26 ms | 39 ms |
-| GitLab | 25 s | 0.7 s to 1.1 s | 1.3 s to 1.4 s |
+| GitLab | 25 s | 0.7 s to 1.1 s | 0.9 s |
 
 `declscope check FILE --format json` through `declscope server`, from process
 start to exit, took 78 ms after an edit on Mastodon at the median of ten and
