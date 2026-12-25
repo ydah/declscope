@@ -194,7 +194,7 @@ module Declscope
           # A directory or perhaps a script.
           next true unless name.include?(".")
 
-          File.lstat(File.join(dir, name)).directory?
+          File.directory?(path = File.join(dir, name)) && !File.symlink?(path)
         end
         listing.children = listing.names.map do |name|
           Child.new(name, File.join(dir, name), within == "." ? name : "#{within}/#{name}", source?(name), template?(name))
@@ -286,6 +286,9 @@ module Declscope
         elsif stat.file? && (child.source || script?(name, path, stat))
           yield path, relative, child.template, stat
         end
+      rescue Errno::ENOENT, Errno::ENOTDIR
+        # An editor or git removed it after the listing.
+        raise if File.exist?(path)
       end
       @unsaved.fetch(within, []).each do |relative|
         name = File.basename(relative)
