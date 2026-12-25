@@ -68,6 +68,18 @@ module Declscope
       touched?(finding.path, finding.line) || finding.related.any? { |u| touched?(u[:path], u[:line]) }
     end
 
+    # The finding at the use that changed, if its declaration did not. Reviews show only findings at changed lines.
+    def place(finding)
+      return finding if touched?(finding.path, finding.line)
+
+      use = finding.related.find { |u| touched?(u[:path], u[:line]) } or return finding
+      finding.dup.tap do |moved|
+        moved.path, moved.line, moved.column = use.values_at(:path, :line, :column)
+        moved.message = "#{finding.message}. Declared at #{finding.path}:#{finding.line}"
+        moved.edits = []
+      end
+    end
+
     private
 
     # Where the current branch left the revision, whose own later changes are not the branch's. An older revision
@@ -85,9 +97,11 @@ module Declscope
     # The output as bytes, since a changed file may be an image.
     def git(root, *args, **)
       out, err, status = Open3.capture3("git", "-C", root, "-c", "core.quotePath=false", "-c", "diff.relative=false", *args, binmode: true, **)
-      raise ArgumentError, "--since: #{err.force_encoding(Encoding::UTF_8).scrub.strip}" unless status.success?
+      return out if status.success?
 
-      out
+      shallow = args.first != "rev-parse" && git(root, "rev-parse", "--is-shallow-repository").strip == "true"
+      hint = "\nThis clone lacks older commits. Fetch more of them, such as fetch-depth: 2 for --since HEAD^ in GitHub Actions" if shallow
+      raise ArgumentError, "--since: #{err.force_encoding(Encoding::UTF_8).scrub.strip}#{hint}"
     end
   end
 end

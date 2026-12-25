@@ -39,12 +39,39 @@ JSON output is `{"version": 1, "findings": [...]}`. A finding about a declaratio
 carries `declaration`, `scope`, `needs` and `evidence`. [output.schema.json](output.schema.json)
 describes version 1, which only gains optional properties.
 
+With `--since`, `github`, `sarif`, `gitlab` and `rdjson` place a finding at the use that changed if its
+declaration did not, since reviews show only changed lines.
+
 Text output has one line for each file that uses the declaration, with the lines of further uses
 at its end. It ends with the number of findings, on standard error. JSON lists every use in full.
 
 Exit statuses are 0 for success, 1 for a read or parse failure, 2 for usage
 or configuration errors, and 3 for findings remaining after any requested fixes.
 Survey and inspect succeed regardless of finding counts.
+
+## Pull requests
+
+GitHub Actions checks out the merge of a pull request, whose first parent is the target branch.
+This reports what the pull request changes as annotations, and fetches no more history than that.
+
+```yaml
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  declscope:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+      - run: bundle exec declscope --since HEAD^ --format github
+```
 
 ## Namespaces and directives
 

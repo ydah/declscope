@@ -343,8 +343,19 @@ module Declscope
     def count(items, noun) = "#{items.size} #{noun}#{"s" if items.size > 1}"
 
     def display(results)
+      results = results.map { |d| @changes.place(d) } if @changes && !%w[text json].include?(@format)
+      results = results.map { |d| Report.below(prefix, d) } if %w[github gitlab sarif].include?(@format) && prefix
       output = Report.render(@format, results)
       puts output unless output.empty?
+    end
+
+    # The project's directory in the repository that GitHub Actions or GitLab CI checked out, unless it is the top.
+    def prefix
+      top = ENV["GITHUB_WORKSPACE"] || ENV.fetch("CI_PROJECT_DIR", nil)
+      return unless top && File.directory?(top)
+
+      dir = Project.relative(@project.root, File.realpath(top))
+      dir unless dir == "." || dir.start_with?("/")
     end
   end
 end

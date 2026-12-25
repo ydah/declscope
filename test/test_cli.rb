@@ -288,6 +288,43 @@ class CLITest < Minitest::Test
     assert_empty cli(0, "--since", "@{-1}")
   end
 
+  def test_formats_for_reviews_point_at_changed_lines
+    write("Gemfile", "")
+    write("b.rb", "class B < A; end\n")
+    assert system("git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm x", chdir: @dir)
+    write("b.rb", "class B < A\n  def run = work\nend\n")
+    run = ->(env, *args) { Open3.capture3(env, RbConfig.ruby, EXE, "--format", *args, chdir: @dir).first }
+    none = { "GITHUB_WORKSPACE" => nil, "CI_PROJECT_DIR" => nil }
+    assert_match(/\A::error file=a\.rb,line=2,/, run.call(none, "github"))
+    out = run.call(none, "github", "--since", "HEAD")
+    assert_match(/\A::error file=b\.rb,line=2,col=13,.*Declared at a\.rb:2$/, out)
+    location = JSON.parse(run.call(none, "rdjson", "--since", "HEAD")).dig("diagnostics", 0, "location")
+    assert_equal ["b.rb", 2], [location["path"], location.dig("range", "start", "line")]
+    assert_equal "a.rb", JSON.parse(run.call(none, "json", "--since", "HEAD")).dig("findings", 0, "path")
+
+    within = File.join(File.basename(File.realpath(@dir)), "b.rb")
+    assert_includes run.call(none.merge("GITHUB_WORKSPACE" => File.dirname(@dir)), "github", "--since", "HEAD"), "file=#{within},"
+    quality = run.call(none.merge("CI_PROJECT_DIR" => File.dirname(@dir)), "gitlab", "--since", "HEAD")
+    assert_equal within, JSON.parse(quality).dig(0, "location", "path")
+  end
+
+  def test_since_in_a_clone_without_history
+    git = ->(dir, *args) { system("git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", *args, out: File::NULL, err: File::NULL) || flunk("git #{args}") }
+    write("Gemfile", "")
+    git.call(@dir, "init", "-q")
+    git.call(@dir, "add", ".")
+    git.call(@dir, "commit", "-qm", "init")
+    write("c.rb", "class C < A; def call = work; end\n")
+    git.call(@dir, "add", ".")
+    git.call(@dir, "commit", "-qm", "use")
+    Dir.mktmpdir do |clones|
+      [1, 2].each { |depth| git.call(clones, "clone", "-q", "--depth", depth.to_s, "file://#{@dir}", depth.to_s) }
+      results = [1, 2].map { |depth| Open3.capture3(RbConfig.ruby, EXE, "--since", "HEAD^", chdir: File.join(clones, depth.to_s)) }
+      assert_includes results.first[1], "fetch-depth: 2"
+      assert_equal [2, 3], results.map { |_, _, status| status.exitstatus }
+    end
+  end
+
   def test_since_reports_what_a_change_brings_about_elsewhere
     git = ->(*args) { system("git", "-C", @dir, "-c", "user.name=t", "-c", "user.email=t@example.com", *args, out: File::NULL, err: File::NULL) || flunk("git #{args}") }
     write("Gemfile", "")
