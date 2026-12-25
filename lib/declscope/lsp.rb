@@ -36,6 +36,8 @@ module Declscope
     def handle(message)
       @lines.clear
       id, method, params = message.values_at("id", "method", "params")
+      return id && { jsonrpc: "2.0", id:, result: nil } if foreign?(params&.dig("textDocument", "uri"))
+
       result = case method
                when "initialize" then initialize_server(params)
                when "initialized" then return watch
@@ -58,7 +60,8 @@ module Declscope
                  return id && { jsonrpc: "2.0", id:, error: { code: -32_601, message: "unknown method #{method}" } }
                end
       { jsonrpc: "2.0", id:, result: }
-    rescue Error, ArgumentError, SystemCallError => e
+    rescue StandardError => e
+      log(e)
       { jsonrpc: "2.0", id:, error: { code: -32_603, message: e.message } } if id
     end
 
@@ -67,12 +70,20 @@ module Declscope
       @outdated = false
       send_changes
       @trouble = nil
-    rescue Error, ArgumentError, SystemCallError => e
+    rescue StandardError => e
+      log(e)
       show(1, e.message) unless @trouble == e.message
       @trouble = e.message
     end
 
     private
+
+    # A failure must not end the session. Editors keep what goes to standard error.
+    def log(error)
+      return if [Error, ArgumentError, SystemCallError].any? { |expected| error.is_a?(expected) }
+
+      $stderr.puts error.full_message(highlight: false)
+    end
 
     # Analyze again before the next answer, and publish once no more messages are waiting.
     # The files on disk need another look unless only the text of path changed and the client watches them.
@@ -327,7 +338,7 @@ module Declscope
 
     # LSP position of a one-based line and zero-based byte column.
     def position(path, line, column)
-      text = lines(path)[line - 1].to_s.byteslice(0, column).to_s.force_encoding(Encoding::UTF_8)
+      text = lines(path)[line - 1].to_s.byteslice(0, column).to_s.force_encoding(content(path).encoding)
       { line: line - 1, character: @utf8 ? column : text.encode(Encoding::UTF_16LE).bytesize / 2 }
     rescue EncodingError
       { line: line - 1, character: column }
@@ -348,10 +359,13 @@ module Declscope
       character
     end
 
+    # Files outside the project. Unsaved files and older versions of a file have schemes of their own.
+    def foreign?(uri) = uri && (!uri.start_with?("file:") || relative(uri).start_with?("/"))
+
     def relative(uri) = path_of(uri).delete_prefix(File.join(@workspace.root, ""))
 
     def path_of(uri)
-      path = URI.decode_uri_component(URI.parse(uri).path)
+      path = URI.decode_uri_component(uri.sub(%r{\Afile:(?://[^/]*)?}, "")[/\A[^?#]*/])
       File.exist?(path) ? File.realpath(path) : File.join(File.realpath(File.dirname(path)), File.basename(path))
     rescue SystemCallError
       path
