@@ -547,7 +547,8 @@ module Declscope
                 end
         value = name == "module_function" ? :public : name.split("_").first.to_sym
         call = Location.from(node.location) if level == :constant
-        args.each do |arg|
+        args = args.map { |arg| arg.is_a?(Prism::SplatNode) && arg.expression || arg }
+        args.flat_map { |arg| arg.is_a?(Prism::ArrayNode) ? arg.elements : [arg] }.each do |arg|
           case arg
           when Prism::DefNode then visit_def_node(arg, value, node.location)
           when Prism::SymbolNode, Prism::StringNode

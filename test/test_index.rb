@@ -523,6 +523,18 @@ class IndexTest < Minitest::Test
     refute @index.renamable?(declaration("Count", "count"), "prefix_count")
   end
 
+  def test_visibility_of_names_in_an_array
+    calls = ["private :a, :b", "private [:a, 'b']", "private %i[a b]", "private(*%i[a b])", "private(*names)"]
+    results = calls.map do |call|
+      build "class A\n  def a = 1\n  def b = 1\n  #{call}\nend"
+      %w[a b].map { |name| declaration("A", name).visibility }
+    end
+    assert_equal [%i[private private]] * 4 << %i[public public], results
+    build "class A\n  private(*attr_accessor(:a))\n  def self.b = 1\n  private_class_method %i[b]\nend"
+    found = [declaration("A", "a"), declaration("A", "a="), declaration("A", "b", :singleton)]
+    assert_equal %i[private private private], found.map(&:visibility)
+  end
+
   def test_private_class_method_below_module_function
     build <<~RUBY
       module A
