@@ -87,6 +87,6 @@ declscope warns when the locked gem falls outside the pack's versions.
 
 Runtime-generated methods, arbitrary receivers and code outside the project
 can hide references. Possible references inhibit narrowing and renames.
-When any gemspec is present, shrink checks only directories listed under
-`internal` relative to the configuration file. Treat its suggestions as
-review candidates, especially for framework entry points.
+In a directory with a gemspec, and below it, shrink checks only directories
+listed under `internal` relative to the configuration file. Treat its
+suggestions as review candidates, especially for framework entry points.

@@ -74,6 +74,9 @@ module Declscope
       if (unknown = analysis.unreferenced&.unknown&.size.to_i).positive?
         $stderr.puts "declscope: left out #{unknown} declaration#{"s" if unknown > 1} that may override a method of a gem that is not installed or not locked"
       end
+      if @command == "shrink" && (published = analysis.published.select { |file| selected?(file.path) }).any?
+        $stderr.puts "declscope: left out #{count(published, "file")} of gems, whose public methods other code may call. List directories under internal to check them"
+      end
       baseline ? record(results) : report(analysis, results)
     rescue OptionParser::ParseError, ArgumentError => e
       $stderr.puts "declscope: #{e.message}"
