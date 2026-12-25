@@ -538,13 +538,17 @@ module Declscope
           case arg
           when Prism::DefNode then visit_def_node(arg, value, node.location)
           when Prism::SymbolNode, Prism::StringNode
-            @facts.visibility(@owner, level, arg.unescaped, value, Location.from(literal_location(arg)), call)
+            side = level == :singleton && module_function?(arg.unescaped) ? :instance : level
+            @facts.visibility(@owner, side, arg.unescaped, value, Location.from(literal_location(arg)), call)
           when Prism::CallNode
             ATTRS.include?(arg.name) ? attributes(arg, value, node.location) : visit(arg)
           else visit(arg)
           end
         end
       end
+
+      # Below module_function, a method of the module itself is the one that def declares.
+      def module_function?(name) = @visibility == :module_function && !@facts.members.key?([@owner, :singleton, name])
 
       def attributes(node, visibility, start)
         node.arguments&.arguments&.each do |arg|

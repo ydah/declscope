@@ -279,6 +279,9 @@ copy of the code base, and the tests ran on the result, as for renames.
 Methods without any visible caller are not listed. A framework or generated code calls many
 of them: making them private broke 675 tests of RuboCop and 73 of Active Record.
 
+On 2026-12-25, 115 of the 6,683 methods listed in 303 code bases turned out to be private
+already, by `private_class_method :name` below `module_function`. They are no longer listed.
+
 ## Trace overhead
 
 Measured on 2026-12-20 with Ruby 4.0.10 on the Active Model test suite at the

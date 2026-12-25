@@ -522,6 +522,27 @@ class IndexTest < Minitest::Test
     refute @index.renamable?(declaration("Count", "count"), "prefix_count")
   end
 
+  def test_private_class_method_below_module_function
+    build <<~RUBY
+      module A
+        module_function
+        def run = helper
+        def helper = 1
+        private_class_method :helper
+        def self.build = 1
+        private_class_method :build
+      end
+      module B
+        def run = 1
+        def self.run = 2
+        private_class_method :run
+      end
+    RUBY
+    visibility = @index.declarations.select { |decl| decl.kind == :method }.to_h { |decl| [[decl.owner, decl.level, decl.name], decl.visibility] }
+    assert_equal({ ["A", :instance, "run"] => :public, ["A", :instance, "helper"] => :private, ["A", :singleton, "build"] => :private,
+                   ["B", :instance, "run"] => :public, ["B", :singleton, "run"] => :private }, visibility)
+  end
+
   def test_top_level_method_and_blocks
     build <<~RUBY
       def util; end
