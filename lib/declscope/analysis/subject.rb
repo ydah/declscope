@@ -25,12 +25,19 @@ module Declscope
                    Scope::SHARED
                  end
       @scope = origin ? origin.scope : default
-      @outside = uses.reject { |use| use.file.equal?(file) || home?(use.file.identity) }
+      @outside = uses.reject { |use| home?(use) }
       @outside = NONE if @outside.empty?
     end
 
-    # Whether a namespace declares it. The file whose private_constant hides a constant has a part in that.
-    def home?(identity) = identity == file.identity || (decl.hider && identity == @index.file(decl.hider)&.identity) || false
+    # Whether a use is in a namespace that declares it. The file whose private_constant hides a constant
+    # has a part in that, and so has a file that defines the same method, such as another script.
+    def home?(use)
+      identity = use.file.identity
+      use.file.equal?(file) || identity == file.identity || defined_at?(use) ||
+        (!decl.hider.nil? && identity == @index.file(decl.hider)&.identity)
+    end
+
+    def defined_at?(use) = decl.kind == :method && use.via != :super && @index.defined_in?(use.file, decl)
 
     def accesses = @accesses ||= outside.empty? ? NONE : outside.map { |use| access(use) }
     # The uses outside that the scope does not admit.
@@ -99,7 +106,7 @@ module Declscope
     def access(use)
       identity = use.file.identity
       relation = @index.relation(use.owner, holder)
-      Access.new(Subject.principal(file, identity), home?(identity), use.file.test?,
+      Access.new(Subject.principal(file, identity), home?(use), use.file.test?,
                  relation == :descendant, relation == :ancestor)
     end
 

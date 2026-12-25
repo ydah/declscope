@@ -115,9 +115,7 @@ module Declscope
                      state: finding.state == :ignored ? :exempt : finding.state, fixable: !finding.edits.empty? }
         end
         boundary = by_decl[[file.path, Rule::BOUNDARY, site.key]]
-        site.uses.group_by { |use| use.file.identity }.each do |identity, uses|
-          next if site.home?(identity)
-
+        site.uses.reject { |use| site.home?(use) }.group_by { |use| use.file.identity }.each_value do |uses|
           edges << { from: label(dir, uses.first.file), to: name, declaration: site.key,
                      uses: uses.size, kind: site.decl.kind, state: edge_state(site, uses, boundary) }
         end

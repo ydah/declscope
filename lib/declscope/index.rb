@@ -95,6 +95,11 @@ module Declscope
       dynamic ? :all : dirty
     end
 
+    # Whether a file has a definition of its own of the member.
+    def defined_in?(file, decl)
+      file.facts.members[[decl.owner, decl.level, decl.name]]&.any? { |event, _| event == :declare } || false
+    end
+
     # Modules whose structure came from a fresh snapshot.
     def runtime?(owner) = @runtime.key?(owner)
 
