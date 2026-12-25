@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require "tempfile"
 require "set"
 require_relative "rule"
 
@@ -53,6 +52,7 @@ module Declscope
 
     # others: the package and namespace of each file outside the run, whose entries stay.
     def write(targets, packages, merge:, others: [], prune: false, shrink: true)
+      require "tempfile"
       require "yaml"
       documents = targets.to_h do |path, keys|
         keys &= load(path) if prune
