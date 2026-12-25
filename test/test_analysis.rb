@@ -163,6 +163,30 @@ class AnalysisTest < Minitest::Test
     assert_equal 1, analyze("a.rb" => "class A\n  def initialize = @x = 1\nend", "b.rb" => "class A\n  def set = @x = 2\nend").size
   end
 
+  def test_executables_without_an_extension
+    Dir.mktmpdir do |root|
+      add = lambda do |path, text, mode = 0o755|
+        FileUtils.mkdir_p(File.dirname(File.join(root, path)))
+        File.write(File.join(root, path), text)
+        File.chmod(mode, File.join(root, path))
+      end
+      add.call("lib/tool.rb", "class Tool\n  private\n\n  def helper = 1\n\n  def unused = 2\nend\n", 0o644)
+      loader = "class Loader\n  def initialize = @size = 1\nend\ndef exit = Loader.new\nexit\n"
+      add.call("bin/one", "#!/usr/bin/env ruby\nTool.new.send(:helper)\n#{loader}")
+      add.call("bin/two", "#!/usr/bin/env ruby\nclass Loader\n  def size = @size\nend\nexit\n")
+      add.call("bin/console", "#!/usr/bin/env ruby\ndef reload! = 1\nIRB.start\n")
+      add.call("bin/shell", "#!/bin/sh\n# not ruby (\n")
+      add.call("LICENSE", "#!/usr/bin/env ruby (\n", 0o644)
+      project = Declscope::Project.new(root:)
+      assert_equal %w[bin/console bin/one bin/two lib/tool.rb], project.sources.map(&:path).sort
+      assert_empty Declscope::Analysis.new(project).diagnostics.map(&:message)
+      assert_equal ["Tool#unused"], Declscope::Analysis.new(project, dead: true).diagnostics.map { |d| d.message[/\S+\z/] }
+      File.write(File.join(root, "bin/one"), "#!/usr/bin/env ruby\nTool.class_eval { helper }\n")
+      add.call("bin/shell", "#!/usr/bin/env ruby\nclass Tool\n  def go = helper\nend\n")
+      assert_equal 1, Declscope::Analysis.new(Declscope::Project.new(root:)).diagnostics.size
+    end
+  end
+
   def test_top_level_methods_of_files_that_the_library_does_not_load
     code = "def find(name) = name\nfind(1)\n"
     use = "class Page\n  def show = find(1)\nend\n"

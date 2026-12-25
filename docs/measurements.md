@@ -84,12 +84,12 @@ fix.
 | Code base | Files | Crossings | Fixed | Fixed with all fixes | Passes | Invalid files | After a baseline |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | GitLab | 60,736 | 5,138 | 5,138 | 5,837 | 1 | 0 | 0 |
-| Discourse | 13,504 | 621 | 621 | 1,214 | 1 | 0 | 0 |
-| Rails | 3,582 | 1,026 | 1,026 | 1,737 | 1 | 0 | 0 |
-| Mastodon | 3,398 | 266 | 266 | 363 | 1 | 0 | 0 |
-| RuboCop | 1,814 | 368 | 368 | 420 | 1 | 0 | 0 |
-| Puma | 254 | 100 | 100 | 201 | 1 | 0 | 0 |
-| Jekyll | 173 | 13 | 13 | 56 | 1 | 0 | 0 |
+| Discourse | 13,532 | 621 | 621 | 1,322 | 1 | 0 | 0 |
+| Rails | 3,611 | 1,026 | 1,026 | 1,737 | 1 | 0 | 0 |
+| Mastodon | 3,411 | 266 | 266 | 363 | 1 | 0 | 0 |
+| RuboCop | 1,816 | 368 | 368 | 420 | 1 | 0 | 0 |
+| Puma | 258 | 100 | 100 | 220 | 1 | 0 | 0 |
+| Jekyll | 191 | 13 | 13 | 58 | 1 | 0 | 0 |
 
 On 2026-12-25 the same held for Homebrew, fastlane, Vagrant, Chatwoot, Redmine and
 Sidekiq: all 1,088 crossings were fixed in one pass, with no invalid file, and a

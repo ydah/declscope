@@ -9,7 +9,7 @@ module Declscope
   # renames of private declarations.
   class LSP
     # Files whose changes outside the editor change results.
-    WATCHED = ["**/*{#{(Project::RUBY_FILES + Project::TEMPLATES).join(',')}}", "**/{Gemfile,Rakefile}",
+    WATCHED = ["**/*{#{(Project::RUBY_FILES + Project::TEMPLATES).join(',')}}", "**/{Gemfile,Rakefile}", "**/{bin,exe}/*",
                "**/.declscope*.{yaml,yml}", "**/{Gemfile.lock,gems.locked}", "**/tmp/declscope/*.json"].freeze
 
     FIX_ALL = "source.fixAll.declscope"

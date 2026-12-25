@@ -108,9 +108,15 @@ module Declscope
     # Any object has the methods of the top level, but only of files that are loaded.
     def uses(declaration)
       uses = @uses.fetch(declaration, [])
-      return uses unless declaration.owner == "Object" && declaration.kind != :constant
-
-      uses.select { |use| declaration.file.serves?(use.file) || !use.static? || use.evidence.size > 1 }
+      file = declaration.file
+      if declaration.owner == "Object" && declaration.kind != :constant
+        uses.select { |use| file.serves?(use.file) || !use.static? || use.evidence.size > 1 }
+      elsif file.script?
+        # Two programs may each have a class of the same name.
+        uses.reject { |use| use.file.script? && use.file.path != file.path }
+      else
+        uses
+      end
     end
 
     def ancestors(owner) = @resolver.chain([owner, :instance]).map(&:first)
