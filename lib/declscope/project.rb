@@ -20,7 +20,7 @@ module Declscope
     private_constant :CONFIGS, :BASELINES
 
     # excluded: identifiers in each file the analysis leaves out, by path.
-    # failures: messages by package left out, skipped: by file left out.
+    # failures: messages by package left out, skipped: by file or unreadable directory left out.
     attr_reader :root, :sources, :paths, :excluded, :errors, :failures, :skipped, :packages
 
     def self.root = Client.root
@@ -278,7 +278,11 @@ module Declscope
         name, path, relative = child.name, child.path, child.relative
         stat = File.lstat(path)
         if stat.directory?
-          visit(path, relative, stat, config, baseline) unless name.start_with?(".") || SKIPPED.include?(name)
+          next if name.start_with?(".") || SKIPPED.include?(name)
+          # Such as the data of a database in a container, which belongs to another user.
+          next skipped[relative] = "#{relative}: no permission to read the directory" unless stat.readable? && stat.executable?
+
+          visit(path, relative, stat, config, baseline)
         elsif stat.file? && (child.source || script?(name, path, stat))
           yield path, relative, child.template, stat
         end

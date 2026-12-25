@@ -51,13 +51,13 @@ module Declscope
       workspace = @workspaces&.call(File.realpath(Project.root), @config && File.realpath(@config), @tests)
       files = workspace || Workspace.new(config: @config, tests: @tests)
       @project = files.project(allow_errors: @allow_errors)
+      @project.skipped.each_value { |message| $stderr.puts "declscope: left out #{message}" }
       return evidence(argv) if EVIDENCE.include?(@command)
 
       return rename(workspace, argv) if @command == "rename"
 
       @paths = select_paths(argv)
       @sources = @project.sources.select { |file| selected?(file.path) }
-      @project.skipped.each_value { |message| $stderr.puts "declscope: left out #{message}" }
       @project.sources.map(&:packs).uniq.flat_map(&:warnings).uniq.each { |message| $stderr.puts "declscope: #{message}" }
       baseline = @command == "baseline"
       fixes = @command == "inspect" ? :preview : [nil, "check"].include?(@command)
