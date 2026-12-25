@@ -328,6 +328,8 @@ module Declscope
       return unless site.uses.all? { |use| use.via.nil? && use.owner == decl.owner }
       # Without any caller in sight, a framework is the likely one.
       return if @index.uncertain?(decl) || site.idle? || !internal?(site.file)
+      # A library that has the overridden method may call it too.
+      return if @index.overrides_unseen?(decl)
 
       report(site, OVERPUBLIC, "#{site.label} has no visible callers outside its owner; consider making it private")
     end

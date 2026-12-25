@@ -63,6 +63,26 @@ class ShrinkTest < Minitest::Test
     end
   end
 
+  def test_an_override_of_a_method_from_a_library
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "Gemfile"), "")
+      File.write(File.join(dir, "account.rb"), <<~RUBY)
+        class Base
+          private def seen = 1
+        end
+        class Account < Base
+          include Library::Recoverable
+          def go = [unseen, seen, own]
+          def unseen = super
+          def seen = super
+          def own = 1
+        end
+      RUBY
+      out, = Open3.capture3(RbConfig.ruby, EXE, "shrink", "--format", "json", chdir: dir)
+      assert_equal %w[Account#own Account#seen], JSON.parse(out)["findings"].map { |d| d["message"][/Account#\w+/] }.sort
+    end
+  end
+
   def test_internal_calls_and_merge_without_shrink
     Dir.mktmpdir do |dir|
       File.write(File.join(dir, "a.rb"), <<~CODE)

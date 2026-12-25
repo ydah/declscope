@@ -177,6 +177,13 @@ module Declscope
     # Whether a module related to the declaring one declares the same name.
     def overrides?(decl) = decl.kind == :method && !!twin(decl)
 
+    # Whether decl calls super and no source here has the method that it overrides.
+    def overrides_unseen?(decl)
+      decl.file.facts.references.any? do |ref|
+        ref.via == :super && ref.name == decl.name && ref.owner == decl.owner && ref.level == decl.level && @resolver.resolve(ref).empty?
+      end
+    end
+
     # Uses of the methods that decl overrides. On an instance of its module they reach decl itself.
     def inherited_uses(decl)
       return [] unless decl.kind == :method
