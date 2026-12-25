@@ -32,8 +32,13 @@ module RubyLsp
         @lock.synchronize { @query = nil }
       end
 
+      # nil if the project cannot be analyzed. An error here would also end the hover of Ruby LSP itself.
+      # A file with a syntax error stays as it last was without one.
       def query
-        @lock.synchronize { @query ||= @workspace.query }
+        @lock.synchronize { @query ||= @workspace.query(allow_errors: :stale) }
+      rescue ::Declscope::Error, ArgumentError, SystemCallError => e
+        $stderr.puts "declscope: #{e.message}"
+        nil
       end
 
       def create_hover_listener(response_builder, _node_context, dispatcher)

@@ -20,7 +20,7 @@ module RubyLsp
       # Ruby LSP does not pass the document URI to hover listeners, so the file is found by its contents.
       # An unsaved buffer matches no file and gets no hover.
       def show(location)
-        query = @addon.query
+        query = @addon.query or return
         content = location.source_lines.join.b
         file = query.analysis.sources.find do |source|
           source.content.bytesize == content.bytesize && source.content.b == content
