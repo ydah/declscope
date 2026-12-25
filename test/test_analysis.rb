@@ -163,6 +163,24 @@ class AnalysisTest < Minitest::Test
     assert_equal 1, analyze("a.rb" => "class A\n  def initialize = @x = 1\nend", "b.rb" => "class A\n  def set = @x = 2\nend").size
   end
 
+  def test_top_level_methods_of_files_that_the_library_does_not_load
+    code = "def find(name) = name\nfind(1)\n"
+    use = "class Page\n  def show = find(1)\nend\n"
+    reported = lambda do |declared, used|
+      Dir.mktmpdir do |root|
+        { declared => code, used => use }.each do |path, text|
+          FileUtils.mkdir_p(File.dirname(File.join(root, path)))
+          File.write(File.join(root, path), text)
+        end
+        Declscope::Analysis.new(Declscope::Project.new(root:)).diagnostics.size
+      end
+    end
+    { "Rakefile" => "lib/page.rb", "lib/tasks/s3.rake" => "app/page.rb", "script/import.rb" => "lib/page.rb",
+      "spec/find_spec.rb" => "lib/page.rb", "a/test/helper.rb" => "a/lib/page.rb" }.each { |pair| assert_equal 0, reported.call(*pair), pair }
+    { "Rakefile" => "lib/tasks/page.rake", "lib/globals.rb" => "script/page.rb", "find.rb" => "lib/page.rb", "script/import.rb" => "script/a/page.rb",
+      "a/spec/spec_helper.rb" => "spec/page_spec.rb" }.each { |pair| assert_equal 1, reported.call(*pair), pair }
+  end
+
   def test_a_directive_on_private_constant_leaves_the_body_of_the_class_alone
     files = { "a.rb" => "class A\n  class Low\n    private def go = @go = 1\n    def run = go\n  end\n  private_constant :Low\nend",
               "b.rb" => "class A; X = Low.new.run; end" }

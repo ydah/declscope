@@ -7,6 +7,9 @@ require_relative "index"
 
 module Declscope
   class Source
+    LIBRARY = %r{(?:\A|/)(?:lib|app|config)/}
+    TESTS = %r{(?:\A|/)(?:tests?|spec)/}
+    private_constant :LIBRARY, :TESTS
     # The byte order mark that some editors put at the start of a file.
     BOM = "\xEF\xBB\xBF".b.freeze
     # What reading one file yields. It holds plain data, so a worker process can send it back.
@@ -46,6 +49,19 @@ module Declscope
     def namespace = identity.last
     def directory = @directory ||= File.dirname(path)
     def core? = namespace.empty?
+
+    # Whether code in another file can run together with the top level of this one. Rakefiles, tests
+    # and scripts load the library, which does not load them.
+    def serves?(other)
+      return other.rake? if rake?
+      return other.testing? if testing?
+
+      path.match?(LIBRARY) || !path.include?("/") || other.path.start_with?(path[%r{\A[^/]+/}])
+    end
+
+    # Whether it is a test or stands beside them, as a helper does.
+    def testing? = test? || path.match?(TESTS)
+    def rake? = path.end_with?(".rake") || File.basename(path) == "Rakefile"
 
     def with_content(text)
       copy = Source.new(root, path, text, config, test?, config_paths, packs)

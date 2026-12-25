@@ -84,12 +84,12 @@ fix.
 | Code base | Files | Crossings | Fixed | Fixed with all fixes | Passes | Invalid files | After a baseline |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | GitLab | 60,736 | 5,138 | 5,138 | 5,837 | 1 | 0 | 0 |
-| Discourse | 13,504 | 628 | 628 | 1,221 | 1 | 0 | 0 |
+| Discourse | 13,504 | 621 | 621 | 1,214 | 1 | 0 | 0 |
 | Rails | 3,582 | 1,026 | 1,026 | 1,737 | 1 | 0 | 0 |
 | Mastodon | 3,398 | 266 | 266 | 363 | 1 | 0 | 0 |
 | RuboCop | 1,814 | 368 | 368 | 420 | 1 | 0 | 0 |
 | Puma | 254 | 100 | 100 | 201 | 1 | 0 | 0 |
-| Jekyll | 173 | 15 | 15 | 58 | 1 | 0 | 0 |
+| Jekyll | 173 | 13 | 13 | 56 | 1 | 0 | 0 |
 
 On 2026-12-25 the same held for Homebrew, fastlane, Vagrant, Chatwoot, Redmine and
 Sidekiq: all 1,088 crossings were fixed in one pass, with no invalid file, and a
@@ -362,6 +362,10 @@ In the last sample, one wrong report joins two example programs that each define
 `Transmitter`. The other two were uses in a file that defines the same method itself, as
 alternative implementations and separate scripts do. Of 8,412 crossings in 303 code bases, 62
 were like that. They are no longer reported, nor is the one of `Paperclip::LazyThumbnail`.
+
+A look at each kind of crossing then found 13 reports that took a call in other code, such as
+`find` in a page object, for a method at the top level of a Rakefile, a test or a script. They
+are gone too, with one that was right: Einhorn calls a method that an example program defines.
 
 On Active Model, the trace recorded during its tests confirmed 7 of the 21
 static boundary findings and contradicted none. It also showed 26 crossings
