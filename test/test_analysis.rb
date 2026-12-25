@@ -176,6 +176,7 @@ class AnalysisTest < Minitest::Test
       add.call("bin/two", "#!/usr/bin/env ruby\nclass Loader\n  def size = @size\nend\nexit\n")
       add.call("bin/console", "#!/usr/bin/env ruby\ndef reload! = 1\nIRB.start\n")
       add.call("bin/shell", "#!/bin/sh\n# not ruby (\n")
+      add.call("bin/secret", "", 0o111)
       add.call("LICENSE", "#!/usr/bin/env ruby (\n", 0o644)
       project = Declscope::Project.new(root:)
       assert_equal %w[bin/console bin/one bin/two lib/tool.rb], project.sources.map(&:path).sort
