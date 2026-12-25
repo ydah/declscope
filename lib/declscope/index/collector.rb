@@ -424,7 +424,9 @@ module Declscope
 
       def use(kind, name, location, level = @level, via = nil)
         name = name.is_a?(Symbol) ? name.name : -name
-        return @facts.possible_use(name) if @unknown
+        # A constant is looked up in the modules around it, whatever self is. Code outside them cannot
+        # reach a private one, and tests have many such blocks.
+        return @facts.possible_use(name) if @unknown && (kind != :constant || @nesting.empty?)
 
         @facts.use(kind, @owner, name, level, via, kind == :constant ? @nesting : nil, location)
       end

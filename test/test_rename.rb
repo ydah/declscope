@@ -61,6 +61,12 @@ class RenameTest < Minitest::Test
     assert_kind_of String, rename("known", "found", "client.rb" => code, "sub.rb" => opened)
   end
 
+  def test_a_constant_in_a_block_is_the_one_of_the_modules_around_it
+    code = "class Client\n  LIMIT = 3\n  private_constant :LIMIT\n  def read = LIMIT\nend\n"
+    block = "class Sub < Client\n  scope :few, -> { limit(LIMIT) }\n  sig { returns(LIMIT) }\nend\n"
+    assert_equal 2, rename("LIMIT", "BOUND", "client.rb" => code, "sub.rb" => block).values.join.scan(/\(BOUND\)/).size
+  end
+
   def test_a_variable_that_module_functions_share_with_the_module_is_not_renamed
     [["module_function", "def read(key) = @seen[key]"], ["", "def read(key) = @seen[key]\n  module_function :read"],
      ["", "module_function def read(key) = @seen[key]"], ["extend self", "def read(key) = @seen[key]"]].each do |first, read|
