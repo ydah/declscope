@@ -25,20 +25,24 @@ module Declscope
       # [:declare, declaration, initializer] or [:visibility, value, location, call]. call is the
       # location of a private_constant and its like.
       attr_reader :modules, :edges, :members, :references, :possible, :reserved, :dynamic, :blocked, :claims,
-                  :names, :owners, :prefixes
+                  :names, :owners, :prefixes, :compact
 
       # Most files leave some of these empty.
       NO_NAMES = Set.new.freeze
       NO_MEMBERS = {}.freeze
-      private_constant :NO_NAMES, :NO_MEMBERS
+      NO_COMPACT = [].freeze
+      private_constant :NO_NAMES, :NO_MEMBERS, :NO_COMPACT
 
-      def self.collect(file)
-        facts = new
+      def self.collect(file, naming = nil)
+        facts = new(naming)
         Collector.new(facts, file).visit(file.result.value)
         facts.finish
       end
 
-      def initialize
+      # naming: see compact_name.
+      def initialize(naming = nil)
+        @naming = naming
+        @compact = NO_COMPACT
         @modules, @edges, @claims = [], [], []
         @members = {}
         @references = {}
@@ -55,11 +59,28 @@ module Declscope
         @possible, @reserved, @dynamic, @blocked, @prefixes =
           [@possible, @reserved, @dynamic, @blocked, @prefixes].map { |names| names.empty? ? NO_NAMES : names }
         @members = NO_MEMBERS if @members.empty?
+        @naming = nil
         self
       end
 
       # The part that shapes ancestor chains.
       def structure = [modules, edges]
+
+      # The full name of A::B in class A::B inside other modules. Which A it is depends on other files,
+      # so naming tells. Without it the name counts from the top level.
+      def compact_name(nesting, raw)
+        name = -(@naming&.call(nesting, raw) || raw)
+        @compact += [[nesting, raw, name]]
+        name
+      end
+
+      # What gives the same names as here to another version of the file.
+      def naming
+        return if compact.empty?
+
+        names = compact.to_h { |nesting, raw, name| [[nesting, raw], name] }
+        ->(nesting, raw) { names[[nesting, raw]] }
+      end
 
       def define_module(name, kind) = @modules << [name, kind]
       def inherit(owner, kind, raw, parents) = @edges << [owner, kind, raw, parents]
