@@ -57,9 +57,16 @@ module Declscope
         qualify << [label, *(q[:asked] ? q.values_at(:reported, :baselined, :exempt) : %w[- - -]),
                     worst ? "#{worst[:namespace]} #{worst[:failing]} of #{worst[:targets]}" : "-"]
       end
-      sections << "## Packages — boundary" << table([*%w[package reported baselined declared], "largest crossing"], boundary)
-      sections << "## Packages — qualify" << table([*%w[package reported baselined exempt], "worst namespace"], qualify)
+      sections << "## Packages — boundary" << packages([*%w[package reported baselined declared], "largest crossing"], boundary)
+      sections << "## Packages — qualify" << packages([*%w[package reported baselined exempt], "worst namespace"], qualify)
       sections.join("\n\n")
+    end
+
+    # A large project has hundreds of packages with nothing to tell.
+    def packages(headers, rows)
+      empty, shown = rows.partition { |_, *cells| cells.all? { |cell| ["-", 0].include?(cell) } }
+      note = "#{empty.size} package#{"s" if empty.size > 1} with nothing to show." unless empty.empty?
+      [(table(headers, shown) unless shown.empty?), note].compact.join("\n\n")
     end
 
     def inspect_markdown(pkg)
