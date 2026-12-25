@@ -32,6 +32,15 @@ class RenameTest < Minitest::Test
     assert_empty changes(code)
   end
 
+  def test_a_method_that_code_in_a_string_names_is_not_renamed
+    code = "class Client\n  def read = known?(1)\n\n  private\n\n  def known?(x) = x\nend\n"
+    other = "Other.class_eval <<~CODE\n  def go(client, clients) = %s\nCODE\n"
+    ["client.send(:known?, 1)", "clients.map(&:known?)", "client.known?(1)"].each do |call|
+      assert_kind_of String, rename("known?", "seen?", "client.rb" => code, "other.rb" => format(other, call)), call
+    end
+    assert_kind_of Hash, rename("known?", "seen?", "client.rb" => code, "other.rb" => format(other, "client.read"))
+  end
+
   def test_a_variable_that_module_functions_share_with_the_module_is_not_renamed
     [["module_function", "def read(key) = @seen[key]"], ["", "def read(key) = @seen[key]\n  module_function :read"],
      ["", "module_function def read(key) = @seen[key]"], ["extend self", "def read(key) = @seen[key]"]].each do |first, read|
