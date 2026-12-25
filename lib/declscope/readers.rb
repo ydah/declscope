@@ -33,19 +33,20 @@ module Declscope
       open = pipes.to_h { |reader, _| [reader, nil] }
       until open.empty?
         IO.select(open.keys).first.each do |reader|
-          index = reader.read(8)&.unpack1("Q")
-          next open.delete(reader) unless index
+          index, size = reader.read(16)&.unpack("QQ")
+          data = reader.read(size) if size
+          next open.delete(reader) unless data && data.bytesize == size
 
           # Frozen loading also shares equal strings between files.
-          loaded[index] = Marshal.load(reader.read(reader.read(8).unpack1("Q")), freeze: true)
+          loaded[index] = Marshal.load(data, freeze: true)
         end
       end
       pipes.each do |reader, pid|
         reader.close
         Process.wait(pid)
-        raise Error, "a reader process stopped early" unless Process.last_status.success?
       end
-      loaded.flatten(1)
+      # A process that the system or a fault in Ruby stopped leaves its files to this one.
+      loaded.each_with_index.flat_map { |readings, index| readings || batches[index].map { |args| attempt(args) } }
     end
 
     def fork_reader(batches, worker, workers)

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "minitest/autorun"
+require "minitest/mock"
 require "tmpdir"
 require "fileutils"
 require "declscope/workspace"
@@ -285,6 +286,12 @@ class WorkspaceTest < Minitest::Test
       end
       assert_equal 1, results.uniq.size
       refute_empty results.first.first
+      parent = Process.pid
+      stopping = ->(args) { Process.pid != parent && args[1] == "file7.rb" ? exit!(1) : Declscope::Source.read(*args) }
+      ENV["DECLSCOPE_WORKERS"] = "3"
+      Declscope::Readers.stub(:attempt, stopping) do
+        assert_equal results.first, outcome(Declscope::Analysis.new(Declscope::Project.new(root:), fixes: :directives))
+      end
       File.write(File.join(root, "broken.rb"), "class")
       ENV["DECLSCOPE_WORKERS"] = "3"
       assert_match(/broken.rb:1/, assert_raises(Declscope::Error) { Declscope::Project.new(root:) }.message)
