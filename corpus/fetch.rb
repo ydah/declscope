@@ -5,7 +5,8 @@
 require "fileutils"
 require "yaml"
 
-PATTERNS = %w[*.rb *.rake *.ru *.gemspec *.jbuilder *.erb *.haml *.slim *.rhtml Gemfile Gemfile.lock Rakefile].freeze
+# The first two take files without an extension, which may be scripts.
+PATTERNS = %w[* !*.* *.rb *.rake *.ru *.gemspec *.jbuilder *.erb *.haml *.slim *.rhtml Gemfile Gemfile.lock Rakefile].freeze
 
 dir = File.expand_path(ARGV.shift || abort("usage: ruby corpus/fetch.rb DIR [NAME...]"))
 corpora = YAML.safe_load_file(File.join(__dir__, "corpora.yml"))

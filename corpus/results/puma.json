@@ -1,5 +1,5 @@
 {
-  "files": 254,
+  "files": 258,
   "rules": {
     "boundary": 100
   },
@@ -11,7 +11,7 @@
     "invalid": 0
   },
   "all_fixes": {
-    "fixable": 201,
+    "fixable": 220,
     "passes": 1,
     "left_fixable": 0,
     "new": 0,

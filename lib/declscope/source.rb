@@ -53,6 +53,7 @@ module Declscope
     # Whether code in another file can run together with the top level of this one. Rakefiles, tests
     # and scripts load the library, which does not load them.
     def serves?(other)
+      return path == other.path if script?
       return other.rake? if rake?
       return other.testing? if testing?
 
@@ -61,6 +62,8 @@ module Declscope
 
     # Whether it is a test or stands beside them, as a helper does.
     def testing? = test? || path.match?(TESTS)
+    # An executable without an extension, which is a program of its own.
+    def script? = @script.nil? ? @script = !File.basename(path).match?(/\.|\A(?:Gem|Rake)file\z/) : @script
     def rake? = path.end_with?(".rake") || File.basename(path) == "Rakefile"
 
     def with_content(text)

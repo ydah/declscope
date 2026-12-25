@@ -168,6 +168,8 @@ module Declscope
         listing.names = Dir.children(dir, encoding: Encoding::UTF_8).sort.select do |name|
           next true if source?(name) || name.start_with?(".declscope")
           next if name.start_with?(".") || SKIPPED.include?(name)
+          # A directory or perhaps a script.
+          next true unless name.include?(".")
 
           File.lstat(File.join(dir, name)).directory?
         end
@@ -178,6 +180,11 @@ module Declscope
     def source?(name)
       extension = File.extname(name)
       TEMPLATES.include?(extension) || RUBY_FILES.include?(extension) || %w[Gemfile Rakefile].include?(name)
+    end
+
+    # An executable such as bin/setup, which only its first line tells to be Ruby.
+    def script?(name, path, stat)
+      !name.include?(".") && stat.executable? && File.binread(path, 100).to_s.match?(/\A#!.*\bruby/n)
     end
 
     def discover(dir, names, stem)
@@ -251,7 +258,7 @@ module Declscope
         relative = within == "." ? name : "#{within}/#{name}"
         if stat.directory?
           visit(path, relative, stat, config, baseline) unless name.start_with?(".") || SKIPPED.include?(name)
-        elsif stat.file? && source?(name)
+        elsif stat.file? && (source?(name) || script?(name, path, stat))
           yield path, relative, TEMPLATES.include?(File.extname(name)), stat
         end
       end

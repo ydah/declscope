@@ -62,6 +62,9 @@ directive on the `private_constant` that names it in the same file. If that call
 another file, the namespace of that file may use the constant too.
 Likewise, a file that defines the same method itself uses its own definition.
 
+Executables without an extension, such as `bin/setup`, are read if their first line names Ruby.
+Each is a program of its own: two of them may define the same class.
+
 A method at the top level of a Rakefile counts as used only in Rakefiles, one in a test
 directory only in tests, and one in a script only below the same top directory. Those in `lib`,
 `app`, `config` or the root count everywhere.

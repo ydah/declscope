@@ -55,6 +55,8 @@ module Declscope
 
     # Where the bake command finds its tasks, which are methods at the top level.
     TASKS = %r{(?:\A|/)bake(?:/|\.rb\z)}
+    # A person calls the methods that such a script defines.
+    CONSOLE = /\b(?:IRB|Pry)\.start\b/n
     CARRIERS = %r{\A#{Regexp.escape(RbConfig::CONFIG["rubylibdir"])}/(?:bundler|rubygems)/}
     MODULE = /(?:class|module)[ \t]+([\w:]+)/
 
@@ -111,7 +113,7 @@ module Declscope
 
     def candidate?(decl)
       %i[method constant].include?(decl.kind) && decl.visibility == :private && decl.name.match?(/\A\w+[!?=]?\z/) &&
-        !(decl.owner == "Object" && decl.file.path.match?(TASKS)) &&
+        !(decl.owner == "Object" && (decl.file.path.match?(TASKS) || decl.file.content.b.match?(CONSOLE))) &&
         !@index.uncertain?(decl) && !@index.overrides?(decl) && !@index.unknown_host?(decl) && !calls_super?(decl)
     end
 
