@@ -487,8 +487,9 @@ module Declscope
     # module may resolve through any module below it. A new or lost module at the end of a chain
     # changes that only for the names its front declares, which it adds to names.
     def restructure(previous, changed, names)
-      same = changed.all? { |path| previous[path]&.facts&.structure == @files[path]&.facts&.structure }
-      return [Set.new, Set.new] if same
+      # A file without modules is like none.
+      shapes = [previous, @files].map { |files| changed.map { |path| files[path]&.facts&.structure || [[], []] } }
+      return [Set.new, Set.new] if shapes.first == shapes.last
 
       modules = @modules
       @modules, edges = structure

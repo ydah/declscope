@@ -13,6 +13,8 @@ class WorkspaceTest < Minitest::Test
   NAMES = %w[m0 m1 m2 m3 @v @w @@c].freeze
 
   def random_file(rng, name)
+    return ["", "m1\n"].sample(random: rng) if rng.rand < 0.05
+
     klass = name.delete_prefix("spec/").delete_suffix("_spec").capitalize
     lines = []
     lines << "# declscope:namespace base" << "" if rng.rand < 0.05
