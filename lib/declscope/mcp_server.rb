@@ -21,11 +21,11 @@ module Declscope
       declaration: { type: "string", description: "Instead of path and line, the declaration as findings name it, such as User#token" }
     }.freeze
     TOOLS = {
-      "scope_of" => ["The scope of the declaration at a location, where it comes from, and every use with its evidence",
+      "scope_of" => ["The scope of the declaration at a location, where it comes from, and up to 20 uses with their evidence",
                      LOCATION, []],
       "can_use" => ["Whether a file may use the declaration at a location, and the directive that would allow it",
                     LOCATION.merge(from: { type: "string", description: "The file that would use it" }), %w[from]],
-      "uses_of" => ["Every use of the declaration at a location, with evidence and whether its scope admits it",
+      "uses_of" => ["Up to 200 uses of the declaration at a location, with evidence and whether its scope admits them",
                     LOCATION, []],
       "check" => ["Diagnostics at the files or reached from them, with proposed directive edits as diffs",
                   { files: { type: "array", items: { type: "string" } } }, %w[files]],
