@@ -625,4 +625,18 @@ class IndexTest < Minitest::Test
     assert_equal :public, declaration("User", "profile_title").visibility
     declaration("User", "pro_size")
   end
+
+  def test_visibility_of_methods_that_a_call_defines
+    build(<<~RUBY)
+      class User
+        private delegate :name, to: :profile
+        private(*delegate(:email, :title, to: :profile))
+        private memoize def age = 1
+        private
+        delegate :size, to: :profile
+      end
+    RUBY
+    visibility = %w[name email title age size].to_h { |name| [name, declaration("User", name).visibility] }
+    assert_equal({ "name" => :private, "email" => :private, "title" => :private, "age" => :private, "size" => :public }, visibility)
+  end
 end

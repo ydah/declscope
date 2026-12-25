@@ -79,7 +79,7 @@ module Declscope
         end
 
         level = node.receiver ? :singleton : @def_level
-        visibility ||= node.receiver ? :public : @visibility
+        visibility ||= node.receiver ? :public : @given || @visibility
         @facts.dynamic_use(@owner, :all) if node.name == :method_missing
         unless @packs.hook?(node.name)
           declare(:method, node.name, level, visibility, node.name_loc, start)
@@ -584,7 +584,12 @@ module Declscope
             side = level == :singleton && module_function?(arg.unescaped) ? :instance : level
             @facts.visibility(@owner, side, arg.unescaped, value, Location.from(literal_location(arg)), call)
           when Prism::CallNode
-            ATTRS.include?(arg.name) ? attributes(arg, value, node.location) : visit(arg)
+            next attributes(arg, value, node.location) if ATTRS.include?(arg.name)
+
+            # Such as private delegate(:name, to: :user) and private memoize def name.
+            @given = value
+            visit(arg)
+            @given = nil
           else visit(arg)
           end
         end
@@ -686,13 +691,14 @@ module Declscope
                  end
         return unless prefix
 
-        visibility = options[macro.private_if].is_a?(Prism::TrueNode) ? :private : @visibility
+        # The macro evaluates a string, where a private above it does not count, and returns the names
+        # for one in front of it.
+        visibility = options[macro.private_if].is_a?(Prism::TrueNode) || @given == :private ? :private : :public
         args.each do |arg|
           next unless arg.is_a?(Prism::SymbolNode)
 
           name = "#{prefix}#{arg.unescaped}"
           @facts.block_rename(name)
-          visibility = visibility == :private ? :private : :public
           declare(:method, name, @def_level, visibility, literal_location(arg), node.location)
           @facts.generated(@owner, @def_level, name, visibility, node.name)
         end
