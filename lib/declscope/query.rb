@@ -47,7 +47,8 @@ module Declscope
 
       owner, last = name[/\A[\w:]*\w/], name[/@{0,2}[^:.#@]+\z/]
       other = sites.find { |site| site.decl.name == last }
-      hint = other ? ". Did you mean #{other.key}?" : Declscope.suggest(last.to_s, sites.filter_map { |site| site.decl.name if site.decl.owner == owner })
+      own = sites.select { |site| site.decl.owner == owner }.to_h { |site| [site.decl.name, site.key] }
+      hint = other ? ". Did you mean #{other.key}?" : Declscope.suggest(last.to_s, own.keys) { |close| own[close] }
       raise ArgumentError, "no declaration #{name}#{hint.empty? ? ': give PATH:LINE[:COLUMN] or a name such as User#token' : hint}"
     end
 

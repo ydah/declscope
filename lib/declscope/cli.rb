@@ -200,9 +200,7 @@ module Declscope
       [data, query.scope_text(data)]
     end
 
-    def relative(path)
-      File.expand_path(path).delete_prefix(File.join(@project.root, ""))
-    end
+    def relative(path) = Project.relative(path, @project.root, Dir.pwd)
 
     def measure(analysis)
       require_relative "measure"

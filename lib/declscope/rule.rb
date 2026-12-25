@@ -1,10 +1,10 @@
 # frozen_string_literal: true
 
 module Declscope
-  # A hint for a word that is not one of words, or an empty string.
+  # A hint for a word that is not one of words, or an empty string. A block says how to write the word.
   def self.suggest(word, words)
     close = DidYouMean::SpellChecker.new(dictionary: words).correct(word).first if defined?(DidYouMean)
-    close ? ". Did you mean #{close}?" : ""
+    close ? ". Did you mean #{block_given? ? yield(close) : close}?" : ""
   end
 
   module Rule

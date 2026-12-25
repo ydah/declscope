@@ -14,12 +14,12 @@ module Declscope
     # Raises ArgumentError for a question the project cannot answer.
     def call(workspace, name, arguments)
       query = workspace.query
-      relative = ->(path) { File.expand_path(path, workspace.root).delete_prefix(File.join(workspace.root, "")) }
+      relative = ->(path) { Project.relative(path, workspace.root) }
       case name
       when "scope_of" then first_uses(query.scope_of(site(query, relative, arguments)), 20)
       when "uses_of" then first_uses(query.scope_of(site(query, relative, arguments)).slice(:declaration, :scope, :uses), 200)
       when "can_use" then query.can_use(site(query, relative, arguments), relative.call(arguments.fetch(:from)))
-      when "check" then check(query, arguments.fetch(:files).map(&relative))
+      when "check" then check(query, arguments.fetch(:files).to_h { |path| [path, relative.call(path)] })
       when "contract"
         contract = query.contract(relative.call(arguments.fetch(:path)))
         contract.merge(summary: query.contract_text(contract))
@@ -36,12 +36,19 @@ module Declscope
         raise(ArgumentError, "no declaration or use at #{path}:#{arguments[:line]}")
     end
 
-    def check(query, files)
+    # paths: files and directories as asked for, with their project-relative paths. notChecked lists those without
+    # a source, for which an empty list of findings would mislead.
+    def check(query, paths)
+      sources = query.analysis.sources.map(&:path)
+      found = paths.transform_values { |path| sources.select { |file| path == "." || file == path || file.start_with?("#{path}/") } }
+      files = found.values.flatten.to_set
+      unknown = found.select { |_, own| own.empty? }.keys
       findings = query.analysis.diagnostics.select do |d|
         files.include?(d.path) || d.related.any? { |u| files.include?(u[:path]) }
       end
       edits = findings.flat_map(&:edits).group_by(&:file).map { |file, group| Fix.diff(file, group) }.join
-      { version: Report::JSON_VERSION, findings: findings.map { |d| brief(d.as_json, files) }, proposedDiff: edits }
+      data = { version: Report::JSON_VERSION, findings: findings.map { |d| brief(d.as_json, files) }, proposedDiff: edits }
+      unknown.empty? ? data : data.merge(notChecked: unknown)
     end
 
     # Uses that the scope does not admit come first.
