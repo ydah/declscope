@@ -303,7 +303,7 @@ module Declscope
       results.each { |d| targets.fetch(by_file.fetch(d.path)) << d.key if d.key }
       packages = by_file.keys.map { |path| File.dirname(path) }.uniq
       others = @project.sources.reject { |file| by_file.key?(file.path) }.to_set { |file| [file.directory, file.namespace] }
-      Baseline.write(targets, packages, others, merge: @merge, prune: @prune, shrink: @shrink)
+      Baseline.write(targets, packages, others:, merge: @merge, prune: @prune, shrink: @shrink)
       targets.each { |path, keys| puts @prune ? "Pruned #{path}" : "Recorded #{keys.uniq.size} entries in #{path}" }
       0
     end
