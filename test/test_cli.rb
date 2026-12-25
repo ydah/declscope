@@ -225,6 +225,23 @@ class CLITest < Minitest::Test
     assert_equal [1, "private", "shared(descendants)", ["static"]], [finding[0], *finding[1].values_at("scope", "needs", "evidence")]
   end
 
+  def test_a_directory_that_cannot_be_read
+    data = File.join(@dir, "db/data")
+    FileUtils.mkdir_p(data)
+    [0o000, 0o444].each do |mode|
+      File.chmod(mode, data)
+      skip "root reads everything" if File.stat(data).readable? && File.stat(data).executable?
+      out, err, status = Open3.capture3(RbConfig.ruby, EXE, chdir: @dir)
+      assert_equal 3, status.exitstatus
+      assert_includes out, "A#work"
+      assert_includes err, "left out db/data: no permission"
+      _, err, = Open3.capture3(RbConfig.ruby, EXE, "rename", "A#work", "done", "--diff", chdir: @dir)
+      assert_includes err, "left out db/data: no permission"
+    end
+  ensure
+    File.chmod(0o755, data)
+  end
+
   def test_places_beyond_ascii
     write("b.rb", "")
     write("日 #本.rb", "class B < A; def go = \"日本\" + work; end")
