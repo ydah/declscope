@@ -14,12 +14,12 @@ module Declscope
     LOCAL = %w[skill server lsp mcp snapshot trace doctor].freeze
 
     class << self
-      # The nearest enclosing directory with a Gemfile, else the working directory.
+      # The nearest enclosing directory with a Gemfile in the same git repository, else the working directory.
       def root
         dir = Dir.pwd
         until File.file?(File.join(dir, "Gemfile")) || File.file?(File.join(dir, "gems.rb"))
           parent = File.dirname(dir)
-          return Dir.pwd if parent == dir
+          return Dir.pwd if parent == dir || File.exist?(File.join(dir, ".git"))
 
           dir = parent
         end
