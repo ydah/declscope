@@ -209,7 +209,8 @@ module Declscope
     end
 
     def report(analysis, results)
-      analysis.verify(results)
+      # Only these tell whether a finding has a fix.
+      analysis.verify(results) if @fix || %w[json rdjson].include?(@format)
       if @fix
         apply(results)
         results.reject! { |d| d.edits.any? }

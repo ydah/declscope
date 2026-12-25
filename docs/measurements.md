@@ -126,6 +126,10 @@ start to exit, took 78 ms after an edit on Mastodon at the median of ten and
 90 ms at most. Starting Ruby alone takes 37 ms of that. `declscope --format json`
 on GitLab took 26 s with a peak of 2.2 GB in the main process.
 
+Fixes are verified only for `--fix` and for the `json` and `rdjson` formats, which tell whether a
+finding has one. On 2026-12-25 a run with text output took 3.5 s on Rails, 4.8 s on Discourse and
+0.9 s on Mastodon. With verification it took 5.1 s, 5.5 s and 1.1 s.
+
 `declscope dead` also reads the installed gems of the lockfile and the standard library. On
 2026-12-25 a run took 3.4 s of CPU time on Mastodon, where that is 10,478 files, and 0.3 s
 on the racc gem. Before each file was searched only for the names in question, it took 10.2 s and 0.9 s.
