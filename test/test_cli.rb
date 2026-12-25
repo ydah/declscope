@@ -225,6 +225,14 @@ class CLITest < Minitest::Test
     assert_equal [1, "private", "shared(descendants)", ["static"]], [finding[0], *finding[1].values_at("scope", "needs", "evidence")]
   end
 
+  def test_places_beyond_ascii
+    write("b.rb", "")
+    write("日 #本.rb", "class B < A; def go = \"日本\" + work; end")
+    location = JSON.parse(cli(3, "--format", "sarif")).dig("runs", 0, "results", 0, "relatedLocations", 0, "physicalLocation")
+    assert_equal ["%E6%97%A5%20%23%E6%9C%AC.rb", 30], [location.dig("artifactLocation", "uri"), location.dig("region", "startColumn")]
+    assert_equal 34, JSON.parse(cli(3, "--format", "json")).dig("findings", 0, "related", 0, "column")
+  end
+
   def test_check_reports_findings_reached_from_the_files
     assert_includes cli(3, "check", "--files", "b.rb"), "A#work"
   end

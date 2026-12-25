@@ -226,7 +226,7 @@ module Declscope
         apply(results)
         results.reject! { |d| d.edits.any? }
       end
-      display(results) unless @diff
+      display(analysis, results) unless @diff
       if results.any? && (@diff || @format == "text")
         where = @diff ? "without an automatic fix" : "in #{count(results.map(&:path).uniq, "file")}"
         $stderr.puts "declscope: #{count(results, "finding")} #{where}"
@@ -342,7 +342,11 @@ module Declscope
 
     def count(items, noun) = "#{items.size} #{noun}#{"s" if items.size > 1}"
 
-    def display(results)
+    def display(analysis, results)
+      if %w[github sarif].include?(@format)
+        lines = Hash.new { |known, path| known[path] = analysis.source(path)&.content.to_s.lines }
+        results = results.map { |d| Report.in_characters(d) { |path| lines[path] } }
+      end
       results = results.map { |d| @changes.place(d) } if @changes && !%w[text json].include?(@format)
       results = results.map { |d| Report.below(prefix, d) } if %w[github gitlab sarif].include?(@format) && prefix
       output = Report.render(@format, results)
