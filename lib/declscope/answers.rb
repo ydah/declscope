@@ -16,8 +16,8 @@ module Declscope
       query = workspace.query
       relative = ->(path) { File.expand_path(path, workspace.root).delete_prefix(File.join(workspace.root, "")) }
       case name
-      when "scope_of" then query.scope_of(site(query, relative, arguments))
-      when "uses_of" then query.scope_of(site(query, relative, arguments)).slice(:declaration, :scope, :uses)
+      when "scope_of" then first_uses(query.scope_of(site(query, relative, arguments)), 20)
+      when "uses_of" then first_uses(query.scope_of(site(query, relative, arguments)).slice(:declaration, :scope, :uses), 200)
       when "can_use" then query.can_use(site(query, relative, arguments), relative.call(arguments.fetch(:from)))
       when "check" then check(query, arguments.fetch(:files).map(&relative))
       when "contract"
@@ -42,6 +42,13 @@ module Declscope
       end
       edits = findings.flat_map(&:edits).group_by(&:file).map { |file, group| Fix.diff(file, group) }.join
       { version: Report::JSON_VERSION, findings: findings.map { |d| brief(d.as_json, files) }, proposedDiff: edits }
+    end
+
+    # Uses that the scope does not admit come first.
+    def first_uses(data, limit)
+      uses = data[:uses].partition { |use| !use[:admitted] }.flatten(1)
+      more = uses.size - limit
+      more.positive? ? data.merge(uses: uses.first(limit), moreUses: more) : data.merge(uses:)
     end
 
     # A declaration may have hundreds of uses. Keep 20 in each of the files and one in every other file.
