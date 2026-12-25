@@ -42,7 +42,7 @@ module Declscope
       end
 
       def visit_singleton_class_node(node)
-        if node.expression.is_a?(Prism::SelfNode)
+        if node.expression.is_a?(Prism::SelfNode) && !in_object?
           dup.enter_body(node.body, @owner, @parents, :singleton)
         elsif (owner = reopened(node.expression))
           visit(node.expression)
@@ -73,6 +73,11 @@ module Declscope
           return owner ? dup.singleton_def(node, owner, start) : overriding(node)
         end
 
+        if node.receiver && in_object?
+          @facts.possible_use(node.name.to_s)
+          return dup.enter_method(node, :instance)
+        end
+
         level = node.receiver ? :singleton : @def_level
         visibility ||= node.receiver ? :public : @visibility
         @facts.dynamic_use(@owner, :all) if node.name == :method_missing
@@ -81,6 +86,9 @@ module Declscope
         end
         dup.enter_method(node, level)
       end
+
+      # Whether self is an object, whose def self.name and class << self are its own and not its class's.
+      def in_object? = @method && @level == :instance
 
       # A method of an object or of a class without a name, as in Class.new(Base) { def name }, may
       # override one of the project's.

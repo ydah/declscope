@@ -53,6 +53,14 @@ class RenameTest < Minitest::Test
     end
   end
 
+  def test_uses_in_methods_that_an_object_defines_on_itself
+    code = "class Client\n  def read = 1\n\n  private def known = 1\nend\n"
+    own = "class Sub < Client\n  def go\n    def self.run = known\n    run\n  end\nend\n"
+    assert_includes rename("known", "found", "client.rb" => code, "sub.rb" => own).values.join, "def self.run = found"
+    opened = "class Sub < Client\n  def go\n    class << self\n      def run = known\n    end\n  end\nend\n"
+    assert_kind_of String, rename("known", "found", "client.rb" => code, "sub.rb" => opened)
+  end
+
   def test_a_variable_that_module_functions_share_with_the_module_is_not_renamed
     [["module_function", "def read(key) = @seen[key]"], ["", "def read(key) = @seen[key]\n  module_function :read"],
      ["", "module_function def read(key) = @seen[key]"], ["extend self", "def read(key) = @seen[key]"]].each do |first, read|
