@@ -28,6 +28,8 @@ class CLITest < Minitest::Test
 
   def test_paths_and_outputs
     assert_includes cli(3, "a.rb"), "A#work"
+    assert cli(3).end_with?("declscope: 1 finding in 1 file\n")
+    refute_includes cli(3, "--format", "json"), "1 finding in"
     assert_empty cli(0, "b.rb")
     assert_includes cli(3, "--format", "github"), "::error file=a.rb"
     assert_includes cli(0, "--fix", "--diff"), "+  # declscope:shared"

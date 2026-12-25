@@ -39,6 +39,8 @@ JSON output is `{"version": 1, "findings": [...]}`. A finding about a declaratio
 carries `declaration`, `scope`, `needs` and `evidence`. [output.schema.json](output.schema.json)
 describes version 1, which only gains optional properties.
 
+Text output ends with the number of findings, on standard error.
+
 Exit statuses are 0 for success, 1 for a read or parse failure, 2 for usage
 or configuration errors, and 3 for findings remaining after any requested fixes.
 Survey and inspect succeed regardless of finding counts.
