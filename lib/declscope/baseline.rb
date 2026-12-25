@@ -70,8 +70,11 @@ module Declscope
         [path, YAML.dump("packages" => tree)]
       end
       documents.each do |path, yaml|
+        path = File.realpath(path) if File.exist?(path)
+        mode = File.exist?(path) ? File.stat(path).mode & 0o777 : 0o666 & ~File.umask
         Tempfile.create(".baseline", File.dirname(path)) do |file|
           file.write(yaml)
+          file.chmod(mode)
           file.close
           File.rename(file.path, path)
         end
