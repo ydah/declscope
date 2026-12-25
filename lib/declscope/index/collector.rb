@@ -14,6 +14,8 @@ module Declscope
       HOOKS = %i[included extended prepended].freeze
       # Methods that take code as a string.
       EVALS = %i[eval class_eval module_eval instance_eval].freeze
+      # What a declaration may be called. Most strings are prose, which a large project has too much of to keep.
+      NAME = /\A(?:@{0,2}(?:[a-zA-Z_]|[^\x00-\x7F])(?:\w|[^\x00-\x7F])*[!?=]?|[^\w\s]{1,3})\z/
 
       def initialize(facts, file)
         @facts = facts
@@ -231,8 +233,10 @@ module Declscope
       # A # at the start or after a word is a heading such as describe "#name".
       def visit_string_node(node)
         text = node.unescaped
-        @facts.possible_use(text)
-        return unless text.valid_encoding? && text.match?(/[#.@:]/)
+        return unless text.valid_encoding?
+
+        @facts.possible_use(text) if text.match?(NAME)
+        return unless text.match?(/[#.@:]/)
 
         text.scan(/(?:\W[#:]|\.)([a-z_]\w*[!?]?)|(@{1,2}[a-z_]\w*)|::([A-Z]\w*)/) { |names| @facts.possible_use(names.compact.first) }
       end
