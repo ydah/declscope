@@ -242,6 +242,15 @@ class CLITest < Minitest::Test
     File.chmod(0o755, data)
   end
 
+  def test_wrong_arguments_of_the_servers
+    { %w[server --config x.yaml] => [2, "server takes no arguments"], %w[mcp --root] => [2, "mcp takes only --root DIR"],
+      %w[mcp --root nowhere] => [1, "No such file or directory"] }.each do |args, (code, message)|
+      _, err, status = Open3.capture3(RbConfig.ruby, EXE, *args, chdir: @dir)
+      assert_equal code, status.exitstatus
+      assert_match(/\Adeclscope: .*#{message}.*\n\z/, err)
+    end
+  end
+
   def test_places_beyond_ascii
     write("b.rb", "")
     write("日 #本.rb", "class B < A; def go = \"日本\" + work; end")
