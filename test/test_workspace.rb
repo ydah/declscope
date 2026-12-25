@@ -39,6 +39,7 @@ class WorkspaceTest < Minitest::Test
     end
     lines << "  #{["class", "module"].sample(random: rng)} Inner; private def m2 = LIMIT; end" if rng.rand < 0.2
     lines << "  class Part < Inner; def go = m2; end" if rng.rand < 0.1
+    lines << "  class #{%w[Inner Base Other::Inner].sample(random: rng)}::Deep < Inner; private def m1 = m2; end" if rng.rand < 0.2
     lines << "  # declscope:shared" << "  private_constant :Inner" if rng.rand < 0.1
     rng.rand(0..3).times do
       lines << "  # declscope:#{%w[shared private ignore].sample(random: rng)}" if rng.rand < 0.2

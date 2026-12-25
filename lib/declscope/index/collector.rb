@@ -337,6 +337,8 @@ module Declscope
 
         name = if path.is_a?(Prism::ConstantReadNode) && !@nesting.empty?
                  -"#{@nesting.first}::#{raw}"
+               elsif !@nesting.empty? && !raw.start_with?("::")
+                 @facts.compact_name(@nesting, raw)
                else
                  -raw.delete_prefix("::")
                end

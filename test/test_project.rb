@@ -4,6 +4,7 @@ require "minitest/autorun"
 require "tmpdir"
 require "declscope"
 require "declscope/project"
+require "declscope/workspace"
 
 class TestProject < Minitest::Test
   include Declscope
@@ -31,6 +32,23 @@ class TestProject < Minitest::Test
   def source(path, content)
     write path, content
     project.sources.find { |file| file.path == path }
+  end
+
+  def test_modules_that_a_name_in_another_module_starts_from
+    write "lib/shop.rb", "module Shop; class Cart; end; end"
+    write "lib/item.rb", "module Shop; class Cart::Item; class Tag::Low; end; end; end"
+    write "lib/core.rb", "class Core; end"
+    write "lib/patch.rb", "module Shop; class Core::Patch; end; class ::Cart::Top; end; end"
+    write "app/shop/core/view.rb", "module Shop; class Core::View; end; end"
+    names = ->(files, path) { files.sources.find { |file| file.path == path }.facts.modules.map(&:first) }
+    files = Workspace.new(root: @root)
+    assert_equal %w[Shop Shop::Cart::Item Shop::Cart::Item::Tag::Low], names.call(files.project, "lib/item.rb")
+    assert_equal %w[Shop Core::Patch Cart::Top], names.call(files.project, "lib/patch.rb")
+    assert_equal %w[Shop Shop::Core::View], names.call(files.project, "app/shop/core/view.rb")
+    files.open("lib/core.rb", "module Shop; module Core; end; end")
+    assert_equal %w[Shop Shop::Core::Patch Cart::Top], names.call(files.project, "lib/patch.rb")
+    kept = files.project.sources
+    assert(files.project.sources.each_with_index.all? { |file, i| file.equal?(kept[i]) })
   end
 
   def test_files_that_go_away_during_the_search

@@ -80,6 +80,7 @@ module Declscope
         end
       end
       sources.sort_by!(&:path)
+      settle_names
       subjects = sources.reject(&:test?).to_h { |file| [file.path, file] }
       sources.each { |file| file.match_subject(subjects) if file.test? }
     end
@@ -98,6 +99,7 @@ module Declscope
       job.content = content
       file = parsed([job]).first
       return unless file&.included? && file.replace(sources[at])
+      return unless file.facts.compact.empty? && (!@compact || file.facts.modules == sources[at].facts.modules)
 
       dup.tap { |copy| copy.sources = [*sources[...at], file, *sources[at + 1..]] }
     end
@@ -110,9 +112,9 @@ module Declscope
 
     Job = Struct.new(:relative, :content, :settings, :test, :config_paths, :packs)
     # A file as last seen: its settled stat and content on disk, the job and result of reading it,
-    # the last result without a syntax error, the file's identifiers, and whether it is a test by
-    # the patterns.
-    Entry = Struct.new(:stat, :disk, :job, :result, :valid, :scanned, :names, :patterns, :test)
+    # the last result without a syntax error, the file's identifiers, whether it is a test by
+    # the patterns, and the result with the names that settle_names gave.
+    Entry = Struct.new(:stat, :disk, :job, :result, :valid, :scanned, :names, :patterns, :test, :settled)
     # A directory as last seen: its settled stat, the names in it that matter and a Child for each.
     # A large project has too many files to build their paths again for every edit.
     Listing = Struct.new(:stat, :names, :children)
@@ -135,6 +137,51 @@ module Declscope
       end
     end
 
+    # Read files with class A::B inside other modules again if that A belongs to one of them.
+    def settle_names
+      compact = sources.reject { |file| file.facts.compact.empty? }
+      return unless (@compact = compact.any?)
+
+      known = known_modules(compact)
+      settled = compact.to_h do |file|
+        entry = entry(file.path)
+        naming = naming_in(file, known)
+        fits = [file, entry.settled].compact.find { |known| known.facts.compact.all? { |nesting, raw, name| naming.call(nesting, raw) == name } }
+        [file, fits || entry.settled = file.with_content(file.content, naming:)]
+      end
+      sources.map! { |file| settled.fetch(file, file) }
+    end
+
+    # The modules that any file defines, by themselves or as a part of another's name, whose own name
+    # is the first of one in compact.
+    def known_modules(compact)
+      heads = compact.flat_map { |file| file.facts.compact.map { |_, raw, _| raw[/\A[^:]+/] } }.uniq
+      pattern = /(?:\A|::)(?:#{Regexp.union(heads)})(?=::|\z)/
+      sources.each_with_object(Set.new) do |file, names|
+        guessed = file.facts.compact.map(&:last)
+        file.facts.modules.each do |name, _|
+          next if !name.match?(pattern) || guessed.any? { |guess| name == guess || name.start_with?("#{guess}::") }
+
+          name.scan(pattern) { names << name[...Regexp.last_match.end(0)] }
+        end
+      end
+    end
+
+    # As Ruby does, look for A in the modules around the definition from the inside, then at the top level.
+    # An autoloader makes Admin::Users of a directory admin/users.
+    def naming_in(file, known)
+      place = "/#{file.directory.delete("_").downcase}/"
+      lambda do |nesting, raw|
+        head = raw[/\A[^:]+/]
+        around = nesting.find do |name|
+          full = "#{name}::#{head}"
+          known.include?(full) || place.include?("/#{full.gsub("::", "/").downcase}/")
+        end
+        around ||= nesting.first unless known.include?(head)
+        around ? "#{around}::#{raw}" : raw
+      end
+    end
+
     # Sources in queue order, with nil for a file that cannot be read.
     def parsed(queue)
       stale = queue.reject { |job| entry(job.relative).job == job }
@@ -142,6 +189,7 @@ module Declscope
       stale.zip(arguments, Readers.read(arguments)) do |job, args, reading|
         entry = entry(job.relative)
         entry.job = job
+        entry.settled = nil
         entry.result = reading.is_a?(Error) ? reading : entry.valid = Source.new(*args, reading:)
       end
       queue.map do |job|

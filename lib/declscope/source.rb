@@ -23,11 +23,12 @@ module Declscope
     attr_reader :root, :config_paths, :path, :config, :content, :result, :identity, :packs
 
     # reading: the outcome of Source.read for the same arguments, if another process already has it.
-    def initialize(root, path, content, config, test, config_paths, packs = Packs.for(config, root), reading: nil)
+    # naming: see Index::Facts#compact_name.
+    def initialize(root, path, content, config, test, config_paths, packs = Packs.for(config, root), reading: nil, naming: nil)
       @config_paths, @packs = config_paths, packs
       @root, @path, @config, @test = root, path, config, test
       @content = content
-      @reading = reading || read
+      @reading = reading || read(naming)
       # The tree served to read the file. Dropping it keeps sources small.
       @result = nil
       @content = content.dup.force_encoding(@reading.encoding) unless content.encoding == @reading.encoding
@@ -66,8 +67,8 @@ module Declscope
     def script? = @script.nil? ? @script = !File.basename(path).match?(/\.|\A(?:Gem|Rake)file\z/) : @script
     def rake? = path.end_with?(".rake") || File.basename(path) == "Rakefile"
 
-    def with_content(text)
-      copy = Source.new(root, path, text, config, test?, config_paths, packs)
+    def with_content(text, naming: facts.naming)
+      copy = Source.new(root, path, text, config, test?, config_paths, packs, naming:)
       copy.subject = @subject if @subject
       copy
     end
@@ -119,7 +120,7 @@ module Declscope
       end
     end
 
-    def read
+    def read(naming)
       @result = Prism.parse(content, filepath: path, version: "latest")
       # Later Rubies reject some code that the oldest supported one runs.
       if @result.failure?
@@ -142,7 +143,7 @@ module Declscope
       bindings = binder.bindings.empty? ? NO_BINDINGS : binder.bindings
       directives = binder.directives.empty? ? NO_DIRECTIVES : binder.directives
       Reading.new(false, encoding, identity, binder.errors, bindings, directives,
-                  !binder.identity.nil?, result.value.statements.body.empty?, Index::Facts.collect(self))
+                  !binder.identity.nil?, result.value.statements.body.empty?, Index::Facts.collect(self, naming))
     rescue SystemStackError
       raise Error, "#{path}:1:1: nested too deeply to analyze"
     end
