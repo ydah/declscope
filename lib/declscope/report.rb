@@ -2,6 +2,7 @@
 
 require "json"
 require "digest"
+require "uri"
 
 module Declscope
   # Renders findings in the formats the CLI prints.
@@ -40,6 +41,15 @@ module Declscope
       end
     end
 
+    # The finding with columns that count characters instead of bytes. The block returns the lines of a path.
+    def in_characters(finding)
+      column = ->(path, line, byte) { (yield(path)[line - 1] || "").byteslice(0, byte - 1).length + 1 }
+      finding.dup.tap do |moved|
+        moved.column = column.call(finding.path, finding.line, finding.column)
+        moved.related = finding.related.map { |use| use.merge(column: column.call(*use.values_at(:path, :line, :column))) }
+      end
+    end
+
     def text(findings)
       findings.map do |d|
         lines = ["#{d.path}:#{d.line}:#{d.column}: #{d.message}"]
@@ -64,7 +74,10 @@ module Declscope
       text.gsub("%", "%25").gsub("\r", "%0D").gsub("\n", "%0A")
     end
 
-    def region(path, line, column) = { artifactLocation: { uri: path }, region: { startLine: line, startColumn: column } }
+    def region(path, line, column)
+      uri = path.gsub(%r{[^/]+}) { |name| URI.encode_uri_component(name) }
+      { artifactLocation: { uri: }, region: { startLine: line, startColumn: column } }
+    end
 
     def sarif(findings)
       rules = findings.map(&:rule).uniq.sort.map do |id|
@@ -81,7 +94,7 @@ module Declscope
       { "$schema": "https://json.schemastore.org/sarif-2.1.0.json", version: "2.1.0",
         runs: [{ tool: { driver: { name: "declscope", version: VERSION,
                                    informationUri: "https://github.com/ydah/declscope", rules: } },
-                 results: }] }
+                 columnKind: "unicodeCodePoints", results: }] }
     end
 
     def gitlab(d)
