@@ -104,7 +104,15 @@ module Declscope
     def runtime?(owner) = @runtime.key?(owner)
 
     def file(path) = @files[path]
-    def uses(declaration) = @uses.fetch(declaration, [])
+
+    # Any object has the methods of the top level, but only of files that are loaded.
+    def uses(declaration)
+      uses = @uses.fetch(declaration, [])
+      return uses unless declaration.owner == "Object" && declaration.kind != :constant
+
+      uses.select { |use| declaration.file.serves?(use.file) || !use.static? || use.evidence.size > 1 }
+    end
+
     def ancestors(owner) = @resolver.chain([owner, :instance]).map(&:first)
     def mixin?(decl) = @modules[decl.owner] == :module
     def module?(name) = @modules.fetch(name, :external) != :external

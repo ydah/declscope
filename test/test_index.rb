@@ -9,6 +9,7 @@ require_relative "../lib/declscope/index"
 class IndexTest < Minitest::Test
   Source = Struct.new(:path, :content, :result, :config) do
     def test? = false
+    def serves?(_) = true
     def packs = Declscope::Packs.for(config)
     def identity = [".", path]
     def facts = @facts ||= Declscope::Index::Facts.collect(self)
