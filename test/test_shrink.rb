@@ -40,11 +40,26 @@ class ShrinkTest < Minitest::Test
       assert_equal 2, run.call("shrink", "--fix").last.exitstatus
       assert_equal text, File.read(file)
       File.write(File.join(dir, "item.gemspec"), "")
-      assert run.call("shrink").last.success?
+      _, err, status = run.call("shrink")
+      assert status.success?
+      assert_match(/left out 2 files of gems/, err)
       File.write(File.join(dir, ".declscope.yaml"), "internal: ['.']")
-      assert_equal 3, run.call("shrink").last.exitstatus
+      _, err, status = run.call("shrink")
+      assert_equal 3, status.exitstatus
+      refute_match(/left out/, err)
       assert run.call("baseline").last.success?
       assert run.call("shrink").last.success?
+    end
+  end
+
+  def test_an_application_with_a_gem_in_it
+    Dir.mktmpdir do |dir|
+      Dir.mkdir(File.join(dir, "gems"))
+      File.write(File.join(dir, "gems/own.gemspec"), "")
+      %w[app gems/own gemsmith].each { |name| File.write(File.join(dir, "#{name}.rb"), "class #{name[/\w+\z/].capitalize}\n  def step = 1\n  def run = step\nend\n") }
+      out, err, = Open3.capture3(RbConfig.ruby, EXE, "shrink", "--format", "json", chdir: dir)
+      assert_equal %w[app.rb gemsmith.rb], JSON.parse(out)["findings"].map { |d| d["path"] }
+      assert_match(/left out 2 files of gems/, err)
     end
   end
 

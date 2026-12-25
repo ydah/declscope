@@ -38,7 +38,7 @@ module Declscope
     def update(project, sources: project.sources, evidence: Evidence.load(project.root))
       return analyze(project, sources, evidence) if @broken || evidence || @evidence || renames?(sources)
 
-      if @index.current?(sources, project.excluded) && gem?(project) == @gem && @records.all? { |path, records| records_in(path).equal?(records) }
+      if @index.current?(sources, project.excluded) && gems(project) == @gems && @records.all? { |path, records| records_in(path).equal?(records) }
         # Callers may have changed the findings they got.
         @findings = @diagnostics = nil
         @project, @sources = project, sources
@@ -86,6 +86,9 @@ module Declscope
         project.errors.empty? ? found : ordered(found)
       end
     end
+
+    # Files that shrink leaves out because a gem has them and the configuration names nothing internal.
+    def published = @gems.empty? ? [] : sources.select { |file| file.config["internal"].empty? && !internal?(file) }
 
     def diagnostics
       @diagnostics ||= findings.select { |d| d.state == :reported }
@@ -198,7 +201,13 @@ module Declscope
       self
     end
 
-    def gem?(project) = @shrink && project.paths.any? { |path| path.end_with?(".gemspec") }
+    # The directories of gems, whose public methods other code may call.
+    def gems(project)
+      return [] unless @shrink
+
+      project.paths.filter_map { |path| File.join(File.expand_path(File.dirname(path), project.root), "") if path.end_with?(".gemspec") }.sort
+    end
+
     def records_in(path) = @baseline ? Baseline.records(path) : Baseline::NONE
 
     # Take over what checks read besides the index. Returns the paths whose checks read a changed part.
@@ -206,9 +215,9 @@ module Declscope
       @revision = @revision.to_i + 1
       @findings = @diagnostics = nil
       @project, @sources = project, sources
-      gem = gem?(project)
-      @checked.clear if gem != @gem
-      @gem = gem
+      gems = gems(project)
+      @checked.clear if gems != @gems
+      @gems = gems
       identities, multiple, records = @identities, @multiple, @records
       @identities = sources.to_set(&:identity)
       nonempty = sources.reject(&:empty?)
@@ -296,10 +305,10 @@ module Declscope
 
     def check_overpublic(site)
       decl = site.decl
-      return unless internal?(site.file) && decl.kind == :method && decl.visibility == :public
+      return unless decl.kind == :method && decl.visibility == :public
       return unless site.uses.all? { |use| use.via.nil? && use.owner == decl.owner }
       # Without any caller in sight, a framework is the likely one.
-      return if @index.uncertain?(decl) || site.idle?
+      return if @index.uncertain?(decl) || site.idle? || !internal?(site.file)
 
       report(site, OVERPUBLIC, "#{site.label} has no visible callers outside its owner; consider making it private")
     end
@@ -338,9 +347,9 @@ module Declscope
     def advice_only? = @shrink == :only || @dead
 
     def internal?(file)
-      return true unless @gem
-
       path = File.join(file.root, file.path)
+      return true if @gems.none? { |dir| path.start_with?(dir) }
+
       file.config["internal"].any? { |dir| path.start_with?(File.join(dir, "")) }
     end
 
