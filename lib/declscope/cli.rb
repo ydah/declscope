@@ -211,10 +211,10 @@ module Declscope
         apply(results)
         results.reject! { |d| d.edits.any? }
       end
-      if @diff
-        $stderr.puts "declscope: #{results.size} finding#{'s' if results.size > 1} without an automatic fix" if results.any?
-      else
-        display(results)
+      display(results) unless @diff
+      if results.any? && (@diff || @format == "text")
+        where = @diff ? "without an automatic fix" : "in #{count(results.map(&:path).uniq, "file")}"
+        $stderr.puts "declscope: #{count(results, "finding")} #{where}"
       end
       results.empty? ? 0 : 3
     end
@@ -323,6 +323,8 @@ module Declscope
         end
       end
     end
+
+    def count(items, noun) = "#{items.size} #{noun}#{"s" if items.size > 1}"
 
     def display(results)
       output = Report.render(@format, results)
