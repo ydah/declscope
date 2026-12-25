@@ -523,6 +523,40 @@ class IndexTest < Minitest::Test
     refute @index.renamable?(declaration("Count", "count"), "prefix_count")
   end
 
+  def test_a_module_opened_by_its_name
+    build <<~RUBY, <<~OTHER
+      class A
+        def self.make = 1
+        private_class_method :make
+        private def work = 1
+      end
+      module Loud
+        def make = super
+      end
+      module Deep
+        A.class_eval { def nested = work }
+      end
+    RUBY
+      A.class_eval do
+        def go = work
+        private
+
+        def own = 2
+      end
+      class << A
+        def build = make
+      end
+      A.singleton_class.prepend(Loud)
+      def later = A.class_eval { def hidden = work }
+    OTHER
+    assert_equal ["A"], callers("A", "work")
+    assert_equal ["Loud"], callers("A", "make", :singleton)
+    assert_equal ["A"], callers("Loud", "make")
+    assert_equal :private, declaration("A", "own").visibility
+    assert_equal [["Loud", :instance], ["A", :singleton]], @index.chain("A", :singleton).first(2)
+    refute(@index.declarations.any? { |decl| %w[nested hidden].include?(decl.name) })
+  end
+
   def test_visibility_of_names_in_an_array
     calls = ["private :a, :b", "private [:a, 'b']", "private %i[a b]", "private(*%i[a b])", "private(*names)"]
     results = calls.map do |call|

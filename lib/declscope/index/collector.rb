@@ -42,6 +42,9 @@ module Declscope
       def visit_singleton_class_node(node)
         if node.expression.is_a?(Prism::SelfNode)
           dup.enter_body(node.body, @owner, @parents, :singleton)
+        elsif (owner = reopened(node.expression))
+          visit(node.expression)
+          dup.enter_body(node.body, owner, [[owner, node.location.start_line]], :singleton, nesting: @nesting)
         else
           visit(node.expression)
           dup.unknown(node.body)
@@ -382,6 +385,11 @@ module Declscope
         path && @nesting.find { |name| name == path || name.end_with?("::#{path}") }
       end
 
+      # The module that Klass.class_eval or class << Klass opens at the top level, where the name is a full one.
+      def reopened(receiver)
+        constant_path(receiver)&.delete_prefix("::") if @nesting.empty? && !@method && !@block
+      end
+
       def constant_path(node)
         case node
         when Prism::ConstantReadNode then node.name.to_s
@@ -466,15 +474,22 @@ module Declscope
         end
         return if @method
 
-        receivers = if node.receiver.is_a?(Prism::LocalVariableReadNode)
-                      @listed&.fetch(node.receiver.name, nil)
-                    elsif !@block && (path = constant_path(node.receiver))
+        receiver = node.receiver
+        # Klass.singleton_class.include Mixin, which is Klass.extend Mixin.
+        if receiver.is_a?(Prism::CallNode) && receiver.name == :singleton_class && receiver.receiver
+          return unless (kind = { include: :extend, prepend: :extend_first }[kind])
+
+          receiver = receiver.receiver
+        end
+        receivers = if receiver.is_a?(Prism::LocalVariableReadNode)
+                      @listed&.fetch(receiver.name, nil)
+                    elsif !@block && (path = constant_path(receiver))
                       [path]
                     end
-        receivers&.each do |receiver|
+        receivers&.each do |name|
           args.reverse_each do |arg|
             target = constant_path(arg)
-            @facts.inherit([receiver], kind, target, @nesting) if target
+            @facts.inherit([name], kind, target, @nesting) if target
           end
         end
       end
@@ -589,6 +604,11 @@ module Declscope
 
         listed = listed_modules(node)
         return dup.enter_listed(block, listed) if listed
+
+        if %i[class_eval module_eval].include?(node.name) && block.parameters.nil? && (owner = reopened(node.receiver))
+          block.locals.each { |name| @facts.reserve(name) }
+          return dup.enter_body(block.body, owner, [[owner, node.location.start_line]], nesting: @nesting)
+        end
 
         self_is = @packs.block(node.name, node.receiver && constant_path(node.receiver))
         if self_is == :instance && !defined_elsewhere?(node)
