@@ -41,7 +41,14 @@ module Declscope
         files.include?(d.path) || d.related.any? { |u| files.include?(u[:path]) }
       end
       edits = findings.flat_map(&:edits).group_by(&:file).map { |file, group| Fix.diff(file, group) }.join
-      { version: Report::JSON_VERSION, findings: findings.map(&:as_json), proposedDiff: edits }
+      { version: Report::JSON_VERSION, findings: findings.map { |d| brief(d.as_json, files) }, proposedDiff: edits }
+    end
+
+    # A declaration may have hundreds of uses. Keep 20 in each of the files and one in every other file.
+    def brief(finding, files)
+      kept = finding[:related].group_by { |use| use[:path] }.flat_map { |path, uses| uses.first(files.include?(path) ? 20 : 1) }
+      more = finding[:related].size - kept.size
+      more.zero? ? finding : finding.merge(related: kept, moreUses: more)
     end
   end
 end

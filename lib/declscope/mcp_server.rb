@@ -47,7 +47,7 @@ module Declscope
       TOOLS.map do |name, (description, properties, required)|
         MCP::Tool.define(name:, description:, annotations: READ_ONLY, input_schema: { properties:, required: }) do |server_context:, **args|
           data = Client.answer(workspace.root, name, args) || Answers.call(workspace, name, args)
-          MCP::Tool::Response.new([{ type: "text", text: JSON.pretty_generate(data) }])
+          MCP::Tool::Response.new([{ type: "text", text: JSON.generate(data) }])
         rescue ArgumentError, Error => e
           MCP::Tool::Response.new([{ type: "text", text: e.message }], error: true)
         end

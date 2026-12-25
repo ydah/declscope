@@ -67,7 +67,11 @@ class MeasureTest < Minitest::Test
       assert_equal "auth", data.dig("packages", 0, "qualify", "worst", "namespace")
       refute data.dig("packages", 1, "qualify", "asked")
       assert_equal 2, data.dig("checks", "configs", 0, "packages")
-      assert_includes report.survey("markdown"), "## Checks in force"
+      text = report.survey("markdown")
+      assert_includes text, "## Checks in force"
+      assert_match(/^\| `app` /, text)
+      refute_match(/^\| `\.` /, text)
+      assert_includes text, "1 package with nothing to show."
     end
   end
 end

@@ -40,6 +40,11 @@ class MCPTest < Minitest::Test
       check = call.call("check", { files: ["b.rb"] })
       assert_equal ["boundary"], check["findings"].map { |d| d["rule"] }
       assert_includes check["proposedDiff"], "+  # declscope:shared(descendants)"
+      refute check["findings"].first.key?("moreUses")
+      File.write(File.join(root, "b.rb"), "class B < A\n  def run = [#{(["work"] * 30).join(", ")}]\nend\n")
+      brief = ->(file) { call.call("check", { files: [file] })["findings"].first.then { |d| [d["related"].size, d["moreUses"]] } }
+      assert_equal [[20, 10], [1, 29]], [brief.call("b.rb"), brief.call("a.rb")]
+      assert_equal 30, call.call("uses_of", { path: "a.rb", line: 2 })["uses"].size
       assert_includes call.call("contract", { path: "a.rb" })["summary"], "A#work  private, used from b, crossing"
       assert_equal "class A\n  private def work = 1\nend\n", File.read(File.join(root, "a.rb"))
     ensure
