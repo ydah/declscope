@@ -154,6 +154,7 @@ class LSPTest < Minitest::Test
         assert_equal({ "result" => nil }, hover.call(uri))
       end
       assert_includes request(3, "textDocument/hover", {}).fetch("error").fetch("message"), "nil"
+      ["{a}", "[]", ""].each { |body| @stdin.write("Content-Length: #{body.size}\r\n\r\n#{body}") }
       assert_includes hover.call(b_uri).dig("result", "contents", "value"), "A#work"
       place = request(4, "textDocument/definition", { textDocument: { uri: b_uri }, position: { line: 0, character: 24 } }).dig("result", 0)
       assert_equal [URI.encode_uri_component("\u65E5\u672C"), "a.rb"], place["uri"].split("/").last(2)

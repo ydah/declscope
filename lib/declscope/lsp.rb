@@ -385,7 +385,10 @@ module Declscope
       end
       return unless length
 
-      JSON.parse(@input.read(length))
+      message = JSON.parse(@input.read(length))
+      message.is_a?(Hash) ? message : {}
+    rescue JSON::ParserError
+      {}
     end
 
     def write(message)
