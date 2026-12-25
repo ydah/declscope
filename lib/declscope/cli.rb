@@ -5,6 +5,7 @@ require "json"
 require_relative "report"
 require_relative "query"
 require_relative "changes"
+require_relative "workspace"
 
 module Declscope
   class CLI
@@ -48,11 +49,8 @@ module Declscope
       return 0 if @done
 
       workspace = @workspaces&.call(File.realpath(Project.root), @config && File.realpath(@config), @tests)
-      @project = if workspace
-                   workspace.project(allow_errors: @allow_errors)
-                 else
-                   Project.new(config: @config, tests: @tests, allow_errors: @allow_errors)
-                 end
+      files = workspace || Workspace.new(config: @config, tests: @tests)
+      @project = files.project(allow_errors: @allow_errors)
       return evidence(argv) if EVIDENCE.include?(@command)
 
       return rename(workspace, argv) if @command == "rename"
@@ -70,7 +68,7 @@ module Declscope
       return answer(Query.new(analysis), argv) if QUESTIONS.include?(@command)
 
       results = analysis.diagnostics.select { |d| selected?(d.path) || (@command == "check" && related?(d)) }
-      results.select! { |d| @changes.touches?(d) } if @changes
+      results = since(analysis, results, files) if @changes
       if (unknown = analysis.unreferenced&.unknown&.size.to_i).positive?
         $stderr.puts "declscope: left out #{unknown} declaration#{"s" if unknown > 1} that may override a method of a gem that is not installed or not locked"
       end
@@ -137,6 +135,17 @@ module Declscope
       end
       @changes = Changes.new(@project.root, @since) if @since
       paths
+    end
+
+    # The findings at changed lines, and those that the changes brought about elsewhere.
+    def since(analysis, results, files)
+      return results if results.all? { |d| @changes.touches?(d) }
+
+      session = files.session
+      @changes.before.each { |path, text| session.open(path, text) }
+      users = ->(findings) { findings.flat_map(&:related).to_set { |use| use[:path] } }
+      earlier = analysis.before(session.project(allow_errors: :file)).diagnostics.group_by(&:signature).transform_values(&users)
+      results.select { |d| @changes.touches?(d) || !earlier[d.signature]&.superset?(users.call([d])) }
     end
 
     def related?(finding)
@@ -263,7 +272,7 @@ module Declscope
         end
         opts.on("--packs", "Also compare pack claims with the snapshot") { @packs = true } if @command == "doctor"
         unless measuring? || %w[baseline rename].include?(@command) || QUESTIONS.include?(@command) || EVIDENCE.include?(@command)
-          opts.on("--since REV", "Report only findings on lines changed since a git revision") { |v| @since = v }
+          opts.on("--since REV", "Report only findings that changes since a git revision touch or bring about") { |v| @since = v }
         end
         opts.on("--files", "Accepted for compatibility: check always reads its arguments as files") if @command == "check"
         if [nil, "check"].include?(@command)

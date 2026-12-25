@@ -38,6 +38,7 @@ class MCPTest < Minitest::Test
       can = call.call("can_use", { path: "a.rb", line: 2, from: "c.rb" })
       assert_equal [false, "# declscope:shared(descendants, c)"], can.values_at("allowed", "directive")
       assert_equal "# declscope:shared(descendants, new)", call.call("can_use", { path: "a.rb", line: 2, from: "new.rb" })["directive"]
+      assert_equal "# declscope:shared(descendants, further/new)", call.call("can_use", { path: "a.rb", line: 2, from: "further/new.rb" })["directive"]
       check = call.call("check", { files: ["b.rb"] })
       assert_equal ["boundary"], check["findings"].map { |d| d["rule"] }
       assert_includes check["proposedDiff"], "+  # declscope:shared(descendants)"

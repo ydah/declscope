@@ -44,7 +44,12 @@ module Declscope
     def initialize(root: Project.root, config: nil, tests: true, allow_errors: false, cache: nil, overlay: {})
       @root = File.realpath(root)
       @cache, @overlay = cache || {}, overlay
-      @unsaved = overlay.keys.group_by { |relative| File.dirname(relative) }
+      # Files by their nearest directory on disk, which is where the search for sources comes by.
+      @unsaved = overlay.keys.group_by do |relative|
+        dir = File.dirname(relative)
+        dir = File.dirname(dir) until File.directory?(File.join(@root, dir))
+        dir
+      end
       @queue = []
       @pending = []
       @tests = tests
@@ -280,9 +285,11 @@ module Declscope
       end
       @unsaved.fetch(within, []).each do |relative|
         name = File.basename(relative)
-        next if listing.names.include?(name) || !source?(name)
+        path = File.join(@root, relative)
+        inner = path.delete_prefix(File.join(dir, "")).split("/")[..-2]
+        next if (inner.empty? && listing.names.include?(name)) || !source?(name) || inner.any? { |part| part.start_with?(".") || SKIPPED.include?(part) }
 
-        yield File.join(dir, name), relative, template?(name), nil
+        yield path, relative, template?(name), nil
       end
     end
 

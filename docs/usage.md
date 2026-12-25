@@ -13,7 +13,7 @@ The Go executable and Ruby executable share a name. Use Bundler to select this o
 | Command or option | Behavior |
 | --- | --- |
 | `--format FORMAT` | Print `text`, `json`, `github` annotations, `sarif` 2.1.0, `gitlab` Code Quality or `rdjson` for reviewdog |
-| `--since REV` | Report only findings whose declaration or use is on a line changed since a git revision, or since the current branch left it. Untracked files count |
+| `--since REV` | Report only findings whose declaration or use is on a line changed since a git revision, or since the current branch left it, and those that the changes brought about elsewhere. Untracked files count |
 | `--no-test` | Skip test files during resolution |
 | `--config PATH` | Use one YAML file in place of configuration discovery |
 | `--fix` | Apply edits after rechecking the proposed changes in memory |
