@@ -78,6 +78,9 @@ module Declscope
     rescue OptionParser::ParseError, ArgumentError => e
       $stderr.puts "declscope: #{e.message}"
       2
+    rescue Errno::EPIPE
+      # Ruby ends quietly when the reader of standard output has gone, as in declscope | head.
+      raise
     rescue Error, SystemCallError, IOError => e
       $stderr.puts "declscope: #{e.message}"
       1

@@ -65,7 +65,7 @@ module Declscope
     def target_line(location, name)
       line = location.start_line
       return if line < @first && %w[namespace core].include?(name)
-      return line unless location.start_line_slice.strip.empty?
+      return line unless location.start_line_slice.b.delete_prefix(Source::BOM).strip.empty?
 
       @lines ||= @source.content.lines
       line += 1 while @lines[line]&.lstrip&.start_with?("#")
