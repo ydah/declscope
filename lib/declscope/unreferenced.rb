@@ -24,15 +24,21 @@ module Declscope
         @names = names
         @words = names.map { |name| name.delete_suffix("=") }
         @writers = names.filter_map { |name| name.delete_suffix("=") if name.end_with?("=") }
-        @counts, @prefixes, @suffixes = Hash.new(0), Set.new, Set.new
+        clear
       end
+
+      # A copy looks for the same names in other text.
+      def initialize_copy(_) = clear
 
       def read(text)
         text = text.b
         # Looking for each name costs more than reading every word if there are many.
         if @words.size > 40 || @words.any? { |word| text.include?(word) }
           words = text.scan(WORD).tally
-          words.each { |word, count| @counts[word] += count if @names.include?(word) || @names.include?(word = word.delete_suffix("=")) }
+          words.each do |word, count|
+            word = word.delete_suffix("=") if word.end_with?("=") && !@names.include?(word)
+            @counts[word] += count if @names.include?(word)
+          end
           if @writers.any? { |name| words.key?(name) }
             text.scan(LABEL) { |(label)| @counts["#{label}="] = Float::INFINITY if @names.include?("#{label}=") }
           end
@@ -54,6 +60,10 @@ module Declscope
 
       def count(name) = @counts.fetch(name, 0)
       def built?(name) = name.match?(@built ||= /\A#{Regexp.union(@prefixes.to_a)}|#{Regexp.union(@suffixes.to_a)}\z/)
+
+      private
+
+      def clear = (@counts, @prefixes, @suffixes = Hash.new(0), Set.new, Set.new)
     end
 
     # Where the bake command finds its tasks, which are methods at the top level.
@@ -67,8 +77,9 @@ module Declscope
     # changed files again unless it asks for other names.
     def self.mentioned(sources, names)
       known = @mentioned&.first == names ? @mentioned.last : {}
+      unread = Words.new(names)
       read = sources.each_with_object({}.compare_by_identity) do |file, words|
-        words[file] = known[file] || Words.new(names).tap { |own| own.read(file.content) }
+        words[file] = known[file] || unread.dup.tap { |own| own.read(file.content) }
       end
       @mentioned = [names, read]
       read.each_value.with_object(Words.new(names)) { |own, words| words.add(own) }
