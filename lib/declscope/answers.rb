@@ -18,7 +18,11 @@ module Declscope
       case name
       when "scope_of" then first_uses(query.scope_of(site(query, relative, arguments)), 20)
       when "uses_of" then first_uses(query.scope_of(site(query, relative, arguments)).slice(:declaration, :scope, :uses), 200)
-      when "can_use" then query.can_use(site(query, relative, arguments), relative.call(arguments.fetch(:from)))
+      when "can_use"
+        from = relative.call(arguments.fetch(:from))
+        # A file that is yet to be written is asked about as an empty one.
+        query = workspace.session.tap { |own| own.open(from, "") }.query unless query.source(from) || File.exist?(File.join(workspace.root, from))
+        query.can_use(site(query, relative, arguments), from)
       when "check" then check(query, arguments.fetch(:files).to_h { |path| [path, relative.call(path)] })
       when "contract"
         contract = query.contract(relative.call(arguments.fetch(:path)))

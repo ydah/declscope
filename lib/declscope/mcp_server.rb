@@ -24,7 +24,7 @@ module Declscope
       "scope_of" => ["The scope of the declaration at a location, where it comes from, and up to 20 uses with their evidence",
                      LOCATION, []],
       "can_use" => ["Whether a file may use the declaration at a location, and the directive that would allow it",
-                    LOCATION.merge(from: { type: "string", description: "The file that would use it" }), %w[from]],
+                    LOCATION.merge(from: { type: "string", description: "The file that would use it, which need not exist yet" }), %w[from]],
       "uses_of" => ["Up to 200 uses of the declaration at a location, with evidence and whether its scope admits them",
                     LOCATION, []],
       "check" => ["Diagnostics at the files or reached from them, with proposed directive edits as diffs. " \
