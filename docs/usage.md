@@ -119,7 +119,7 @@ and overpublic findings. Pass `--no-shrink` to omit the last group.
 An explicit `baseline` setting names a path relative to its config. Otherwise
 declscope looks up .declscope-baseline.yaml from each directory.
 Use `-o PATH` for one output file. Regeneration replaces the file.
-Use `--merge` to preserve entries for packages outside the run. Use `--prune` to
+Use `--merge` to preserve entries for files outside the run. Use `--prune` to
 drop entries that no longer apply without recording new findings. Entries track
 package, rule, namespace and declaration, so moving code between lines is safe.
 Ignores take precedence. A recorded name blocks automatic renaming.

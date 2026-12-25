@@ -264,7 +264,7 @@ module Declscope
           opts.on("--format FORMAT", formats, formats.join(", ")) { |v| @format = v }
         end
         opts.on("--packs", "Also compare pack claims with the snapshot") { @packs = true } if @command == "doctor"
-        unless measuring? || @command == "rename" || QUESTIONS.include?(@command) || EVIDENCE.include?(@command)
+        unless measuring? || %w[baseline rename].include?(@command) || QUESTIONS.include?(@command) || EVIDENCE.include?(@command)
           opts.on("--since REV", "Report only findings on lines changed since a git revision") { |v| @since = v }
         end
         opts.on("--files", "Accepted for compatibility: check always reads its arguments as files") if @command == "check"
@@ -302,7 +302,8 @@ module Declscope
       end
       results.each { |d| targets.fetch(by_file.fetch(d.path)) << d.key if d.key }
       packages = by_file.keys.map { |path| File.dirname(path) }.uniq
-      Baseline.write(targets, packages, merge: @merge, prune: @prune, shrink: @shrink)
+      others = @project.sources.reject { |file| by_file.key?(file.path) }.to_set { |file| [file.directory, file.namespace] }
+      Baseline.write(targets, packages, others, merge: @merge, prune: @prune, shrink: @shrink)
       targets.each { |path, keys| puts @prune ? "Pruned #{path}" : "Recorded #{keys.uniq.size} entries in #{path}" }
       0
     end

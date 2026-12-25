@@ -51,13 +51,14 @@ module Declscope
       raise ArgumentError, "#{path}: #{e.message}"
     end
 
-    def write(targets, packages, merge:, prune: false, shrink: true)
+    # others: the package and namespace of each file outside the run, whose entries stay.
+    def write(targets, packages, others, merge:, prune: false, shrink: true)
       require "yaml"
       documents = targets.to_h do |path, keys|
         keys &= load(path) if prune
         if merge || prune
-          keys += load(path).reject do |pkg, rule, *|
-            packages.include?(pkg) && (shrink || rule != Rule::OVERPUBLIC)
+          keys += load(path).reject do |pkg, rule, namespace, _|
+            packages.include?(pkg) && !others.include?([pkg, namespace]) && (shrink || rule != Rule::OVERPUBLIC)
           end
         end
         tree = {}
