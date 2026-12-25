@@ -16,14 +16,14 @@ module Declscope
       PREFIX_END = /_(?:\#\{|["'])/
       SUFFIX = /(?:\}|["'])(_\w+[!?=]?)/
       # A keyword may name an attribute to assign, as in with(name: 1).
-      LABEL = /(?<![\w:])([a-z_]\w*):(?!:)/
+      LABEL = /(?<![\w:@$])([a-z_]\w*):(?!:)/
 
       attr_reader :counts, :prefixes, :suffixes
 
       def initialize(names)
         @names = names
         @words = names.map { |name| name.delete_suffix("=") }
-        @writers = names.any? { |name| name.end_with?("=") }
+        @writers = names.filter_map { |name| name.delete_suffix("=") if name.end_with?("=") }
         @counts, @prefixes, @suffixes = Hash.new(0), Set.new, Set.new
       end
 
@@ -31,8 +31,11 @@ module Declscope
         text = text.b
         # Looking for each name costs more than reading every word if there are many.
         if @words.size > 40 || @words.any? { |word| text.include?(word) }
-          text.scan(WORD) { |word| @counts[word] += 1 if @names.include?(word) || @names.include?(word = word.delete_suffix("=")) }
-          text.scan(LABEL) { |(label)| @counts["#{label}="] = Float::INFINITY if @names.include?("#{label}=") } if @writers
+          words = text.scan(WORD).tally
+          words.each { |word, count| @counts[word] += count if @names.include?(word) || @names.include?(word = word.delete_suffix("=")) }
+          if @writers.any? { |name| words.key?(name) }
+            text.scan(LABEL) { |(label)| @counts["#{label}="] = Float::INFINITY if @names.include?("#{label}=") }
+          end
         end
         text.scan(PREFIX_END) do
           finish = $~.begin(0)
