@@ -4,6 +4,7 @@ require "minitest/autorun"
 require "tmpdir"
 require "json"
 require "open3"
+require "uri"
 
 class LSPTest < Minitest::Test
   EXE = File.expand_path("../exe/declscope", __dir__)
@@ -127,6 +128,36 @@ class LSPTest < Minitest::Test
       request(5, "shutdown", nil)
       send_message(jsonrpc: "2.0", method: "exit")
       assert thread.value.success?
+    ensure
+      @stdin&.close
+    end
+  end
+
+  def test_documents_outside_the_project_and_messages_that_fail
+    Dir.mktmpdir do |dir|
+      root = File.join(File.realpath(dir), "\u65E5\u672C")
+      Dir.mkdir(root)
+      File.write(File.join(root, "Gemfile"), "")
+      File.binwrite(File.join(root, "a.rb"), "# encoding: euc-jp\nclass A\n  X = '\xC6\xFC'; private def work = 1\nend\n")
+      File.write(File.join(root, "b.rb"), "class B < A; def run = work; end\n")
+      # Clients differ in what they escape.
+      a_uri, b_uri = ["a.rb", "b.rb"].map { |name| "file://#{root}/#{name}" }
+      @stdin, @stdout, = Open3.popen3({ "DECLSCOPE_SERVER" => "0" }, RbConfig.ruby, EXE, "lsp", chdir: root)
+      request(1, "initialize", { rootUri: "file://#{root}", capabilities: {} })
+      open = ->(uri, text) { send_message(jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri:, text: } }) }
+      hover = lambda do |uri|
+        request(2, "textDocument/hover", { textDocument: { uri: }, position: { line: 0, character: 24 } }).slice("result", "error")
+      end
+      open.call(b_uri, File.read(File.join(root, "b.rb")))
+      ["untitled:Untitled-1", "git:#{b_uri.delete_prefix('file://')}?old", "file:///elsewhere/z.rb"].each do |uri|
+        open.call(uri, "class B; end\n")
+        assert_equal({ "result" => nil }, hover.call(uri))
+      end
+      assert_includes request(3, "textDocument/hover", {}).fetch("error").fetch("message"), "nil"
+      assert_includes hover.call(b_uri).dig("result", "contents", "value"), "A#work"
+      place = request(4, "textDocument/definition", { textDocument: { uri: b_uri }, position: { line: 0, character: 24 } }).dig("result", 0)
+      assert_equal [URI.encode_uri_component("\u65E5\u672C"), "a.rb"], place["uri"].split("/").last(2)
+      assert_equal({ "line" => 2, "character" => 23 }, place.dig("range", "start"))
     ensure
       @stdin&.close
     end
