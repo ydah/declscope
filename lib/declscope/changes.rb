@@ -10,12 +10,14 @@ module Declscope
     ALL = :all
 
     def initialize(root, revision)
+      raise ArgumentError, "--since: bad revision '#{revision}'" if revision.start_with?("-")
+
       top = git(root, "rev-parse", "--show-toplevel").strip
       @prefix = Pathname.new(File.realpath(root)).relative_path_from(File.realpath(top)).to_s
       @lines = Hash.new { |h, k| h[k] = Set.new }
       path = nil
-      git(root, "diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-renames",
-          "--src-prefix=a/", "--dst-prefix=b/", revision, "--", ".").each_line do |line|
+      git(root, "diff", "--unified=0", "--inter-hunk-context=0", "--no-color", "--no-ext-diff", "--no-textconv", "--text",
+          "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", fork(root, revision), "--", ".").each_line do |line|
         case line
         # Git ends a name that has a space with a tab, and quotes one that has a quote or a backslash.
         when %r{\A\+\+\+ (?:b/(.*?)\t?|"b/(.*)"\t?|/dev/null)$}
@@ -46,6 +48,13 @@ module Declscope
     end
 
     private
+
+    # Where the current branch left the revision, whose own later changes are not the branch's. An older revision
+    # is that point itself. A range, or a history without such a point, is taken as it is.
+    def fork(root, revision)
+      out, _, status = Open3.capture3("git", "-C", root, "merge-base", revision, "HEAD")
+      status.success? ? out.strip : revision
+    end
 
     def relative(path)
       @prefix == "." ? path : path.delete_prefix("#{@prefix}/")

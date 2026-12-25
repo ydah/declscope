@@ -268,6 +268,22 @@ class CLITest < Minitest::Test
     git.call("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "more")
     write("\u00e9.rb", "class E < A; def call = work; end\n")
     assert_includes cli(3, "--since", "HEAD"), "\u00e9.rb:1"
+    git.call("config", "diff.interHunkContext", "9")
+    write(".gitattributes", "*.rb binary\n")
+    write("d.rb", "class D < A; def call = work; end\n\n\n\n")
+    git.call("add", ".")
+    git.call("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "attributes")
+    write("d.rb", "class D < A; def call = work; end\n# Another\n\n\n# Last\n")
+    assert_empty cli(0, "--since", "HEAD")
+    write("d.rb", "class D < A; def call = [work]; end\n\n\n\n")
+    assert_includes cli(3, "--since", "HEAD"), "d.rb:1"
+    assert_includes cli(2, "--since", "--output=kept"), "bad revision"
+
+    # What another branch changed since this one left it is not this one's.
+    git.call("branch", "other")
+    git.call("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qam", "theirs")
+    git.call("checkout", "-q", "other")
+    assert_empty cli(0, "--since", "@{-1}")
   end
 
   def test_explain_contract_and_map
