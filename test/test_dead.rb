@@ -143,13 +143,13 @@ class DeadTest < Minitest::Test
 
   def test_a_variable_before_a_colon_is_not_a_keyword
     found, = dead("a.rb" => <<~CODE)
-      class A
-        def run(set) = set ? @total:nil
+      class Ledger
+        def run(set) = set ? @odd_total:nil
         private
-        attr_writer :total
+        attr_writer :odd_total
       end
     CODE
-    assert_equal ["method A#total="], found
+    assert_equal ["method Ledger#odd_total="], found
   end
 
   def test_an_ignore_that_hides_nothing
