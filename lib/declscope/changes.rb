@@ -13,7 +13,7 @@ module Declscope
       raise ArgumentError, "--since: bad revision '#{revision}'" if revision.start_with?("-")
 
       top = git(root, "rev-parse", "--show-toplevel").strip
-      @prefix = Pathname.new(File.realpath(root)).relative_path_from(File.realpath(top)).to_s
+      @prefix = Pathname.new(File.realpath(root)).relative_path_from(File.realpath(top.force_encoding(Encoding::UTF_8))).to_s
       @lines = Hash.new { |h, k| h[k] = Set.new }
       path = nil
       git(root, "diff", "--unified=0", "--inter-hunk-context=0", "--no-color", "--no-ext-diff", "--no-textconv", "--text",
@@ -33,7 +33,7 @@ module Declscope
         end
       end
       git(root, "ls-files", "--others", "--exclude-standard", "-z", "--", ".").split("\0").each do |name|
-        @lines[name] = ALL
+        @lines[name.force_encoding(Encoding::UTF_8)] = ALL
       end
     end
 
@@ -57,12 +57,14 @@ module Declscope
     end
 
     def relative(path)
+      path = path.dup.force_encoding(Encoding::UTF_8)
       @prefix == "." ? path : path.delete_prefix("#{@prefix}/")
     end
 
+    # The output as bytes, since a changed file may be an image.
     def git(root, *args)
-      out, err, status = Open3.capture3("git", "-C", root, "-c", "core.quotePath=false", *args)
-      raise ArgumentError, "--since: #{err.strip}" unless status.success?
+      out, err, status = Open3.capture3("git", "-C", root, "-c", "core.quotePath=false", *args, binmode: true)
+      raise ArgumentError, "--since: #{err.force_encoding(Encoding::UTF_8).scrub.strip}" unless status.success?
 
       out
     end
