@@ -18,4 +18,18 @@ class BaselineTest < Minitest::Test
       assert_empty baseline.load(path)
     end
   end
+
+  def test_file_stays_readable_and_a_link
+    Dir.mktmpdir do |dir|
+      path, link = File.join(dir, "base.yml"), File.join(dir, "link.yml")
+      write = ->(to) { Declscope::Baseline.write({ to => [["lib", "boundary", "foo", "A#f"]] }, ["lib"], merge: false) }
+      write.call(path)
+      assert_equal 0o666 & ~File.umask, File.stat(path).mode & 0o777
+      File.chmod(0o640, path)
+      File.symlink(path, link)
+      write.call(link)
+      assert File.symlink?(link)
+      assert_equal 0o640, File.stat(path).mode & 0o777
+    end
+  end
 end
