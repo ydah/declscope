@@ -210,6 +210,13 @@ The same comparison on installed gems, with every file under `lib/` that loads:
 Capybara differs in where a module that its Minitest support adds appears, and
 in a module that its RSpec matchers include only when RSpec is loaded.
 
+### Visibility
+
+Checked on 2026-12-26 with 567 installed gems that load by their name. Of the 118,135 methods that Ruby
+has in named modules and declscope finds in the source, 1,655 differ in visibility. All but 90 are the
+private copies that `module_function` makes, which declscope takes for the public method. Of the 90, 86
+are defined by `define_method` in a loop or by a gem's own `internal def`.
+
 ## Unused declarations
 
 Checked on 2026-12-23 by reading each declaration that `declscope dead` lists
