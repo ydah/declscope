@@ -324,6 +324,7 @@ module Declscope
     end
 
     def write(changes)
+      require "tempfile"
       changes.each_key do |file|
         path = File.join(@project.root, file.path)
         raise Error, "#{path} changed during analysis" unless File.binread(path) == file.content.b

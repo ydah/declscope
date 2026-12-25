@@ -2,7 +2,6 @@
 
 require "json"
 require "digest"
-require "uri"
 
 module Declscope
   # Renders findings in the formats the CLI prints.
@@ -80,6 +79,7 @@ module Declscope
     end
 
     def sarif(findings)
+      require "uri"
       rules = findings.map(&:rule).uniq.sort.map do |id|
         { id:, shortDescription: { text: DESCRIPTIONS.fetch(id, id) } }
       end
