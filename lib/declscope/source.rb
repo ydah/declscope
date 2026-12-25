@@ -7,6 +7,8 @@ require_relative "index"
 
 module Declscope
   class Source
+    # The byte order mark that some editors put at the start of a file.
+    BOM = "\xEF\xBB\xBF".b.freeze
     # What reading one file yields. It holds plain data, so a worker process can send it back.
     Reading = Struct.new(:generated, :encoding, :identity, :errors, :bindings, :directives, :named, :empty, :facts)
 

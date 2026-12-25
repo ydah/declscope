@@ -70,6 +70,32 @@ class CLITest < Minitest::Test
     assert_includes err, "declscope: bad.rb:1:"
   end
 
+  def test_ends_quietly_when_its_reader_has_gone
+    write("b.rb", "class B < A\n  def run\n#{"    work\n" * 2000}  end\nend\n")
+    Open3.popen3(RbConfig.ruby, EXE, chdir: @dir) do |_, out, err, process|
+      out.close
+      assert_empty err.read
+      assert_equal Signal.list["PIPE"], process.value.termsig
+    end
+  end
+
+  def test_ends_quietly_on_interrupt
+    Open3.popen3(RbConfig.ruby, EXE, "lsp", chdir: @dir) do |input, out, err, process|
+      request = JSON.generate(jsonrpc: "2.0", id: 1, method: "initialize", params: { capabilities: {} })
+      input.write("Content-Length: #{request.bytesize}\r\n\r\n#{request}")
+      out.gets
+      Process.kill("INT", process.pid)
+      assert_empty err.read
+      assert_equal Signal.list["INT"], process.value.termsig
+    end
+  end
+
+  def test_fix_below_a_byte_order_mark
+    write("a.rb", "\uFEFFclass A; private def work = 1; end\n")
+    cli(0, "--fix")
+    assert_equal "\uFEFF# declscope:shared(descendants)\nclass A; private def work = 1; end\n", File.read(File.join(@dir, "a.rb"))
+  end
+
   def test_diff_says_what_it_cannot_fix
     write("a.rb", "class A\n  class Low\n    private def go = 1\n    def run = go\n  end\nend\n")
     write("b.rb", "class A\n  private_constant :Low\nend\n")

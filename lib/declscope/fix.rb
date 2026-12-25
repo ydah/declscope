@@ -9,6 +9,7 @@ module Declscope
     def insert(site, scope)
       offset = site.anchor.start_offset
       start = offset - site.anchor.start_column
+      start = Source::BOM.bytesize if start.zero? && site.file.content.b.start_with?(Source::BOM)
       # The directive binds to the whole line, so it goes above even if the declaration starts later.
       indent = site.file.content.byteslice(start...offset)[/\A[ \t]*/]
       newline = site.file.content.include?("\r\n") ? "\r\n" : "\n"

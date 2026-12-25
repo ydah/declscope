@@ -3,6 +3,14 @@
 
 require_relative "../lib/declscope/version"
 
+# End on Ctrl-C as the signal does, without a backtrace. Forked readers do the same.
+at_exit do
+  if $!.is_a?(Interrupt)
+    trap("INT", "SYSTEM_DEFAULT")
+    Process.kill("INT", Process.pid)
+  end
+end
+
 if ARGV.first == "skill"
   require "skill_embed"
   skills = SkillEmbed::SkillSet.from_dir(File.expand_path("../skills", __dir__))
