@@ -44,7 +44,7 @@ module Declscope
       def visit_singleton_class_node(node)
         if node.expression.is_a?(Prism::SelfNode) && !in_object?
           dup.enter_body(node.body, @owner, @parents, :singleton)
-        elsif (owner = reopened(node.expression))
+        elsif (owner = enclosing(node.expression) || reopened(node.expression))
           visit(node.expression)
           dup.enter_body(node.body, owner, [[owner, node.location.start_line]], :singleton, nesting: @nesting)
         else
@@ -363,8 +363,10 @@ module Declscope
       # Read Name = Class.new(Parent) { ... } and its like as the definition of Name.
       def assigned(node, name)
         call = node.value
+        # Name = _ = Struct.new { ... } hides the value from a type checker.
+        call = call.value while call.is_a?(Prism::LocalVariableWriteNode)
         kind = builder(call) unless @unknown || @method
-        return visit(call) unless kind
+        return visit(node.value) unless kind
 
         name = -name
         @facts.define_module(name, kind)

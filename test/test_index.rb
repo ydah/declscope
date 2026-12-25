@@ -626,6 +626,28 @@ class IndexTest < Minitest::Test
     declaration("User", "pro_size")
   end
 
+  def test_other_ways_to_open_a_module
+    build(<<~RUBY)
+      module Shop
+        class Cart
+          class << Cart
+            private def total = 1
+          end
+          class << Shop
+            def open = close
+            private def close = 1
+          end
+        end
+        Item = _ = Struct.new(:name) do
+          private def label = name
+        end
+      end
+    RUBY
+    assert_equal :private, declaration("Shop::Cart", "total", :singleton).visibility
+    assert_equal ["Shop"], callers("Shop", "close", :singleton)
+    assert_equal :private, declaration("Shop::Item", "label").visibility
+  end
+
   def test_visibility_of_methods_that_a_call_defines
     build(<<~RUBY)
       class User
