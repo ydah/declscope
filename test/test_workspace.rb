@@ -319,6 +319,9 @@ class ServerTest < Minitest::Test
         assert File.socket?(socket)
         response = UNIXSocket.open(socket) { |s| s.puts("{}"); JSON.parse(s.gets) }
         assert response["error"]
+        _, err, status = Open3.capture3(env, RbConfig.ruby, EXE, "server", chdir: root)
+        assert_equal [1, "declscope: a server already runs for #{root}\n"], [status.exitstatus, err]
+        assert Declscope::Client.answer(root, "check", { files: ["b.rb"] })
       ensure
         Process.kill("TERM", pid)
         Process.wait(pid)

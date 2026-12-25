@@ -18,7 +18,10 @@ module Declscope
     end
 
     def serve(ready: nil)
-      path = Client.socket_path(@root)
+      socket = Client.socket_path(@root)
+      raise Error, "a server already runs for #{@root}" if running?(socket)
+
+      path = socket
       Dir.mkdir(File.dirname(path), 0o700) unless File.directory?(File.dirname(path))
       File.delete(path) if File.socket?(path)
       UNIXServer.open(path) do |server|
@@ -48,6 +51,13 @@ module Declscope
     end
 
     private
+
+    # A server that was killed leaves its socket, which refuses connections.
+    def running?(path)
+      UNIXSocket.open(path) { true }
+    rescue Errno::ENOENT, Errno::ECONNREFUSED
+      false
+    end
 
     def failure(id, code, message) = { jsonrpc: "2.0", id:, error: { code:, message: } }
 

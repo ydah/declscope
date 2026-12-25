@@ -55,7 +55,11 @@ if ARGV.first == "server"
   root = Declscope::Project.root
   trap("INT") { exit }
   trap("TERM") { exit }
-  Declscope::Server.new(root).serve(ready: ->(path) { $stderr.puts "declscope: serving #{root} on #{path}" })
+  begin
+    Declscope::Server.new(root).serve(ready: ->(path) { $stderr.puts "declscope: serving #{root} on #{path}" })
+  rescue Declscope::Error => e
+    abort "declscope: #{e.message}"
+  end
 end
 
 exit Declscope::CLI.new.run(ARGV)
