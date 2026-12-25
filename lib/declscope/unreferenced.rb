@@ -12,7 +12,8 @@ module Declscope
     # with interpolation or concatenation, such as "visit_#{type}".
     class Words
       WORD = /(?<![\w@$])[a-zA-Z_]\w*[!?=]?/
-      PREFIX = /([a-zA-Z_]\w+_)(?:\#\{|["'])/
+      # A search for _ is faster than one for a word that ends with it.
+      PREFIX_END = /_(?:\#\{|["'])/
       SUFFIX = /(?:\}|["'])(_\w+[!?=]?)/
       # A keyword may name an attribute to assign, as in with(name: 1).
       LABEL = /(?<![\w:])([a-z_]\w*):(?!:)/
@@ -21,13 +22,24 @@ module Declscope
 
       def initialize(names)
         @names = names
+        @words = names.map { |name| name.delete_suffix("=") }
+        @writers = names.any? { |name| name.end_with?("=") }
         @counts, @prefixes, @suffixes = Hash.new(0), Set.new, Set.new
       end
 
       def read(text)
-        text.scan(WORD) { |word| @counts[word] += 1 if @names.include?(word) || @names.include?(word = word.delete_suffix("=")) }
-        text.scan(LABEL) { |(label)| @counts["#{label}="] = Float::INFINITY if @names.include?("#{label}=") }
-        text.scan(PREFIX) { |(prefix)| @prefixes << prefix }
+        text = text.b
+        # Looking for each name costs more than reading every word if there are many.
+        if @words.size > 40 || @words.any? { |word| text.include?(word) }
+          text.scan(WORD) { |word| @counts[word] += 1 if @names.include?(word) || @names.include?(word = word.delete_suffix("=")) }
+          text.scan(LABEL) { |(label)| @counts["#{label}="] = Float::INFINITY if @names.include?("#{label}=") } if @writers
+        end
+        text.scan(PREFIX_END) do
+          finish = $~.begin(0)
+          start = (text.rindex(/\W/, finish) || -1) + 1
+          prefix = text[start..finish].sub(/\A\d+/, "")
+          @prefixes << prefix if prefix.size > 2
+        end
         text.scan(SUFFIX) { |(suffix)| @suffixes << suffix }
       end
 
@@ -44,7 +56,7 @@ module Declscope
     # Where the bake command finds its tasks, which are methods at the top level.
     TASKS = %r{(?:\A|/)bake(?:/|\.rb\z)}
     CARRIERS = %r{\A#{Regexp.escape(RbConfig::CONFIG["rubylibdir"])}/(?:bundler|rubygems)/}
-    MODULE = /^\s*(?:class|module)\s+([\w:]+)/
+    MODULE = /(?:class|module)[ \t]+([\w:]+)/
 
     # The words of the sources. Those of each file are kept for the next analysis, which reads only
     # changed files again unless it asks for other names.
@@ -70,7 +82,13 @@ module Declscope
         text = File.binread(path)
         words.read(text)
         # Bundler and RubyGems carry copies of gems such as Thor, and names such as Plugin.
-        text.scan(MODULE) { |(name)| modules.merge(name.split("::")) } unless path.match?(CARRIERS)
+        next if path.match?(CARRIERS)
+
+        text.scan(MODULE) do |(name)|
+          keyword = $~.begin(0)
+          line = keyword.zero? ? 0 : (text.rindex("\n", keyword - 1) || -1) + 1
+          modules.merge(name.split("::")) if text[line...keyword].strip.empty?
+        end
       end
       @installed = [key, [words, modules]]
       @installed.last

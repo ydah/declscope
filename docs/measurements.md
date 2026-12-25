@@ -126,6 +126,10 @@ start to exit, took 78 ms after an edit on Mastodon at the median of ten and
 90 ms at most. Starting Ruby alone takes 37 ms of that. `declscope --format json`
 on GitLab took 26 s with a peak of 2.2 GB in the main process.
 
+`declscope dead` also reads the installed gems of the lockfile and the standard library. On
+2026-12-25 a run took 3.4 s of CPU time on Mastodon, where that is 10,478 files, and 0.3 s
+on the racc gem. Before each file was searched only for the names in question, it took 10.2 s and 0.9 s.
+
 On 2026-12-23, reading and parsing Discourse took 5.3 s with one process, 3.7 s with two, 2.6 s
 with four and 1.9 s with eight.
 
