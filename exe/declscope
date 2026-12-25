@@ -37,10 +37,19 @@ require_relative "../lib/declscope/cli"
 # Compiling pays off only in a process that analyzes many times.
 RubyVM::YJIT.enable if %w[lsp mcp server].include?(ARGV.first) && defined?(RubyVM::YJIT)
 
+usage = lambda do |message|
+  $stderr.puts "declscope: #{message}"
+  exit 2
+end
+
 if ARGV.first == "mcp"
-  require_relative "../lib/declscope/mcp_server"
-  root = ARGV[1] == "--root" ? ARGV[2] : Declscope::Project.root
-  Declscope::MCPServer.serve(root)
+  usage.call("mcp takes only --root DIR") unless ARGV.size == 1 || (ARGV.size == 3 && ARGV[1] == "--root")
+  begin
+    require_relative "../lib/declscope/mcp_server"
+    Declscope::MCPServer.serve(ARGV[2] || Declscope::Project.root)
+  rescue Declscope::Error, SystemCallError => e
+    abort "declscope: #{e.message}"
+  end
   exit
 end
 
@@ -51,6 +60,7 @@ if ARGV.first == "lsp"
 end
 
 if ARGV.first == "server"
+  usage.call("server takes no arguments. Pass options to the commands that run on it") if ARGV.size > 1
   require_relative "../lib/declscope/server"
   root = Declscope::Project.root
   trap("INT") { exit }
