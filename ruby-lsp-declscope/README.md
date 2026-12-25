@@ -28,6 +28,7 @@ Ruby LSP loads the add-on on its next start. The add-on works with Ruby LSP
 ## Behavior
 
 - Hover reads the saved files. A buffer with unsaved changes gets no hover.
+- A file with a syntax error counts as it last was without one.
 - The analysis is kept until a Ruby file, a declscope configuration, a
   baseline or a runtime evidence file changes on disk.
 
