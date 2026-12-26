@@ -9,6 +9,9 @@ require_relative "declscope/analysis"
 module Declscope
   class Error < StandardError; end
 
+  # What went wrong, without the C function that Ruby names in system errors.
+  def self.reason(error) = error.message.sub(/ @ \w+ - /, ": ")
+
   Result = Data.define(:checksum, :sources, :findings)
   Diagnostic = Data.define(:line, :column, :rule, :message, :edit)
   DirectiveEdit = Data.define(:start, :finish, :text)

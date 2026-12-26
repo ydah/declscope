@@ -48,7 +48,7 @@ if ARGV.first == "mcp"
     require_relative "../lib/declscope/mcp_server"
     Declscope::MCPServer.serve(ARGV[2] || Declscope::Project.root)
   rescue Declscope::Error, SystemCallError => e
-    abort "declscope: #{e.message}"
+    abort "declscope: #{Declscope.reason(e)}"
   end
   exit
 end

@@ -244,7 +244,8 @@ class CLITest < Minitest::Test
 
   def test_wrong_arguments_of_the_servers
     { %w[server --config x.yaml] => [2, "server takes no arguments"], %w[mcp --root] => [2, "mcp takes only --root DIR"],
-      %w[mcp --root nowhere] => [1, "No such file or directory"] }.each do |args, (code, message)|
+      %w[mcp --root nowhere] => [1, "No such file or directory: nowhere"],
+      %w[--config none.yml] => [1, "No such file or directory: none.yml"] }.each do |args, (code, message)|
       _, err, status = Open3.capture3(RbConfig.ruby, EXE, *args, chdir: @dir)
       assert_equal code, status.exitstatus
       assert_match(/\Adeclscope: .*#{message}.*\n\z/, err)

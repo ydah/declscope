@@ -13,7 +13,7 @@ class EvidenceTest < Minitest::Test
   def cli(status, *args)
     out, err, result = Open3.capture3({ "DECLSCOPE_SERVER" => "0" }, RbConfig.ruby, EXE, *args, chdir: @root)
     assert_equal status, result.exitstatus, "#{out}\n#{err}"
-    out
+    status == 1 ? err : out
   end
 
   def findings = JSON.parse(cli(3, "--format", "json"))["findings"].map { |d| [d["declaration"], d["evidence"]] }.sort
@@ -107,6 +107,28 @@ class EvidenceTest < Minitest::Test
       write("app.rb", "require_relative '../odd_vendor'\nclass App < OddVendor::Server\n  private def odd_hook = 2\nend\n")
       cli(0, "snapshot")
       assert_empty JSON.parse(cli(0, "dead", "--format", "json"))["findings"]
+    end
+  end
+
+  def test_merging_records_of_several_runs
+    Dir.mktmpdir do |dir|
+      @root = File.realpath(dir)
+      records = File.join(@root, "tmp/declscope/trace")
+      write("Gemfile", "")
+      assert_match(/\Adeclscope: no records of a trace in /, cli(1, "trace", "merge"))
+      refute_path_exists File.join(@root, "tmp/declscope/trace.json")
+
+      FileUtils.mkdir_p(records)
+      { "10" => ["new", 2], "9" => ["old", 1] }.each do |pid, (digest, line)|
+        path = File.join(records, "trace-#{pid}.json")
+        File.write(path, JSON.generate(files: { "b.rb" => digest }, calls: [["b.rb", line, "A", "secret", "instance"]]))
+        File.utime(Time.at(line), Time.at(line), path)
+      end
+      cli(0, "trace", "merge")
+      assert_equal [2], JSON.parse(File.read(File.join(@root, "tmp/declscope/trace.json")))["calls"].map { |call| call[1] }
+
+      File.write(File.join(records, "trace-11.json"), '{"files":')
+      assert_match(/\Adeclscope: .*trace-11.json: /, cli(1, "trace", "merge"))
     end
   end
 

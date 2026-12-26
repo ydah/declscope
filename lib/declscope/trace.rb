@@ -98,7 +98,10 @@ module Declscope
     # Combine per-process records into one file. A file recorded with different contents keeps
     # only the calls recorded against its latest contents.
     def merge(dir, output)
-      records = Dir[File.join(dir, "trace-*.json")].sort.map { |path| JSON.parse(File.read(path)) }
+      paths = Dir[File.join(dir, "trace-*.json")].sort_by { |path| [File.mtime(path), path] }
+      raise Error, "no records of a trace in #{dir}" if paths.empty?
+
+      records = paths.map { |path| Evidence.read(path) }
       files = records.each_with_object({}) { |record, all| all.merge!(record.fetch("files")) }
       calls = records.flat_map do |record|
         record.fetch("calls").select { |path, *| record.fetch("files")[path] == files[path] }
