@@ -229,6 +229,15 @@ class RenameTest < Minitest::Test
     %w[end self Tidy tidy= @tidy a\ b].each { |name| refused.call(/not a name/, "", name) }
   end
 
+  def test_a_variable_that_a_macro_names_keeps_its_name
+    [":work", "[:other, :work!]", ":other, [work: 1]"].each do |args|
+      source = "class A\n  option #{args}\n  def initialize = @work = 1\nend\n"
+      assert_match(/ties it to another name/, rename("@work", "@tidy", { "a.rb" => source }))
+    end
+    source = "class A\n  option :other\n  def initialize = @work = run(:work)\nend\n"
+    assert_includes rename("@work", "@tidy", { "a.rb" => source })["a.rb"], "@tidy = run"
+  end
+
   def test_a_variable_that_computed_accessors_may_read_keeps_its_name
     [
       "class A\n  KEYS = %i[work]\n  attr_reader(*KEYS)\n  def initialize = @work = 1\nend\n",
