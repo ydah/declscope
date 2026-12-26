@@ -304,6 +304,15 @@ module Declscope
     # Whether a mixin whose objects nothing here shows uses a member of that name.
     def adrift?(name) = strays && @adrift.include?(name)
 
+    # Whether a macro in a related module takes the variable's name, as pattr_initialize :user does.
+    def tied?(decl)
+      name = "@#{decl.name.delete("@")}"
+      return false unless blocked.include?(name)
+
+      owners = @resolver.related(decl).to_set(&:first)
+      @files.each_value.any? { |file| file.facts.blocked.include?(name) && file.facts.modules.any? { |owner, _| owners.include?(owner) } }
+    end
+
     # The names of stray uses. @lost has those of uses without a declaration that may mean one in a mixin
     # that unknown code takes.
     def strays

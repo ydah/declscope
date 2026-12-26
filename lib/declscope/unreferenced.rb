@@ -146,10 +146,10 @@ module Declscope
     end
 
     # Whether the assignment that declares a variable also reads it, as in @users ||= load, or a macro
-    # that takes its name may, as in pattr_initialize :users.
+    # that takes its name may, here or in a related module, as in pattr_initialize :users.
     def kept?(decl)
       return false unless %i[ivar cvar].include?(decl.kind)
-      return true if decl.file.content.b.match?(/(?<!:):#{decl.name.delete("@")}\b/n)
+      return true if decl.file.content.b.match?(/(?<!:):#{decl.name.delete("@")}\b/n) || @index.tied?(decl)
 
       decl.file.facts.references.any? do |ref|
         ref.name == decl.name && ref.via != :write && ref.kind == decl.kind && ref.owner == decl.owner &&

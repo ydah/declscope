@@ -245,6 +245,13 @@ class DeadTest < Minitest::Test
                  found.map { |name| name.split.last }.sort
   end
 
+  def test_a_variable_that_a_macro_of_a_related_class_names
+    base = "class Base\n  pattr_initialize [:payload, :token]\n  def go = payload\nend\n"
+    child = "class Child < Base\n  def make = (@payload = 1)\nend\n"
+    assert_empty dead("base.rb" => base, "child.rb" => child).first
+    assert_equal ['ivar Child#@payload'], dead("base.rb" => base, "child.rb" => child.sub(" < Base", "")).first
+  end
+
   def test_names_in_strings_of_extensions
     found, = dead("lib/base.rb" => <<~CODE, "ext/base/base.c" => <<~CODE)
       class Base
