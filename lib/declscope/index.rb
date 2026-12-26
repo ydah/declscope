@@ -74,7 +74,7 @@ module Declscope
       return Set.new if changed.empty? && possible.empty?
 
       @identities = @files.transform_values(&:identity)
-      @blocked = @reserved = @variables = @strays = @lost = @scattered = @declarations = nil
+      @blocked = @tying = @reserved = @variables = @strays = @lost = @scattered = @declarations = nil
       @loose = {}
       dirty = changed.to_set
       relink = changed.to_set
@@ -306,11 +306,13 @@ module Declscope
 
     # Whether a macro in a related module takes the variable's name, as pattr_initialize :user does.
     def tied?(decl)
-      name = "@#{decl.name.delete("@")}"
-      return false unless blocked.include?(name)
+      @tying ||= @files.each_value.with_object({}) do |file, ties|
+        file.facts.blocked.each { |name| (ties[name] ||= []) << file.facts }
+      end
+      return false unless (ties = @tying["@#{decl.name.delete("@")}"])
 
       owners = @resolver.related(decl).to_set(&:first)
-      @files.each_value.any? { |file| file.facts.blocked.include?(name) && file.facts.modules.any? { |owner, _| owners.include?(owner) } }
+      ties.any? { |facts| facts.modules.any? { |owner, _| owners.include?(owner) } }
     end
 
     # The names of stray uses. @lost has those of uses without a declaration that may mean one in a mixin
@@ -431,7 +433,7 @@ module Declscope
       @evidence = evidence
       @files = sources.to_h { |file| [file.path, file] }
       @identities = @files.transform_values(&:identity)
-      @blocked = @reserved = @variables = @strays = @lost = @scattered = @declarations = @constant_names = nil
+      @blocked = @tying = @reserved = @variables = @strays = @lost = @scattered = @declarations = @constant_names = nil
       @loose = {}
       @definitions = {}
       # The [owner, level] of every declaration with a name.
