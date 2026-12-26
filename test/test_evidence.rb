@@ -110,6 +110,27 @@ class EvidenceTest < Minitest::Test
     end
   end
 
+  def test_a_method_that_a_trace_saw_calling_is_not_dead
+    Dir.mktmpdir do |dir|
+      @root = File.join(File.realpath(dir), "app")
+      FileUtils.mkdir_p(@root)
+      write("Gemfile", "")
+      write("helper.rb", "module Helper\n  private def odd_helper = 1\n  private def odd_spare = 1\nend\n")
+      write("app.rb", "require_relative 'helper'\nclass App\n  include Helper\n  private def odd_entry = odd_helper\n  private def odd_other = odd_spare\nend\n")
+      write("../run.rb", <<~'RUBY')
+        require "declscope/trace"
+        Declscope::Trace.start(output: "tmp/declscope/trace")
+        require "./app"
+        App.new.send(:odd_entry)
+      RUBY
+      dead = -> { JSON.parse(cli(3, "dead", "--format", "json"))["findings"].map { |d| d["declaration"].split("#").last }.sort }
+      assert_equal %w[odd_entry odd_helper odd_other odd_spare], dead.call
+      system(RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "../run.rb", chdir: @root, exception: true)
+      cli(0, "trace", "merge")
+      assert_equal %w[odd_other odd_spare], dead.call
+    end
+  end
+
   def test_snapshot_allows_renames_below_gem_ancestors
     Dir.mktmpdir do |dir|
       @root = File.realpath(dir)

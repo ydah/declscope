@@ -34,7 +34,8 @@ bundle exec declscope trace merge
 ```
 
 Observed calls add uses but never remove them. A use seen only at runtime is
-reported with `observed` evidence and never drives a rename. Records about a
+reported with `observed` evidence and never drives a rename. `dead` leaves out
+methods that the trace saw called or calling. Records about a
 file that changed since, or about a module whose ancestor's file changed, are
 ignored. `bundle exec declscope doctor` lists where the syntax and the snapshot
 disagree. Add `--packs` to compare knowledge pack claims with runtime visibility.
