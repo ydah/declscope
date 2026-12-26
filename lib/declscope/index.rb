@@ -74,7 +74,7 @@ module Declscope
       return Set.new if changed.empty? && possible.empty?
 
       @identities = @files.transform_values(&:identity)
-      @blocked = @reserved = @variables = @declarations = nil
+      @blocked = @reserved = @variables = @strays = @declarations = nil
       dirty = changed.to_set
       relink = changed.to_set
       names = replay_changed(previous, changed, dirty, relink)
@@ -171,8 +171,8 @@ module Declscope
       @resolver.unknown(decl) | ancestors.reject { |owner| module?(owner) }
     end
 
-    # Whether nothing in the project includes the mixin that declares it.
-    def unknown_host?(decl) = mixin?(decl) && decl.level == :instance && children(decl.owner, :instance).size < 2
+    # Whether code outside the project, or none that is known, includes the mixin that declares it.
+    def unknown_host?(decl) = decl.level == :instance && loose?(decl.owner)
 
     # Whether a module related to the declaring one declares the same name.
     def overrides?(decl) = decl.kind == :method && !!twin(decl)
@@ -216,7 +216,7 @@ module Declscope
       return false if uncertain?(decl) || @possible.key?(new_name) || blocked.include?(decl.name)
       return false if reserved.include?(new_name) || @resolver.unknown(decl).any?
       return false if @evidence&.defined_names(decl.owner)&.include?(new_name)
-      return false if two_sided?(decl) || twin(decl)
+      return false if two_sided?(decl) || twin(decl) || strays.include?(decl.name)
       return false if decl.kind == :constant && @modules.key?([decl.owner, decl.name].reject(&:empty?).join("::"))
 
       if decl.kind == :constant
@@ -272,8 +272,7 @@ module Declscope
 
           found = @resolver.resolve(ref)
           return "a use in #{file.path} may reach another #{old}" if found.size > 1 && found.include?(decl)
-          # Nothing sets this variable where it is read, so the code may run on another object.
-          return "a use in #{file.path} has no declaration of its own" if found.empty? && ref.kind == :ivar
+          return "a use in #{file.path} has no declaration of its own" if stray?(ref)
         end
       end
       nil
@@ -310,6 +309,26 @@ module Declscope
       found&.location&.start_line
     end
 
+    # Whether the use may run on an object of any class: nothing sets a variable where it is read, or
+    # a mixin calls a method that no class known to include it has.
+    def stray?(ref)
+      (ref.kind == :ivar || (ref.kind == :method && loose?(ref.owner))) && @resolver.resolve(ref).empty?
+    end
+
+    # The names of such uses.
+    def strays
+      @strays ||= @files.each_value.with_object(Set.new) do |file, names|
+        file.facts.references.each { |ref| names << ref.base if stray?(ref) }
+      end
+    end
+
+    # Whether objects that the project does not show may have the module.
+    def loose?(name)
+      @modules[name] == :module && children(name, :instance).any? do |host, _|
+        !module?(host) || (@modules[host] == :module && children(host, :instance).size < 2)
+      end
+    end
+
     # Another declaration of the name that may meet this one in an object: in a related module, or
     # with either in a mixin that only unknown code includes.
     def twin(decl)
@@ -337,7 +356,7 @@ module Declscope
       @evidence = evidence
       @files = sources.to_h { |file| [file.path, file] }
       @identities = @files.transform_values(&:identity)
-      @blocked = @reserved = @variables = @declarations = @constant_names = nil
+      @blocked = @reserved = @variables = @strays = @declarations = @constant_names = nil
       @definitions = {}
       # The [owner, level] of every declaration with a name.
       @holders = {}
