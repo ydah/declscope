@@ -35,7 +35,7 @@ module Declscope
       def read(text)
         text = text.b
         # Looking for each name costs more than reading every word if there are many.
-        if @words.size > 40 || @words.any? { |word| text.include?(word) }
+        if @words.size > 80 || @words.any? { |word| text.include?(word) }
           words = text.scan(WORD).tally
           words.each do |word, count|
             word = word.delete_suffix("=") if word.end_with?("=") && !@names.include?(word)
