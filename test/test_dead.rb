@@ -238,6 +238,23 @@ class DeadTest < Minitest::Test
                  found.map { |name| name.split.last }.sort
   end
 
+  def test_names_in_strings_of_extensions
+    found, = dead("lib/base.rb" => <<~CODE, "ext/base/base.c" => <<~CODE)
+      class Base
+        def initialize = (@odd_pins, @odd_spare = [], [])
+        private
+        def odd_notify = 1
+        def odd_quiet = 1
+      end
+    CODE
+      static VALUE odd_quiet(VALUE self) {
+        rb_ary_push(rb_iv_get(self, "@odd_pins"), Qnil); /* odd_quiet */
+        return rb_funcall(self, rb_intern("odd_notify"), 0);
+      }
+    CODE
+    assert_equal ["ivar Base\#@odd_spare", "method Base#odd_quiet"], found.sort
+  end
+
   def test_an_ignore_that_hides_nothing
     found, = dead("a.rb" => <<~CODE)
       class A

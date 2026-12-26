@@ -11,8 +11,10 @@ require_relative "scope"
 module Declscope
   class Project
     RUBY_FILES = %w[.rb .rake .ru .gemspec .jbuilder].freeze
+    # Extensions, which name methods and variables of Ruby in strings, as in rb_iv_get(self, "@name").
+    NATIVE = %w[.c .cc .cpp .cxx .h .hpp .java .rs].freeze
     # Files that may name any declaration but are not analyzed.
-    TEMPLATES = %w[.erb .haml .slim .rhtml .tt .builder .rabl .arb .axlsx .prawn].freeze
+    TEMPLATES = [*%w[.erb .haml .slim .rhtml .tt .builder .rabl .arb .axlsx .prawn], *NATIVE].freeze
     # Directories that hold no code of the project.
     SKIPPED = %w[vendor node_modules tmp].freeze
     CONFIGS = %w[.declscope.yaml .declscope.yml].freeze
@@ -352,7 +354,9 @@ module Declscope
       entry = entry(relative)
       unless entry.scanned.equal?(content)
         entry.scanned = content
-        entry.names = content.scan(/@{0,2}[a-zA-Z_][a-zA-Z_0-9]*[!?=]?/).each_with_object(Set.new) do |name, names|
+        pattern = /@{0,2}[a-zA-Z_][a-zA-Z_0-9]*[!?=]?/
+        pattern = /(?<=")#{pattern}(?=")/ if NATIVE.include?(File.extname(relative))
+        entry.names = content.scan(pattern).each_with_object(Set.new) do |name, names|
           names << -name
           names << -name.chop if name.end_with?("=")
         end

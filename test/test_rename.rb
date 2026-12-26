@@ -212,6 +212,7 @@ class RenameTest < Minitest::Test
     refused.call(/b.rb may also refer to it/, "x = { via: :work }")
     refused.call(/b.rb may also refer to it/, "PATTERN = '(send $#work _)'")
     refused.call(/v.erb may also refer to it/, v_erb: "<%= work %>")
+    refused.call(/v.c may also refer to it/, v_c: 'rb_funcall(self, rb_intern("work"), 0);')
     refused.call(/names it computes/, "class A; def z(n) = send(n); end")
     refused.call(/A already has run/, "", "run")
     refused.call(/already uses arg/, "", "arg")
