@@ -33,6 +33,10 @@ Declscope::Trace.start(output: "tmp/declscope/trace")
 bundle exec declscope trace merge
 ```
 
+Processes of parallel tests are recorded too, except those that end with `exit!`.
+Records of earlier runs stay in the directory and count as well. Delete it to
+start afresh.
+
 Observed calls add uses but never remove them. A use seen only at runtime is
 reported with `observed` evidence and never drives a rename. `dead` leaves out
 methods that the trace saw called or calling. Records about a
