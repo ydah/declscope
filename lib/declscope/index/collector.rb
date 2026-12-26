@@ -469,11 +469,12 @@ module Declscope
       def mixins(kind, args)
         kind = { include: :extend, prepend: :extend_first }.fetch(kind, kind) if @def_level == :singleton
         args.reverse_each do |arg|
-          target = arg.is_a?(Prism::SelfNode) ? @owner : constant_path(arg)
-          @facts.inherit(@owner, @included ? [@included, kind] : kind, target, @nesting)
+          @facts.inherit(@owner, @included ? [@included, kind] : kind, mixin(arg), @nesting)
           visit(arg)
         end
       end
+
+      def mixin(arg) = arg.is_a?(Prism::SelfNode) ? @owner : constant_path(arg)
 
       # Klass.include Mixin outside methods, where loading the file runs it. A resolver finds Klass.
       # In def self.included(base), base.include Mixin goes to each includer.
@@ -486,7 +487,7 @@ module Declscope
 
         if base?(node.receiver)
           args.reverse_each do |arg|
-            target = constant_path(arg)
+            target = mixin(arg)
             @facts.inherit(@owner, [@method, kind], target, @nesting) if target
           end
         end
@@ -506,7 +507,7 @@ module Declscope
                     end
         receivers&.each do |name|
           args.reverse_each do |arg|
-            target = constant_path(arg)
+            target = mixin(arg)
             @facts.inherit([name], kind, target, @nesting) if target
           end
         end
