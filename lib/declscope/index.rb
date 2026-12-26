@@ -330,13 +330,19 @@ module Declscope
     end
 
     # Another declaration of the name that may meet this one in an object: in a related module, or
-    # with either in a mixin that only unknown code includes.
+    # with either in a mixin that only unknown code includes, or with both in classes of an extension.
     def twin(decl)
       others = @holders.fetch(decl.name).map { |key| @definitions[key][decl.name] }.reject { |other| other.equal?(decl) }
       return others.first if others.empty? || unknown_host?(decl)
 
       related = @resolver.related(decl)
-      others.find { |other| related.include?([other.owner, other.level]) || unknown_host?(other) }
+      others.find { |other| related.include?([other.owner, other.level]) || unknown_host?(other) || (native?(decl.owner) && native?(other.owner)) }
+    end
+
+    # Whether an extension names the module, as it does to define it. The superclass shows only there.
+    def native?(name)
+      @native ||= @excluded.select { |path, _| Project::NATIVE.include?(File.extname(path)) }.each_value.reduce(Set.new, :merge)
+      @native.include?(name[/\w+\z/])
     end
 
     # Whether a module uses the variable in its singleton and its instance methods. module_function
@@ -421,6 +427,7 @@ module Declscope
         excluded[path]&.each { |name| names[name] += 1 }
       end
       @excluded = excluded
+      @native = nil
       [flips(@possible, names), !flips(@dynamic, owners).empty?]
     end
 
