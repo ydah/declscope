@@ -123,7 +123,8 @@ module Declscope
       @index = analysis.index
       @root = analysis.project.root
       @unknown = []
-      found = unmentioned(closed(analysis.sites.select { |site| candidate?(site.decl) }), analysis.sources)
+      @ran = (analysis.evidence&.calls || []).group_by(&:first)
+      found = unmentioned(closed(analysis.sites.select { |site| candidate?(site.decl) && !ran?(site.decl) }), analysis.sources)
       @sites = closed(unexpected(found)).to_set.compare_by_identity
     end
 
@@ -137,11 +138,16 @@ module Declscope
         !@index.uncertain?(decl) && !@index.overrides?(decl) && !@index.unknown_host?(decl) && !calls_super?(decl)
     end
 
+    # Whether a trace has a call from inside the method.
+    def ran?(decl)
+      decl.kind == :method && @ran[decl.file.path]&.any? { |_, line| line.between?(decl.start.start_line, decl.start.end_line) }
+    end
+
     # Leave out what other code uses, until the declarations that are left are used by each other at most.
     def closed(sites)
       bodies = sites.select { |site| body?(site) }.group_by { |site| site.file.path }
       left = sites.select do |site|
-        site.idle? || site.uses.all? { |use| bodies[use.file.path]&.any? { |body| body.holds?(use) } && !use.evidence.include?("observed") }
+        site.idle? || site.uses.all? { |use| bodies[use.file.path]&.any? { |body| body.holds?(use) } }
       end
       left.size == sites.size ? left : closed(left)
     end
