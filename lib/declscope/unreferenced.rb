@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require "rbconfig"
 require "set"
 require_relative "packs"
 require_relative "rule"
@@ -72,7 +71,6 @@ module Declscope
     TASKS = %r{(?:\A|/)bake(?:/|\.rb\z)}
     # A person calls the methods that such a script defines.
     CONSOLE = /\b(?:IRB|Pry)\.start\b/n
-    CARRIERS = %r{\A#{Regexp.escape(RbConfig::CONFIG["rubylibdir"])}/(?:bundler|rubygems)/}
     MODULE = /(?:class|module)[ \t]+([\w:]+)/
 
     # The words of the sources. Those of each file are kept for the next analysis, which reads only
@@ -99,13 +97,10 @@ module Declscope
       return @installed.last if @installed&.first == directories && @installed[1].superset?(names)
 
       words, modules = Words.new(names), Set.new
-      files = directories.flat_map { |dir| Dir[File.join(dir, "{lib,app}/**/*.rb")] }
-      files.concat(Dir[File.join(RbConfig::CONFIG["rubylibdir"], "**/*.rb")])
-      files.each do |path|
+      Packs.installed(directories).each do |path|
         text = File.binread(path)
         words.read(text)
-        # Bundler and RubyGems carry copies of gems such as Thor, and names such as Plugin.
-        next if path.match?(CARRIERS)
+        next if path.match?(Packs::CARRIERS)
 
         text.scan(MODULE) do |(name)|
           keyword = $~.begin(0)
@@ -189,13 +184,9 @@ module Declscope
     def unexpected(sites)
       return sites if sites.empty?
 
-      missing = []
-      directories = Packs.lockfile(@root).filter_map do |gem, version|
-        Gem::Specification.find_by_name(gem, version).full_gem_path
-      rescue Gem::MissingSpecError
-        missing << gem.delete("-_").downcase
-        nil
-      end
+      gems = Packs.gems(@root)
+      directories = gems.values.compact
+      missing = gems.filter_map { |gem, dir| gem.delete("-_").downcase unless dir }
       words, modules = Unreferenced.installed(directories, sites.to_set { |site| site.decl.name })
       left = sites.reject do |site|
         name = site.decl.name

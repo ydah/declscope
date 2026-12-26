@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "rbconfig"
 require "set"
 require_relative "pack"
 
@@ -27,6 +28,10 @@ module Declscope
       end
     end
 
+    LIBRARY = RbConfig::CONFIG["rubylibdir"]
+    # Bundler and RubyGems carry copies of gems such as Thor, and names such as Plugin.
+    CARRIERS = %r{\A#{Regexp.escape(LIBRARY)}/(?:bundler|rubygems)/}
+
     # Locked gem versions by name.
     def self.lockfile(root)
       path = %w[Gemfile.lock gems.locked].map { |name| File.join(root, name) }.find { |p| File.file?(p) }
@@ -36,16 +41,24 @@ module Declscope
       @lockfiles[[path, File.mtime(path), File.size(path)]] ||= File.read(path).scrub.scan(/^    ([^\s(]+) \(([^)\s-]+)(?:-[^)]*)?\)$/).to_h
     end
 
+    # The directories of the locked gems by name, or nil for one that is not installed.
+    def self.gems(root)
+      lockfile(root).each_with_object({}) do |(gem, version), found|
+        found[gem] = Gem::Specification.find_by_name(gem, version).full_gem_path
+      rescue Gem::MissingSpecError
+        found[gem] = nil
+      end
+    end
+
     # The locked gems besides those in root, by name, if root holds a gem. They may extend it.
     def self.neighbors(root)
       own = Dir[File.join(root, "*.gemspec")].map { |path| File.basename(path, ".gemspec") }
-      return {} if own.empty?
+      own.empty? ? {} : gems(root).except(*own).compact
+    end
 
-      lockfile(root).except(*own).each_with_object({}) do |(gem, version), found|
-        found[gem] = Gem::Specification.find_by_name(gem, version).full_gem_path
-      rescue Gem::MissingSpecError
-        next
-      end
+    # The Ruby files of the gems in the directories and of the standard library.
+    def self.installed(directories)
+      directories.flat_map { |dir| Dir[File.join(dir, "{lib,app}/**/*.rb")] } + Dir[File.join(LIBRARY, "**/*.rb")]
     end
 
     def self.for(config, root = nil)

@@ -188,6 +188,25 @@ class RenameTest < Minitest::Test
     refused.call("work", "tidy", "puts a.work + 1")
   end
 
+  def test_a_name_that_an_ancestor_outside_the_project_has_comes_with_a_warning
+    Dir.mktmpdir do |root|
+      caution = lambda do |parent, name = "@program_name"|
+        File.write(File.join(root, "a.rb"), "class Mine < #{parent}\n  def initialize = #{name} = 1\nend\n")
+        analysis = Declscope::Analysis.new(Declscope::Project.new(root:))
+        analysis.rename_caution(analysis.sites.find { |site| site.decl.name == name }, "@other")
+      end
+      assert_match(/\A::OptionParser \(.*optparse\.rb:\d+\) may also define or use @program_name or @other\z/, caution.call("::OptionParser"))
+      assert_nil caution.call("::OptionParser", "@odd_name")
+      assert_equal "Vendor::Base may also define or use @program_name or @other", caution.call("Vendor::Base")
+      assert_nil caution.call("StandardError")
+      File.write(File.join(root, "a.rb"), "class Mine < StandardError\n  private def detail = 1\nend\n")
+      analysis = Declscope::Analysis.new(Declscope::Project.new(root:))
+      own = analysis.sites.find { |site| site.decl.name == "detail" }
+      assert_equal "StandardError may also define or use detail or full_message", analysis.rename_caution(own, "full_message")
+      assert_nil analysis.rename_caution(own, "odd_detail")
+    end
+  end
+
   def test_a_name_that_a_gem_uses_with_the_module_comes_with_a_warning
     Dir.mktmpdir do |root|
       File.write(File.join(root, "a.rb"), "module Prism\n  class Mine\n    private def compact_child_nodes = 1\n    private def own_affair = 2\n  end\nend\n")
