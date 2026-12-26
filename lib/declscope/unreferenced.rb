@@ -131,7 +131,8 @@ module Declscope
     def candidate?(decl)
       decl.visibility == :private && decl.name.match?(/\A@{0,2}\w+[!?=]?\z/) &&
         !(decl.owner == "Object" && (decl.file.path.match?(TASKS) || decl.file.content.b.match?(CONSOLE))) &&
-        !@index.uncertain?(decl) && !@index.overrides?(decl) && !@index.shares?(decl) && !@index.unknown_host?(decl) && !calls_super?(decl) && !kept?(decl)
+        !@index.uncertain?(decl) && !@index.overrides?(decl) && !@index.shares?(decl) && !@index.unknown_host?(decl) && !calls_super?(decl) && !kept?(decl) &&
+        !(decl.kind == :ivar && @index.adrift?(decl.name))
     end
 
     # Whether the assignment that declares a variable also reads it, as in @users ||= load, or a macro

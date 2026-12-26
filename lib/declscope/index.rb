@@ -74,7 +74,8 @@ module Declscope
       return Set.new if changed.empty? && possible.empty?
 
       @identities = @files.transform_values(&:identity)
-      @blocked = @reserved = @variables = @strays = @declarations = nil
+      @blocked = @reserved = @variables = @strays = @lost = @scattered = @declarations = nil
+      @loose = {}
       dirty = changed.to_set
       relink = changed.to_set
       names = replay_changed(previous, changed, dirty, relink)
@@ -172,7 +173,7 @@ module Declscope
     end
 
     # Whether code outside the project, or none that is known, includes the mixin that declares it.
-    def unknown_host?(decl) = decl.level == :instance && loose?(decl.owner)
+    def unknown_host?(decl) = decl.level == :instance && hostless?(decl.owner)
 
     # Whether a module related to the declaring one declares the same name.
     def overrides?(decl) = decl.kind == :method && !!twin(decl)
@@ -217,6 +218,7 @@ module Declscope
       return false if reserved.include?(new_name) || @resolver.unknown(decl).any?
       return false if @evidence&.defined_names(decl.owner)&.include?(new_name)
       return false if two_sided?(decl) || twin(decl) || restated(decl) || strays.include?(decl.name)
+      return false if loose?(decl.owner) && @lost.include?(decl.name)
       return false if decl.kind == :constant && @modules.key?([decl.owner, decl.name].reject(&:empty?).join("::"))
 
       if decl.kind == :constant
@@ -265,6 +267,7 @@ module Declscope
       holder ||= @holders[new_name]&.first if decl.kind == :constant
       return "#{holder.first} already has #{new_name}" if holder
 
+      loose = loose?(decl.owner)
       @files.each_value do |file|
         return "#{file.path} already uses #{new_name}" if files.include?(file) && file.facts.reserved.include?(new_name)
 
@@ -275,7 +278,7 @@ module Declscope
 
           found = @resolver.resolve(ref)
           return "a use in #{file.path} may reach another #{old}" if found.size > 1 && found.include?(decl)
-          return "a use in #{file.path} has no declaration of its own" if stray?(ref)
+          return "a use in #{file.path} has no declaration of its own" if stray?(ref) || (loose && found.empty?)
         end
       end
       nil
@@ -295,6 +298,34 @@ module Declscope
       @member_paths.fetch(key, []).flat_map do |path|
         file = @files[path]
         file.facts.members[key].filter_map { |kind, _, location| [file, location] if kind == :visibility }
+      end
+    end
+
+    # Whether a mixin whose objects nothing here shows uses a member of that name.
+    def adrift?(name) = strays && @adrift.include?(name)
+
+    # The names of stray uses. @lost has those of uses without a declaration that may mean one in a mixin
+    # that unknown code takes.
+    def strays
+      return @strays if @strays
+
+      @lost, @adrift = Set.new, Set.new
+      taken = @definitions.select { |(owner, _), _| loose?(owner) }
+                          .flat_map { |_, own| own.each_value.select { |decl| decl.visibility == :private } }.to_set(&:name)
+      @strays = @files.each_value.with_object(Set.new) do |file, names|
+        file.facts.references.each do |ref|
+          next unless @holders.key?(ref.base)
+
+          loose = loose?(ref.owner)
+          # Few uses can be stray, and resolving all of them takes long.
+          next unless taken.include?(ref.base) || ref.kind == :ivar ||
+                      (ref.kind == :method && (loose || ref.via == :block || ref.level == :singleton))
+          next unless @resolver.resolve(ref).empty?
+
+          @lost << ref.base
+          @adrift << ref.base if loose
+          names << ref.base if stray?(ref)
+        end
       end
     end
 
@@ -334,17 +365,25 @@ module Declscope
       hosts.any? { |host| chain(host, :instance).any? { |key| @definitions.dig(key, name) } }
     end
 
-    # The names of such uses.
-    def strays
-      @strays ||= @files.each_value.with_object(Set.new) do |file, names|
-        file.facts.references.each { |ref| names << ref.base if stray?(ref) }
+    # Whether nothing here shows some of the objects that have the module.
+    def loose?(name)
+      return false unless @modules[name] == :module
+
+      @loose.fetch(name) do
+        @loose[name] = hostless?(name) || children(name, :instance).any? { |host, _| scattered.include?(host) }
       end
     end
 
     # Whether objects that the project does not show may have the module.
-    def loose?(name)
+    def hostless?(name)
       @modules[name] == :module && children(name, :instance).any? do |host, _|
         !module?(host) || (@modules[host] == :module && children(host, :instance).size < 2)
+      end
+    end
+
+    def scattered
+      @scattered ||= @files.each_value.with_object(Set.new) do |file, names|
+        file.facts.scattered.each { |raw, nesting| names << Resolver.find(@modules, raw, nesting) }
       end
     end
 
@@ -352,11 +391,13 @@ module Declscope
     # with either in a mixin that only unknown code includes, or with both in classes of an extension.
     def twin(decl)
       others = @holders.fetch(decl.name).map { |key| @definitions[key][decl.name] }.reject { |other| other.equal?(decl) }
-      return others.first if others.empty? || unknown_host?(decl)
+      return others.first if others.empty? || loose_member?(decl)
 
       related = @resolver.related(decl)
-      others.find { |other| related.include?([other.owner, other.level]) || unknown_host?(other) || (native?(decl.owner) && native?(other.owner)) }
+      others.find { |other| related.include?([other.owner, other.level]) || loose_member?(other) || (native?(decl.owner) && native?(other.owner)) }
     end
+
+    def loose_member?(decl) = decl.level == :instance && loose?(decl.owner)
 
     # Whether an extension names the module, as it does to define it. The superclass shows only there.
     def native?(name)
@@ -381,7 +422,8 @@ module Declscope
       @evidence = evidence
       @files = sources.to_h { |file| [file.path, file] }
       @identities = @files.transform_values(&:identity)
-      @blocked = @reserved = @variables = @strays = @declarations = @constant_names = nil
+      @blocked = @reserved = @variables = @strays = @lost = @scattered = @declarations = @constant_names = nil
+      @loose = {}
       @definitions = {}
       # The [owner, level] of every declaration with a name.
       @holders = {}

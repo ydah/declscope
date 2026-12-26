@@ -161,6 +161,24 @@ class RenameTest < Minitest::Test
     assert_equal files.transform_values { |code| code.gsub("@seen", "@count") }, rename("@seen", "@count", files)
   end
 
+  def test_a_class_variable_of_a_mixin_or_a_superclass
+    ["class A < Base", "class A\n  include Part", "class A\n  prepend Part"].each do |head|
+      files = { "base.rb" => "#{head.include?("<") ? "class Base" : "module Part"}\n  @@seen = 1\nend\n", "a.rb" => "#{head}\n  def go = @@seen\nend\n" }
+      assert_equal files.transform_values { |code| code.gsub("@@seen", "@@count") }, rename("@@seen", "@@count", files), head
+    end
+    files = { "part.rb" => "module Part\n  def go = @@seen\nend\n", "a.rb" => "class A\n  include Part\n  @@seen = 1\nend\n" }
+    assert_equal files["part.rb"], rename("@@seen", "@@count", files)["part.rb"]
+  end
+
+  def test_a_member_of_a_mixin_that_an_unknown_object_takes
+    { "method" => ["private def check = 1", "check", "verify"], "constant" => ["LIMIT = 1\n  private_constant :LIMIT", "LIMIT", "BOUND"] }.each_value do |decl, old, new|
+      ["def initialize = extend(Part)", "include(*[Part])", "def self.build = new.tap { |o| o.extend(Part) }", "include const_get(:Part)"].each do |take|
+        files = { "part.rb" => "module Part\n  #{decl}\nend\n", "a.rb" => "class A\n  #{take}\n  def go = #{old}\nend\n", "b.rb" => "class B\n  include Part\nend\n" }
+        assert_kind_of String, rename(old, new, take.include?("const_get") ? files.except("b.rb") : files), take
+      end
+    end
+  end
+
   def test_a_method_whose_visibility_a_subclass_changes
     ["public :check", "private :check", "public(*%i[check])"].each do |line|
       files = { "a.rb" => "class A\n  private def check = 1\nend\n", "b.rb" => "class B < A\n  #{line}\nend\n" }

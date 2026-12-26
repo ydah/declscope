@@ -24,6 +24,11 @@ class DeadTest < Minitest::Test
     assert_equal ["method A#spare_quince"], found
   end
 
+  def test_a_variable_that_a_reader_of_an_unplaced_mixin_reads
+    files = { "part.rb" => "module Part\n  attr_reader :seen\nend\n", "a.rb" => "class A\n  def initialize\n    @seen = 1\n    @lost = 2\n    extend Part\n  end\nend\n" }
+    assert_equal ['ivar A#@lost'], dead(files).first
+  end
+
   def test_tasks_of_bake_are_run_by_their_path
     task = "def ripen_quince = 1\nclass Quince\n  private def spare_quince = 1\nend\n"
     found, = dead("bake.rb" => task, "bake/fruit.rb" => "def peel_quince = 1\n", "lib/fruit.rb" => "def core_quince = 1\n")

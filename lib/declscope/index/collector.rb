@@ -132,6 +132,7 @@ module Declscope
         when nil, Prism::SelfNode
           return if !@method && !@block && class_macro(node, args)
 
+          scatter(args) if MIXINS.include?(node.name)
           args = local_call(node, args)
         else
           return if base_body(node)
@@ -485,6 +486,7 @@ module Declscope
         kind = { include: :extend, prepend: :extend_first }.fetch(kind, kind) if @def_level == :singleton
         args.reverse_each do |arg|
           @facts.inherit(@owner, @included ? [@included, kind] : kind, mixin(arg), @nesting)
+          scatter([arg]) unless mixin(arg)
           visit(arg)
         end
       end
@@ -505,13 +507,14 @@ module Declscope
             target = mixin(arg)
             @facts.inherit(@owner, [@method, kind], target, @nesting) if target
           end
+          return
         end
-        return if @method
+        return scatter(args) if @method
 
         receiver = node.receiver
         # Klass.singleton_class.include Mixin, which is Klass.extend Mixin.
         if receiver.is_a?(Prism::CallNode) && receiver.name == :singleton_class && receiver.receiver
-          return unless (kind = { include: :extend, prepend: :extend_first }[kind])
+          return scatter(args) unless (kind = { include: :extend, prepend: :extend_first }[kind])
 
           receiver = receiver.receiver
         end
@@ -520,12 +523,19 @@ module Declscope
                     elsif !@block && (path = constant_path(receiver))
                       [path]
                     end
-        receivers&.each do |name|
+        return scatter(args) unless receivers
+
+        receivers.each do |name|
           args.reverse_each do |arg|
             target = mixin(arg)
             @facts.inherit([name], kind, target, @nesting) if target
           end
         end
+      end
+
+      # Mixins that some object takes, which nothing here can tell.
+      def scatter(nodes)
+        nodes.each { |node| (path = constant_path(node)) ? @facts.scattered << [path, @nesting] : scatter(node.compact_child_nodes) }
       end
 
       def singleton_class?(node)

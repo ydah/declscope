@@ -125,7 +125,9 @@ module Declscope
     def related(decl)
       key = [decl.owner, decl.level]
       @related ||= {}
-      @related[key] ||= (chain(key) + children(key).flat_map { |child| chain(child) }).uniq
+      return @related[key] ||= around(key) unless decl.kind == :cvar
+
+      @related[[decl.owner, :cvar]] ||= around([decl.owner, :instance]).map { |owner, _| [owner, :singleton] }.uniq
     end
 
     # Constant paths that related modules inherit from and the project does not define. nil stands
@@ -261,7 +263,17 @@ module Declscope
       chain
     end
 
+    def around(key) = (chain(key) + children(key).flat_map { |child| chain(child) }).uniq
+
+    # A class variable belongs to a class or a mixin above the code, whatever object runs it.
+    def class_variable(site)
+      owner, = chain([site.owner, :instance]).reverse_each.find { |name, _| @definitions.dig([name, :singleton], site.name) }
+      owner ? [@definitions[[owner, :singleton]][site.name]] : []
+    end
+
     def resolve_member(site)
+      return class_variable(site) if site.kind == :cvar
+
       key = [site.owner, site.level]
       if site.via == :included
         dependents = children([site.owner, :instance]).map { |child, _| [child, :singleton] }

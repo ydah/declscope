@@ -25,7 +25,7 @@ module Declscope
       # [:declare, declaration, initializer] or [:visibility, value, location, call]. call is the
       # location of a private_constant and its like.
       attr_reader :modules, :edges, :members, :references, :possible, :reserved, :dynamic, :blocked, :claims,
-                  :names, :owners, :prefixes, :compact
+                  :names, :owners, :prefixes, :compact, :scattered
 
       # Most files leave some of these empty.
       NO_NAMES = Set.new.freeze
@@ -43,7 +43,7 @@ module Declscope
       def initialize(naming = nil)
         @naming = naming
         @compact = NO_COMPACT
-        @modules, @edges, @claims = [], [], []
+        @modules, @edges, @claims, @scattered = [], [], [], []
         @members = {}
         @references = {}
         @possible, @reserved, @dynamic, @blocked = Set.new, Set.new, Set.new, Set.new
@@ -59,6 +59,7 @@ module Declscope
         @possible, @reserved, @dynamic, @blocked, @prefixes =
           [@possible, @reserved, @dynamic, @blocked, @prefixes].map { |names| names.empty? ? NO_NAMES : names }
         @members = NO_MEMBERS if @members.empty?
+        @scattered = NO_COMPACT if @scattered.empty?
         @naming = nil
         self
       end
