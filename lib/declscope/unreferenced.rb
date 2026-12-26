@@ -3,9 +3,10 @@
 require "rbconfig"
 require "set"
 require_relative "packs"
+require_relative "rule"
 
 module Declscope
-  # Finds private methods and constants that nothing refers to. What syntax cannot resolve, such as a
+  # Finds private methods and constants that nothing refers to, or only others of them. What syntax cannot resolve, such as a
   # name in a string or a gem that calls a method it expects, counts as a reference.
   class Unreferenced
     # The words of source text: how often each of the given names occurs, and parts of names built
@@ -122,8 +123,8 @@ module Declscope
       @index = analysis.index
       @root = analysis.project.root
       @unknown = []
-      found = unmentioned(analysis.sites.select { |site| candidate?(site.decl) && site.idle? }, analysis.sources)
-      @sites = unexpected(found).to_set.compare_by_identity
+      found = unmentioned(closed(analysis.sites.select { |site| candidate?(site.decl) }), analysis.sources)
+      @sites = closed(unexpected(found)).to_set.compare_by_identity
     end
 
     def include?(site) = @sites.include?(site)
@@ -134,6 +135,22 @@ module Declscope
       %i[method constant].include?(decl.kind) && decl.visibility == :private && decl.name.match?(/\A\w+[!?=]?\z/) &&
         !(decl.owner == "Object" && (decl.file.path.match?(TASKS) || decl.file.content.b.match?(CONSOLE))) &&
         !@index.uncertain?(decl) && !@index.overrides?(decl) && !@index.unknown_host?(decl) && !calls_super?(decl)
+    end
+
+    # Leave out what other code uses, until the declarations that are left are used by each other at most.
+    def closed(sites)
+      bodies = sites.select { |site| body?(site) }.group_by { |site| site.file.path }
+      left = sites.select do |site|
+        site.idle? || site.uses.all? { |use| bodies[use.file.path]&.any? { |body| body.holds?(use) } && !use.evidence.include?("observed") }
+      end
+      left.size == sites.size ? left : closed(left)
+    end
+
+    # Whether the uses in it go away with it. Those in a private class are not worth a finding of their
+    # own, and someone knows a use of what an ignore keeps.
+    def body?(site)
+      !(site.decl.kind == :constant && @index.module?(site.key)) &&
+        site.ignores.none? { |directive| directive.rules.include?(Rule::UNREFERENCED) }
     end
 
     # A method that calls super overrides something, even if the project does not show what.

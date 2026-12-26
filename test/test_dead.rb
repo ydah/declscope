@@ -152,6 +152,50 @@ class DeadTest < Minitest::Test
     assert_equal ["method Ledger#odd_total="], found
   end
 
+  def test_declarations_that_only_unused_code_refers_to
+    found, = dead("plant.rb" => <<~CODE)
+      class Plant
+        def grow = odd_root + odd_shared
+
+        private
+
+        ODD_LIMIT = 3
+        ODD_LIMITS = [ODD_LIMIT]
+        private_constant :ODD_LIMIT, :ODD_LIMITS
+
+        def odd_root = 1
+        def odd_shared = 1
+        def odd_top = odd_middle(odd_shared)
+        def odd_middle(n) = odd_bottom + n
+        def odd_bottom = ODD_LIMITS
+        def odd_ping = odd_pong
+        def odd_pong = odd_ping
+        def odd_kept = odd_kept_too # declscope:ignore unreferenced
+        def odd_kept_too = 1
+
+        class OddCase
+          def run = odd_step
+          private def odd_step = 1
+        end
+        private_constant :OddCase
+      end
+    CODE
+    assert_equal %w[Plant#odd_bottom Plant#odd_middle Plant#odd_ping Plant#odd_pong Plant#odd_top
+                    Plant::ODD_LIMIT Plant::ODD_LIMITS Plant::OddCase], found.map { |name| name.split.last }.sort
+  end
+
+  def test_what_an_override_of_a_library_uses
+    found, = dead("app.rb" => <<~CODE)
+      class Server < Vendor::Server
+        private
+        def handle_odd_request = odd_answer
+      end
+
+      def odd_answer = 1
+    CODE
+    assert_empty found
+  end
+
   def test_an_ignore_that_hides_nothing
     found, = dead("a.rb" => <<~CODE)
       class A

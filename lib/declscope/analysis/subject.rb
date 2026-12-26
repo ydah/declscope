@@ -86,10 +86,12 @@ module Declscope
 
     # Whether nothing uses it, apart from a method calling itself.
     def idle?
-      uses.all? do |use|
-        decl.kind == :method && use.file.equal?(file) &&
-          use.location.start_offset.between?(decl.start.start_offset, decl.start.end_offset)
-      end
+      uses.all? { |use| decl.kind == :method && holds?(use) }
+    end
+
+    # Whether a use is in the text of the declaration.
+    def holds?(use)
+      use.file.equal?(file) && use.location.start_offset.between?(decl.start.start_offset, decl.start.end_offset)
     end
 
     def surplus? = sufficient != scope && sufficient <= scope
