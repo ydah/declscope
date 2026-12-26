@@ -297,10 +297,16 @@ module Declscope
       return [] if site.origin
 
       [site.needed, Scope::SHARED].uniq.flat_map do |scope|
-        Fix.insert(site, scope).map do |edit|
+        Fix.insert(site, scope).select { |edit| comment?(edit) }.map do |edit|
           action("Share #{site.decl.name} with # declscope:#{scope}", [edit], isPreferred: scope == site.needed)
         end
       end
+    end
+
+    # Whether the text is a comment there. In a heredoc it would be part of the string.
+    def comment?(edit)
+      inserted = edit.start...(edit.start + edit.text.bytesize)
+      Prism.parse_comments(Fix.merge([edit]).values.first).any? { |comment| inserted.cover?(comment.location.start_offset) }
     end
 
     def fixes(finding)

@@ -10,10 +10,19 @@ module Declscope
       offset = site.anchor.start_offset
       start = offset - site.anchor.start_column
       start = Source::BOM.bytesize if start.zero? && site.file.content.b.start_with?(Source::BOM)
+      # A comment would end the statement that a backslash continues.
+      return [] if continued?(site.file.content, start)
+
       # The directive binds to the whole line, so it goes above even if the declaration starts later.
       indent = site.file.content.byteslice(start...offset)[/\A[ \t]*/]
       newline = site.file.content.include?("\r\n") ? "\r\n" : "\n"
       [Edit.new(site.file, start, start, "#{indent}# declscope:#{scope}#{newline}")]
+    end
+
+    # Whether the line before the offset ends in a backslash outside a comment.
+    def continued?(content, offset)
+      content.byteslice([offset - 3, 0].max...offset).b.match?(/\\\r?\n\z/n) &&
+        !content.byteslice(0, offset).b.lines.last.match?(/\A\s*#/n)
     end
 
     def remove(file, directive)

@@ -224,6 +224,16 @@ class AnalysisTest < Minitest::Test
     assert_empty analyze(files.merge("a.rb" => fixed))
   end
 
+  def test_no_directive_below_a_line_that_a_backslash_continues
+    use = "class A; def z = @go; end"
+    ["return", "puts 1,"].each do |head|
+      results = analyze("a.rb" => "class A\n  def initialize\n    #{head} \\\n      @go = 1\n  end\nend", "b.rb" => use)
+      assert_equal [[]], results.map(&:edits), head
+    end
+    after_comment = "class A\n  def initialize\n    # run \\\n    @go = 1\n  end\nend"
+    refute_empty analyze("a.rb" => after_comment, "b.rb" => use).flat_map(&:edits)
+  end
+
   def test_the_file_that_hides_a_constant_may_use_it
     files = { "low.rb" => "class A\n  class Low; end\nend", "top.rb" => "class A\n  X = Low\n  private_constant :Low\nend" }
     assert_empty analyze(files)

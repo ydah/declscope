@@ -38,6 +38,24 @@ class LSPTest < Minitest::Test
     end
   end
 
+  def test_no_directive_inside_a_string
+    Dir.mktmpdir do |dir|
+      root = File.realpath(dir)
+      File.write(File.join(root, "Gemfile"), "")
+      File.write(File.join(root, "a.rb"), "class A\n  def go = <<~T\n    \#{@work = 1}\n  T\nend\n")
+      File.write(File.join(root, "b.rb"), "class A; def run = @work; end\n")
+      @stdin, @stdout, _, thread = Open3.popen3(RbConfig.ruby, EXE, "lsp", chdir: root)
+      request(1, "initialize", { rootUri: "file://#{root}", capabilities: {} })
+      place = { line: 2, character: 8 }
+      actions = request(2, "textDocument/codeAction",
+                        { textDocument: { uri: "file://#{root}/a.rb" }, range: { start: place, end: place }, context: { diagnostics: [] } })
+      assert_empty actions["result"]
+    ensure
+      @stdin&.close
+      thread&.join
+    end
+  end
+
   def test_diagnostics_actions_hover_and_references
     Dir.mktmpdir do |dir|
       root = File.realpath(dir)
