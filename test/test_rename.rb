@@ -228,4 +228,12 @@ class RenameTest < Minitest::Test
     refused.call(/any code may use it/, source: base.sub("private ", ""))
     %w[end self Tidy tidy= @tidy a\ b].each { |name| refused.call(/not a name/, "", name) }
   end
+
+  def test_a_variable_that_computed_accessors_may_read_keeps_its_name
+    [
+      "class A\n  KEYS = %i[work]\n  attr_reader(*KEYS)\n  def initialize = @work = 1\nend\n",
+      "class A\n  KEYS.each { |key| attr_reader key }\n  def initialize = @work = 1\nend\n",
+      "class A\n  def initialize = @work = 1\n  def dump = instance_variables.first\nend\n"
+    ].each { |source| assert_match(/names it computes/, rename("@work", "@tidy", { "a.rb" => source })) }
+  end
 end

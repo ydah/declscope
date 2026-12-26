@@ -24,7 +24,7 @@ module Declscope
         rename LOCATION NAME
                           Rename a private declaration and every use of it
         shrink            List public methods that could be private
-        dead              List private declarations that nothing refers to
+        dead              List private declarations that nothing refers to or reads
         snapshot, trace, doctor
                           Record and check runtime evidence
         server, lsp, mcp  Answer commands, editors and agents from memory
@@ -70,7 +70,7 @@ module Declscope
       results = analysis.diagnostics.select { |d| selected?(d.path) || (@command == "check" && related?(d)) }
       results = since(analysis, results, files) if @changes
       if (unknown = analysis.unreferenced&.unknown&.size.to_i).positive?
-        $stderr.puts "declscope: left out #{unknown} declaration#{"s" if unknown > 1} that may override a method of a gem that is not installed or not locked"
+        $stderr.puts "declscope: left out #{unknown} declaration#{"s" if unknown > 1} that a gem that is not installed or not locked may use"
       end
       if @command == "shrink" && (published = analysis.published.select { |file| selected?(file.path) }).any?
         $stderr.puts "declscope: left out #{count(published, "file")} of gems, whose public methods other code may call. List directories under internal to check them"

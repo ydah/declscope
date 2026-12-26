@@ -3,6 +3,9 @@
 module Declscope
   class Index
     class Collector < Prism::Visitor
+      # Assignments that do not read the variable, unlike @count += 1.
+      WRITES = %i[instance_variable_write_node instance_variable_target_node class_variable_write_node
+                  class_variable_target_node].freeze
       VISIBILITIES = %i[public private protected module_function public_class_method private_class_method
                         public_constant private_constant].freeze
       ATTRS = %i[attr attr_reader attr_writer attr_accessor].freeze
@@ -322,7 +325,7 @@ module Declscope
       def variable_write(node, kind, level)
         location = node.respond_to?(:name_loc) ? node.name_loc : node.location
         declare(kind, node.name, level, :private, location, node.location) unless @unknown
-        use(kind, node.name, location, level)
+        use(kind, node.name, location, level, WRITES.include?(node.type) ? :write : nil)
         visit(node.value) if node.respond_to?(:value)
       end
 
@@ -439,6 +442,8 @@ module Declscope
         via = :self if node.receiver
         use(:method, node.name, node.message_loc || node.location, @level, @included ? :included : via)
         @packs.derived(node.name).each { |name| @facts.possible_use(name) }
+        # attr_reader name in a block that receives each name, for one.
+        @facts.dynamic_use(@owner, :ivar) if node.name == :instance_variables || ATTRS.include?(node.name)
         reflective_use(node, args)
       end
 
@@ -607,6 +612,7 @@ module Declscope
         node.arguments&.arguments&.each do |arg|
           unless arg.is_a?(Prism::SymbolNode) || arg.is_a?(Prism::StringNode)
             visit(arg)
+            @facts.dynamic_use(@owner, :ivar)
             next
           end
           name = arg.unescaped

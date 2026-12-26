@@ -246,6 +246,10 @@ brings together, all of them in use. Tasks of `bake` are no longer listed.
 On 2026-12-26 `dead` also began to list what only unused code refers to. In 304 code bases
 that added 25 declarations to 208. A search for each name found no other use.
 
+Variables that are assigned but never read came the same day: 306 in those code bases,
+all checked against the places that read a variable of the same name. One in GitLab is in
+use, in a module that `prepend_mod` puts before the class that reads it.
+
 ## Renames
 
 Checked on 2026-12-24 on copies of each code base. In each copy, `Analysis#rename` gave

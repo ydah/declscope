@@ -6,13 +6,14 @@ require_relative "packs"
 require_relative "rule"
 
 module Declscope
-  # Finds private methods and constants that nothing refers to, or only others of them. What syntax cannot resolve, such as a
+  # Finds private methods and constants that nothing refers to, or only others of them, and variables
+  # that are only assigned. What syntax cannot resolve, such as a
   # name in a string or a gem that calls a method it expects, counts as a reference.
   class Unreferenced
     # The words of source text: how often each of the given names occurs, and parts of names built
     # with interpolation or concatenation, such as "visit_#{type}".
     class Words
-      WORD = /(?<![\w@$])[a-zA-Z_]\w*[!?=]?/
+      WORD = /(?<![\w@$])@{0,2}[a-zA-Z_]\w*[!?=]?/
       # A search for _ is faster than one for a word that ends with it.
       PREFIX_END = /_(?:\#\{|["'])/
       SUFFIX = /(?:\}|["'])(_\w+[!?=]?)/
@@ -60,7 +61,7 @@ module Declscope
       end
 
       def count(name) = @counts.fetch(name, 0)
-      def built?(name) = name.match?(@built ||= /\A#{Regexp.union(@prefixes.to_a)}|#{Regexp.union(@suffixes.to_a)}\z/)
+      def built?(name) = name.delete("@").match?(@built ||= /\A#{Regexp.union(@prefixes.to_a)}|#{Regexp.union(@suffixes.to_a)}\z/)
 
       private
 
@@ -116,7 +117,7 @@ module Declscope
       @installed.last
     end
 
-    # Declarations left out because they may override methods of gems that cannot be read.
+    # Declarations left out because gems that cannot be read may use them.
     attr_reader :unknown
 
     def initialize(analysis)
@@ -133,9 +134,21 @@ module Declscope
     private
 
     def candidate?(decl)
-      %i[method constant].include?(decl.kind) && decl.visibility == :private && decl.name.match?(/\A\w+[!?=]?\z/) &&
+      decl.visibility == :private && decl.name.match?(/\A@{0,2}\w+[!?=]?\z/) &&
         !(decl.owner == "Object" && (decl.file.path.match?(TASKS) || decl.file.content.b.match?(CONSOLE))) &&
-        !@index.uncertain?(decl) && !@index.overrides?(decl) && !@index.unknown_host?(decl) && !calls_super?(decl)
+        !@index.uncertain?(decl) && !@index.overrides?(decl) && !@index.shares?(decl) && !@index.unknown_host?(decl) && !calls_super?(decl) && !kept?(decl)
+    end
+
+    # Whether the assignment that declares a variable also reads it, as in @users ||= load, or a macro
+    # that takes its name may, as in pattr_initialize :users.
+    def kept?(decl)
+      return false unless %i[ivar cvar].include?(decl.kind)
+      return true if decl.file.content.b.match?(/(?<!:):#{decl.name.delete("@")}\b/n)
+
+      decl.file.facts.references.any? do |ref|
+        ref.name == decl.name && ref.via != :write && ref.kind == decl.kind && ref.owner == decl.owner &&
+          ref.positions.each_slice(4).any? { |offset, *| offset == decl.location.start_offset }
+      end
     end
 
     # Whether a trace has a call from inside the method.
@@ -147,7 +160,7 @@ module Declscope
     def closed(sites)
       bodies = sites.select { |site| body?(site) }.group_by { |site| site.file.path }
       left = sites.select do |site|
-        site.idle? || site.uses.all? { |use| bodies[use.file.path]&.any? { |body| body.holds?(use) } }
+        site.idle? || site.uses.all? { |use| use.via == :write || bodies[use.file.path]&.any? { |body| body.holds?(use) } }
       end
       left.size == sites.size ? left : closed(left)
     end
@@ -155,7 +168,7 @@ module Declscope
     # Whether the uses in it go away with it. Those in a private class are not worth a finding of their
     # own, and someone knows a use of what an ignore keeps.
     def body?(site)
-      !(site.decl.kind == :constant && @index.module?(site.key)) &&
+      (site.decl.kind == :method || (site.decl.kind == :constant && !@index.module?(site.key))) &&
         site.ignores.none? { |directive| directive.rules.include?(Rule::UNREFERENCED) }
     end
 
