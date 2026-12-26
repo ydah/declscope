@@ -14,19 +14,28 @@ module Declscope
   #
   # Each process writes its own file when it exits. `declscope trace merge DIR` combines them.
   module Trace
+    # Classes may have methods of their own by these names.
+    OWN = %i[name singleton_class? instance_method instance_methods private_instance_methods private_method_defined?]
+          .to_h { |name| [name, Module.instance_method(name)] }.freeze
+    private_constant :OWN
+
     module_function
 
+    def ask(mod, name, *args) = OWN.fetch(name).bind_call(mod, *args)
+
     def start(output: "tmp/declscope/trace", root: Dir.pwd)
+      return if @hooks
+
       @root = File.join(File.realpath(root), "")
       @output = File.expand_path(output, root)
       @calls = Set.new
       @hooks = []
-      @name = Module.instance_method(:name)
       Module.prepend(Added)
       ObjectSpace.each_object(Module) do |mod|
-        (mod.instance_methods(false) + mod.private_instance_methods(false)).each { |m| hook(mod, m) }
+        %i[instance_methods private_instance_methods].each { |kind| ask(mod, kind, false).each { |m| hook(mod, m) } }
       end
-      at_exit { stop }
+      # Test frameworks run the tests in at_exit, perhaps after a block given here. Finalizers come last.
+      ObjectSpace.define_finalizer(Added, proc { stop })
     end
 
     # Hooks each method defined from now on.
@@ -46,7 +55,7 @@ module Declscope
     def hook(mod, name)
       return unless @hooks
 
-      method = mod.instance_method(name)
+      method = ask(mod, :instance_method, name)
       path = method.source_location&.first
       return unless path&.start_with?(@root)
 
@@ -67,18 +76,17 @@ module Declscope
 
     # [owner, name, level, defining path] for a private method defined in the project, or nil.
     def describe(klass, method)
-      name = @name
-      return unless klass.private_method_defined?(method, false)
+      return unless ask(klass, :private_method_defined?, method, false)
 
-      location = klass.instance_method(method).source_location
+      location = ask(klass, :instance_method, method).source_location
       return unless location && location[0].start_with?(@root)
 
-      if klass.singleton_class?
+      if ask(klass, :singleton_class?)
         attached = klass.respond_to?(:attached_object) ? klass.attached_object : nil
-        owner = attached.is_a?(Module) && name.bind_call(attached)
+        owner = Module === attached && ask(attached, :name)
         level = "singleton"
       else
-        owner = name.bind_call(klass)
+        owner = ask(klass, :name)
         level = "instance"
       end
       owner && [owner, method.to_s, level, location[0]]
@@ -90,9 +98,11 @@ module Declscope
       @hooks.each(&:disable)
       @hooks = nil
       FileUtils.mkdir_p(@output)
-      files = @calls.map(&:first).uniq.to_h { |path| [path, Digest::SHA256.file(File.join(@root, path)).hexdigest] }
+      # A test may have deleted a file that it wrote.
+      found = @calls.map(&:first).uniq.select { |path| File.file?(File.join(@root, path)) }
+      files = found.to_h { |path| [path, Digest::SHA256.file(File.join(@root, path)).hexdigest] }
       File.write(File.join(@output, "trace-#{Process.pid}.json"),
-                 JSON.generate("version" => 1, "files" => files, "calls" => @calls.to_a))
+                 JSON.generate("version" => 1, "files" => files, "calls" => @calls.select { |path, *| files.key?(path) }))
     end
 
     # Combine per-process records into one file. A file recorded with different contents keeps

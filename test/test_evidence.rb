@@ -133,6 +133,33 @@ class EvidenceTest < Minitest::Test
     end
   end
 
+  def test_a_trace_covers_tests_that_run_at_exit
+    Dir.mktmpdir do |dir|
+      @root = File.realpath(dir)
+      write("Gemfile", "")
+      write("worker.rb", "class Worker\n  private def secret = 1\nend\n")
+      write("caller.rb", "class Caller\n  def call(name) = Worker.new.send(name)\nend\n")
+      script = <<~RUBY
+        at_exit { Caller.new.call(:secret) }
+        require "declscope/trace"
+        2.times { Declscope::Trace.start }
+        class Odd
+          def self.instance_method(name) = raise("not this")
+          private def work = 1
+        end
+        require "./worker"
+        require "./caller"
+        File.write("made.rb", "Worker.new.send(:secret)")
+        load "./made.rb"
+        File.delete("made.rb")
+      RUBY
+      _, err, status = Open3.capture3(RbConfig.ruby, "-I", LIB, "-e", script, chdir: @root)
+      assert status.success? && err.empty?, err
+      cli(0, "trace", "merge")
+      assert_equal [["caller.rb", 2, "Worker", "secret", "instance"]], JSON.parse(File.read(File.join(@root, "tmp/declscope/trace.json")))["calls"]
+    end
+  end
+
   def test_merging_records_of_several_runs
     Dir.mktmpdir do |dir|
       @root = File.realpath(dir)
