@@ -106,7 +106,7 @@ module Declscope
 
     # How self behaves inside the block passed to name, called on receiver (a constant path or nil).
     def block(name, receiver)
-      @blocks.find { |b| b.name == name && (b.receivers.nil? || b.receivers.include?(receiver)) }&.self_is
+      @blocks.find { |b| b.name === name && (b.receivers.nil? || b.receivers.include?(receiver)) }&.self_is
     end
 
     # The methods of other names that a call of name reaches.

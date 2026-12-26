@@ -64,7 +64,8 @@ module Declscope
         @def_level = def_level
         @level = :singleton
         @visibility = :public
-        @method = @included = @base = nil
+        @unknown ||= @bound
+        @method = @included = @base = @bound = nil
         visit(body)
       end
 
@@ -189,12 +190,9 @@ module Declscope
       end
 
       def visit_block_node(node)
-        dup.enter_block(node, !@method)
+        dup.enter_block(node, !@method && !@bound)
       end
-
-      def visit_lambda_node(node)
-        dup.enter_block(node, !@method)
-      end
+      alias visit_lambda_node visit_block_node
 
       def enter_block(node, unknown, level = @level)
         node.locals.each { |name| @facts.reserve(name) }
@@ -205,6 +203,12 @@ module Declscope
         visit(node.body)
       end
 
+      # A block that runs on an instance, as the body of a method does.
+      def enter_bound(block)
+        @bound = true
+        enter_block(block, false, :instance)
+      end
+
       def enter_anonymous(block)
         @anonymous = true
         enter_block(block, true)
@@ -213,7 +217,7 @@ module Declscope
       # A block that receives each module of a literal list.
       def enter_listed(block, modules)
         @listed = { block.parameters.parameters.requireds.first.name => modules }
-        enter_block(block, !@method)
+        enter_block(block, !@method && !@bound)
       end
 
       def unknown(node)
@@ -324,7 +328,7 @@ module Declscope
 
       def variable_write(node, kind, level)
         location = node.respond_to?(:name_loc) ? node.name_loc : node.location
-        declare(kind, node.name, level, :private, location, node.location) unless @unknown
+        declare(kind, node.name, level, :private, location, node.location) unless @unknown || (@bound && kind == :constant)
         use(kind, node.name, location, level, WRITES.include?(node.type) ? :write : nil)
         visit(node.value) if node.respond_to?(:value)
       end
@@ -439,8 +443,11 @@ module Declscope
       end
 
       def local_call(node, args)
-        via = :self if node.receiver
-        use(:method, node.name, node.message_loc || node.location, @level, @included ? :included : via)
+        via = if @included then :included
+              elsif @bound then :block
+              elsif node.receiver then :self
+              end
+        use(:method, node.name, node.message_loc || node.location, @level, via)
         @packs.derived(node.name).each { |name| @facts.possible_use(name) }
         # A macro of the project or a gem may tie a variable to a name, as in option :user.
         symbols(args) { |name| @facts.block_rename("@#{name.delete("!?")}") } unless @method || @block
@@ -644,8 +651,8 @@ module Declscope
 
         self_is = @packs.block(node.name, node.receiver && constant_path(node.receiver))
         if self_is == :instance && !defined_elsewhere?(node)
-          dup.enter_block(block, false, :instance)
-        elsif self_is || @packs.rebind?(node.name)
+          dup.enter_bound(block)
+        elsif (self_is && self_is != :instance) || node.name == :define_method || @packs.rebind?(node.name)
           dup.enter_anonymous(block)
         else
           visit(block)
@@ -743,6 +750,9 @@ module Declscope
       def symbol_use(arg, level)
         if arg.is_a?(Prism::SymbolNode)
           use(:method, arg.unescaped, literal_location(arg), level, :symbol)
+        elsif arg.is_a?(Prism::LambdaNode) && level == :instance
+          # In place of a method's name, a lambda runs on the object too.
+          dup.enter_bound(arg)
         else
           visit(arg)
         end

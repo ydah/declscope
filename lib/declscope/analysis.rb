@@ -348,7 +348,7 @@ module Declscope
     def check_overpublic(site)
       decl = site.decl
       return unless decl.kind == :method && decl.visibility == :public
-      return unless site.uses.all? { |use| use.via.nil? && use.owner == decl.owner }
+      return unless site.uses.all? { |use| [nil, :block].include?(use.via) && use.owner == decl.owner }
       # Without any caller in sight, a framework is the likely one.
       return if @index.uncertain?(decl) || site.idle? || !internal?(site.file)
       # A library that has the overridden method may call it too.
