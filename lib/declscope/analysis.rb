@@ -336,7 +336,9 @@ module Declscope
 
     def check_unreferenced(site)
       @unreferenced ||= Unreferenced.new(self)
-      report(site, UNREFERENCED, "nothing refers to private #{site.label}") if @unreferenced.include?(site)
+      return unless @unreferenced.include?(site)
+
+      report(site, UNREFERENCED, "#{site.idle? ? "nothing" : "only unused code"} refers to private #{site.label}")
     end
 
     def check_boundary(site)
