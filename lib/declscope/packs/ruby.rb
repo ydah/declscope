@@ -14,6 +14,8 @@ Declscope::Pack.define("ruby", version: 1) do
   reflect :instance_variable_get, :instance_variable_set, kind: :ivar
 
   block :define_method, self_is: :instance
+  %i[each each_with_index each_with_object each_pair each_key each_value each_slice each_cons reverse_each
+     times upto downto step map flat_map filter_map select reject to_h tap then].each { |name| block name, self_is: :same }
   block :new, receivers: %w[Class Module Struct], self_is: :unknown
   block :define, receivers: %w[Data], self_is: :unknown
 

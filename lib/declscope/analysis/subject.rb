@@ -30,14 +30,18 @@ module Declscope
     end
 
     # Whether a use is in a namespace that declares it. The file whose private_constant hides a constant
-    # has a part in that, and so has a file that defines the same method, such as another script.
+    # has a part in that, and so has a file that defines the same method, or sets the same variable at
+    # the top level, such as another script.
     def home?(use)
       identity = use.file.identity
       use.file.equal?(file) || identity == file.identity || defined_at?(use) ||
         (!decl.hider.nil? && identity == @index.file(decl.hider)&.identity)
     end
 
-    def defined_at?(use) = decl.kind == :method && use.via != :super && @index.defined_in?(use.file, decl)
+    def defined_at?(use)
+      (decl.kind == :method || (decl.kind == :ivar && decl.owner == "Object")) &&
+        use.via != :super && @index.defined_in?(use.file, decl)
+    end
 
     def accesses = @accesses ||= outside.empty? ? NONE : outside.map { |use| access(use) }
     # The uses outside that the scope does not admit.

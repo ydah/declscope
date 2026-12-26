@@ -9,7 +9,7 @@ module Declscope
   class Pack
     Macro = Data.define(:pattern, :positional, :keywords, :defines, :private_if)
     Block = Data.define(:name, :receivers, :self_is)
-    SELVES = %i[unknown instance includer_body includer_singleton].freeze
+    SELVES = %i[same unknown instance includer_body includer_singleton].freeze
     KINDS = %i[method ivar].freeze
 
     attr_reader :name, :version, :gem, :requirement, :rebinds, :macros, :blocks, :reflections,
