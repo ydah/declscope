@@ -72,6 +72,9 @@ module Declscope
       if (unknown = analysis.unreferenced&.unknown&.size.to_i).positive?
         $stderr.puts "declscope: left out #{unknown} declaration#{"s" if unknown > 1} that a gem that is not installed or not locked may use"
       end
+      if @command == "dead" && results.any? && Packs.lockfile(@project.root).empty?
+        $stderr.puts "declscope: without a Gemfile.lock no gem was read, and one may use what is listed"
+      end
       if @command == "shrink" && (published = analysis.published.select { |file| selected?(file.path) }).any?
         $stderr.puts "declscope: left out #{count(published, "file")} of gems, whose public methods other code may call. List directories under internal to check them"
       end

@@ -111,6 +111,7 @@ class DeadTest < Minitest::Test
       end
     CODE
     assert_equal ["method Set#forgotten_helper"], found
+    assert_match(/without a Gemfile.lock no gem was read/, err)
     assert_match(/left out 1 declaration that/, err)
     # Bundler has a module of this name, which says nothing about the one here.
     found, err = dead("app.rb" => "class Linter < Plugin\n  private def odd_hook = 1\nend\n")
@@ -139,6 +140,7 @@ class DeadTest < Minitest::Test
     CODE
     assert_equal ["method OddFailure#forgotten_reason"], found
     assert_match(/left out 1 declaration that/, err)
+    refute_match(/without a Gemfile.lock/, err)
   end
 
   def test_a_variable_before_a_colon_is_not_a_keyword
