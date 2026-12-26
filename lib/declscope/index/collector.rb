@@ -442,6 +442,8 @@ module Declscope
         via = :self if node.receiver
         use(:method, node.name, node.message_loc || node.location, @level, @included ? :included : via)
         @packs.derived(node.name).each { |name| @facts.possible_use(name) }
+        # A macro of the project or a gem may tie a variable to a name, as in option :user.
+        symbols(args) { |name| @facts.block_rename("@#{name.delete("!?")}") } unless @method || @block
         # attr_reader name in a block that receives each name, for one.
         @facts.dynamic_use(@owner, :ivar) if node.name == :instance_variables || ATTRS.include?(node.name)
         reflective_use(node, args)
@@ -654,6 +656,17 @@ module Declscope
       # instance method of ClassMethods.
       def defined_elsewhere?(node)
         !(node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)) || (@method && @level == :instance)
+      end
+
+      # The symbols among arguments, also in arrays and as keys.
+      def symbols(nodes, &block)
+        nodes.each do |node|
+          case node
+          when Prism::SymbolNode then block.call(node.unescaped)
+          when Prism::ArrayNode then symbols(node.elements, &block)
+          when Prism::KeywordHashNode, Prism::HashNode then symbols(node.elements.grep(Prism::AssocNode).map(&:key), &block)
+          end
+        end
       end
 
       def reflective_use(node, args)
