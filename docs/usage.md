@@ -23,7 +23,7 @@ The Go executable and Ruby executable share a name. Use Bundler to select this o
 | `survey [paths]` | Summarize packages, enabled rules, crossings and suppressions |
 | `inspect DIR` | Show namespace edges and declarations in one directory. Both reports accept `--format json` or `--format markdown` |
 | `shrink` | Suggest public methods to review for private visibility: those that only their own class or module is seen to call. Never edits code |
-| `dead [paths]` | List private methods and constants that nothing refers to, and those that only such code refers to. Names in strings and in installed gems count as references. Never edits code |
+| `dead [paths]` | List private methods and constants that nothing refers to, and those that only such code refers to. Also list instance and class variables that are assigned but never read. Names in strings and in installed gems count as references. Never edits code |
 | `baseline [paths]` | Regenerate baseline files for the selected packages |
 | `check FILES` | Report findings at the files or reached from them. Use after editing files |
 | `explain PATH:LINE[:COL]` | Show how a use resolves and why it is admitted, or a declaration's scope and uses. Also takes a declaration as findings name it, such as `User#token` |

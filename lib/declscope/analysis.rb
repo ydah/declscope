@@ -338,7 +338,8 @@ module Declscope
       @unreferenced ||= Unreferenced.new(self)
       return unless @unreferenced.include?(site)
 
-      report(site, UNREFERENCED, "#{site.idle? ? "nothing" : "only unused code"} refers to private #{site.label}")
+      verb = %i[ivar cvar].include?(site.decl.kind) ? "reads" : "refers to"
+      report(site, UNREFERENCED, "#{site.idle? ? "nothing" : "only unused code"} #{verb} private #{site.label}")
     end
 
     def check_boundary(site)

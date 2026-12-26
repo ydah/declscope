@@ -177,6 +177,10 @@ module Declscope
     # Whether a module related to the declaring one declares the same name.
     def overrides?(decl) = decl.kind == :method && !!twin(decl)
 
+    # Whether uses of the variable may count for another declaration: that of a related module, or of
+    # the other side of a module that extends itself.
+    def shares?(decl) = %i[ivar cvar].include?(decl.kind) && (two_sided?(decl) || !!twin(decl))
+
     # Whether decl calls super and no source here has the method that it overrides.
     def overrides_unseen?(decl)
       decl.file.facts.references.any? do |ref|

@@ -196,6 +196,48 @@ class DeadTest < Minitest::Test
     assert_empty found
   end
 
+  def test_variables_that_nothing_reads
+    found, = dead("jar.rb" => <<~'CODE', "lid.rb" => <<~CODE)
+      class Jar
+        SIZES = %w[odd_wide odd_deep]
+        @odd_shape = 1
+        @@odd_total = 0
+        attr_accessor :odd_label
+
+        def initialize(other)
+          @odd_first, @odd_second = other
+          @odd_label = @odd_shape = @odd_parent = 1
+          @odd_count = 0
+          @odd_count += 1
+          @odd_only_dead = odd_effect
+          @odd_macro = @odd_text = 1
+          @odd_second
+        end
+
+        def memo = @odd_memo ||= 1
+        def text = instance_variable_get(:@odd_text)
+        odd_reader :odd_macro
+
+        private
+
+        def odd_effect = 1
+        def odd_unused = @odd_only_dead
+      end
+
+      class Pot
+        SIZES.each { |name| attr_reader name }
+        def initialize = @odd_wide = 1
+      end
+    CODE
+      class Lid < Jar
+        def initialize = @odd_parent = 2
+        def parent = @odd_parent
+      end
+    CODE
+    assert_equal %w[Jar#@odd_first Jar#@odd_only_dead Jar#@odd_shape Jar#odd_unused Jar.@odd_shape Jar@@odd_total],
+                 found.map { |name| name.split.last }.sort
+  end
+
   def test_an_ignore_that_hides_nothing
     found, = dead("a.rb" => <<~CODE)
       class A
