@@ -216,7 +216,7 @@ module Declscope
       return false if uncertain?(decl) || @possible.key?(new_name) || blocked.include?(decl.name)
       return false if reserved.include?(new_name) || @resolver.unknown(decl).any?
       return false if @evidence&.defined_names(decl.owner)&.include?(new_name)
-      return false if two_sided?(decl) || twin(decl) || strays.include?(decl.name)
+      return false if two_sided?(decl) || twin(decl) || restated(decl) || strays.include?(decl.name)
       return false if decl.kind == :constant && @modules.key?([decl.owner, decl.name].reject(&:empty?).join("::"))
 
       if decl.kind == :constant
@@ -253,6 +253,9 @@ module Declscope
 
       twin = twin(decl)
       return "#{twin.owner} defines it too" if twin
+
+      restated = restated(decl)
+      return "#{restated} gives it a visibility of its own" if restated
 
       owners = related.to_set(&:first)
       files = [decl, *uses(decl)].to_set(&:file).merge(visibility_sites(decl).map(&:first))
@@ -296,6 +299,11 @@ module Declscope
     end
 
     private
+
+    # Another module that names the inherited method in a call such as public :name.
+    def restated(decl)
+      @resolver.related(decl).find { |key| key != [decl.owner, decl.level] && @member_paths.key?([*key, decl.name]) }&.first
+    end
 
     # The line of a symbol or string that has the name and is not known to refer to a declaration.
     def literal_line(file, name)

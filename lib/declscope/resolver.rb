@@ -340,7 +340,7 @@ module Declscope
           found = constant(owner, name)
           return [found] if found
         end
-        start = site.owner
+        start = site.parents.first || "Object"
       elsif prefix.empty?
         return [constant("", name)].compact
       else
