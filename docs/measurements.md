@@ -250,6 +250,9 @@ Variables that are assigned but never read came the same day: 306 in those code 
 all checked against the places that read a variable of the same name. One in GitLab is in
 use, in a module that `prepend_mod` puts before the class that reads it.
 
+Fourteen of them, in Brakeman, RDoc and YARD, were then deleted from copies. The reports of
+Brakeman on Mastodon and Discourse and the pages that the other two made of RDoc stayed the same.
+
 ## Renames
 
 Checked on 2026-12-24 on copies of each code base. In each copy, `Analysis#rename` gave
@@ -272,6 +275,11 @@ breaks 17 tests.
 Tests that fail without any rename are not counted. The RuboCop examples leave out the
 lint cops and the servers. Most refusals are for a name that also appears as a symbol or
 a string, or for code that computes names.
+
+On 2026-12-26 all of `lib/` in RuboCop was renamed where possible, 5,417 names with 1,516
+refused, and 36,676 examples ran, those of the servers included. A first run broke five: two modules met in a
+class of a gem, and `inherited` prepended one that called a private method. Both are now
+refused. `--fix` with `naming.fix` on RuboCop, Active Model and Active Support broke none.
 
 Of 400 private declarations drawn from each code base, with the project in memory:
 
