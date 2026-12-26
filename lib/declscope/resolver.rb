@@ -363,11 +363,29 @@ module Declscope
         end
         return [] unless start
       end
+      # Unlike a method, a constant of the module itself comes before that of a prepended one.
+      own = constant(start, name)
+      return [own] if own
+
       chain([start, :instance]).each do |owner, _|
         found = constant(owner, name)
         return [found] if found
       end
-      separator.empty? ? [constant("", name)].compact : []
+      return [] unless separator.empty?
+
+      found = constant("", name) || extended_constant(site, name)
+      [found].compact
+    end
+
+    # In class << self, constants of the modules that extend the class are in reach.
+    def extended_constant(site, name)
+      return unless site.level == :singleton && !site.parents.empty? && @holders.key?(name)
+
+      chain([site.parents.first, :singleton]).each do |owner, side|
+        found = constant(owner, name) if side == :instance
+        return found if found
+      end
+      nil
     end
 
     def constant(owner, name) = @definitions.dig([owner, :constant], name)
@@ -427,11 +445,14 @@ module Declscope
       elsif site.kind != :method
         chain = chain.reverse_each
       end
-      holds = ->(ancestor) { @definitions.fetch(ancestor, nil)&.key?(name) }
-      found = chain.find(&holds) or return
-      # A prepended module shares its variables with the class as an included one does.
-      found = chain(found).take_while { |ancestor| ancestor != found }.reverse_each.find(&holds) || found if site.kind == :ivar
+      found = chain.find { |ancestor| @definitions.fetch(ancestor, nil)&.key?(name) } or return
+      found = prepended_variable(found, name) || found if site.kind == :ivar && !first?(found)
       @definitions[found][name]
+    end
+
+    # A prepended module shares its variables with the class as an included one does.
+    def prepended_variable(key, name)
+      chain(key).take_while { |ancestor| ancestor != key }.reverse_each.find { |ancestor| @definitions.fetch(ancestor, nil)&.key?(name) }
     end
   end
 end

@@ -193,6 +193,16 @@ class IndexTest < Minitest::Test
     assert_equal ["User::Authentication"], callers("User", "@password_digest")
   end
 
+  def test_constants_of_prepended_and_extending_modules
+    build("module M; X = 1; Y = 1; end",
+          "class A; prepend M; X = 2; end",
+          "class B; extend M; class << self; def y = Y; end; end",
+          "class C; def x = A::X; end")
+    assert_equal ["C"], callers("A", "X", :singleton)
+    assert_equal ["B"], callers("M", "Y", :singleton)
+    assert_empty callers("M", "X", :singleton)
+  end
+
   def test_a_mixin_that_an_ancestor_has_too
     source = <<~RUBY
       module P; private def pick = 1; end
