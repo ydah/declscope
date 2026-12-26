@@ -56,6 +56,23 @@ class LSPTest < Minitest::Test
     end
   end
 
+  def test_questions_about_a_deleted_file
+    Dir.mktmpdir do |dir|
+      root = File.realpath(dir)
+      File.write(File.join(root, "Gemfile"), "")
+      @stdin, @stdout, _, thread = Open3.popen3(RbConfig.ruby, EXE, "lsp", chdir: root)
+      request(1, "initialize", { rootUri: "file://#{root}", capabilities: {} })
+      place = { line: 2, character: 8 }
+      { "hover" => nil, "definition" => [], "references" => [], "prepareRename" => nil }.each do |method, nothing|
+        answer = request(method, "textDocument/#{method}", { textDocument: { uri: "file://#{root}/gone.rb" }, position: place })
+        assert_equal [nil, nothing], answer.values_at("error", "result"), method
+      end
+    ensure
+      @stdin&.close
+      thread&.join
+    end
+  end
+
   def test_diagnostics_actions_hover_and_references
     Dir.mktmpdir do |dir|
       root = File.realpath(dir)

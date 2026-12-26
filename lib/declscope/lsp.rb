@@ -62,7 +62,7 @@ module Declscope
       { jsonrpc: "2.0", id:, result: }
     rescue StandardError => e
       log(e)
-      { jsonrpc: "2.0", id:, error: { code: -32_603, message: e.message } } if id
+      { jsonrpc: "2.0", id:, error: { code: -32_603, message: Declscope.reason(e) } } if id
     end
 
     # Send the diagnostics of each file where they changed.
@@ -72,7 +72,7 @@ module Declscope
       @trouble = nil
     rescue StandardError => e
       log(e)
-      show(1, e.message) unless @trouble == e.message
+      show(1, Declscope.reason(e)) unless @trouble == e.message
       @trouble = e.message
     end
 
@@ -335,8 +335,10 @@ module Declscope
     end
 
     def content(path)
-      query.source(path)&.content ||
-        File.binread(File.join(@workspace.root, path))
+      query.source(path)&.content || File.binread(File.join(@workspace.root, path))
+    rescue Errno::ENOENT
+      # Deleted, or not saved yet and of no interest here.
+      ""
     end
 
     # The lines of a file as bytes, kept while one message is handled.
