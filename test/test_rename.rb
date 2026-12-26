@@ -203,6 +203,21 @@ class RenameTest < Minitest::Test
     end
   end
 
+  def test_a_mixin_of_code_outside_the_project_may_meet_other_methods
+    base = "module Base\n  def loc = build\n  private def build = 1\nend\n"
+    set = "module Charset\n  def build = super + 1\nend\n"
+    hosts = "::Outer::Node.include Base\n::Outer::Set.include Charset\n"
+    assert_match(/Charset defines it too/, rename("build", "tidy", "a.rb" => base, "b.rb" => set + hosts))
+
+    command = "class Command\n  def self.inherited(child) = child.prepend(Runner)\n  private def check = 1\nend\n"
+    runner = "module Runner\n  def run\n    check\n    super\n  end\nend\n"
+    assert_match(/a use in b.rb has no declaration of its own/, rename("check", "tidy", "a.rb" => command, "b.rb" => runner))
+    assert_empty changes(command + runner)
+    job = "class Job\n  def run = check\nend\n"
+    refute_empty changes(command + job)
+    refute_match(/cannot|declaration/, rename("check", "tidy", "a.rb" => command, "b.rb" => job).to_s)
+  end
+
   def test_a_requested_rename_is_refused_when_it_could_miss_or_catch_something
     base = "class A\n  def run(arg) = work(arg)\n  private def work(x) = x\nend\n"
     refused = lambda do |reason, code = "", new = "tidy", source: base, **files|
