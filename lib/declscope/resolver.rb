@@ -91,12 +91,12 @@ module Declscope
       @chains[key] = []
       (@walking ||= Set.new) << key
       parent, includes, prepends = @links.of(key)
-      result = parent ? chain(parent).dup : []
-      includes&.each { |mod| insert_chain(result, chain(mod)) }
-      result.unshift(key)
-      prepends&.each { |mod| insert_chain(result, chain(mod)) }
+      inherited = parent ? chain(parent) : []
+      # Like Ruby, include skips a module that the superclass has, and prepend does not.
+      behind = includes.to_a.each_with_object([]) { |mod, own| insert_chain(own, chain(mod) - inherited) }
+      front = prepends.to_a.each_with_object([]) { |mod, own| insert_chain(own, chain(mod)) }
       @walking.delete(key)
-      @chains[key] = result.uniq
+      @chains[key] = [*front, key, *behind, *inherited].uniq
     end
 
     def children(key) = @children.fetch(key, [])
@@ -427,8 +427,11 @@ module Declscope
       elsif site.kind != :method
         chain = chain.reverse_each
       end
-      found = chain.find { |ancestor| @definitions.fetch(ancestor, nil)&.key?(name) }
-      @definitions[found][name] if found
+      holds = ->(ancestor) { @definitions.fetch(ancestor, nil)&.key?(name) }
+      found = chain.find(&holds) or return
+      # A prepended module shares its variables with the class as an included one does.
+      found = chain(found).take_while { |ancestor| ancestor != found }.reverse_each.find(&holds) || found if site.kind == :ivar
+      @definitions[found][name]
     end
   end
 end

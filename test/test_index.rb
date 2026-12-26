@@ -193,6 +193,26 @@ class IndexTest < Minitest::Test
     assert_equal ["User::Authentication"], callers("User", "@password_digest")
   end
 
+  def test_a_mixin_that_an_ancestor_has_too
+    source = <<~RUBY
+      module P; private def pick = 1; end
+      module Q; prepend P; end
+      class A; include P; end
+      class B < A; prepend P; private def pick = 2; def go = pick; end
+      class C < A; include Q; end
+      class D; prepend P; end
+      class E < D; include Q; end
+    RUBY
+    build(source)
+    compare_with_ruby(source, %w[P Q A B C D E], "B" => [])
+    assert_equal ["B"], callers("P", "pick")
+  end
+
+  def test_a_prepended_module_shares_variables_with_the_class
+    build("module M; def b = @x ||= 1; end", "class C; prepend M; def a = @x ||= 2; end", "class D < C; def d = @x; end")
+    assert_equal %w[C D], callers("M", "@x").uniq.sort
+  end
+
   def test_mixins_in_included_blocks
     concern = <<~RUBY
       module Concern
