@@ -168,6 +168,22 @@ class RenameTest < Minitest::Test
     assert_match(/no declaration of its own/, rename("check", "verify", files))
   end
 
+  def test_a_method_that_a_block_of_a_mixin_calls
+    rename_in = lambda do |body|
+      files = { "a.rb" => "module Checks\n  #{body}\nend\n", "b.rb" => "class A\n  include Checks\n  private def check = 1\nend\n" }
+      [files, rename("check", "verify", files)]
+    end
+    ["included do\n    before_save { check }\n  end", "included do\n    define_method(:go) { check }\n  end",
+     "def self.included(base) = base.before_save { check }",
+     "def self.included(base)\n    base.class_eval { before_save -> { check } }\n  end"].each do |body|
+      files, renamed = rename_in.(body)
+      assert_equal files.transform_values { |code| code.gsub(/\bcheck\b/, "verify") }, renamed, body
+    end
+    ["class_methods do\n    def go = before_save { check }\n  end", "module ClassMethods\n    def go = before_save { check }\n  end"].each do |body|
+      assert_match(/no declaration of its own/, rename_in.(body).last, body)
+    end
+  end
+
   def test_a_method_that_a_mixin_of_unknown_classes_may_override_is_not_renamed
     files = {
       "a.rb" => "class A\n  def run = work\n  private def work = 1\nend\n",

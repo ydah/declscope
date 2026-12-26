@@ -311,13 +311,19 @@ module Declscope
 
     # Whether the use may run on an object of any class: nothing sets a variable where it is read, or
     # a mixin calls a method that no class known to include it has, or a callback's block does, or
-    # a class method calls one of the instances, as in a block that runs on them.
+    # a class method calls one that instances have, as in a block that runs on them.
     def stray?(ref)
       return false unless ref.kind == :ivar || (ref.kind == :method && @holders.key?(ref.base))
 
-      (ref.kind == :ivar || ref.via == :block || loose?(ref.owner) ||
-        (ref.level == :singleton && chain(ref.owner, :instance).any? { |key| @definitions.dig(key, ref.base) })) &&
-        @resolver.resolve(ref).empty?
+      @resolver.resolve(ref).empty? &&
+        (ref.kind == :ivar || ref.via == :block || loose?(ref.owner) || instances?(ref.owner, ref.level, ref.base))
+    end
+
+    # Whether instances of the classes on which such a method of the module runs have the method.
+    def instances?(owner, level, name)
+      hosts = children(owner, level).filter_map { |host, side| host if side == :singleton }
+      hosts |= children(owner, :instance).map(&:first) if level == :singleton
+      hosts.any? { |host| chain(host, :instance).any? { |key| @definitions.dig(key, name) } }
     end
 
     # The names of such uses.

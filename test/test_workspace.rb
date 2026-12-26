@@ -27,7 +27,7 @@ class WorkspaceTest < Minitest::Test
              else "class #{klass}"
              end
     lines << "  #{%w[include extend prepend].sample(random: rng)} #{CLASSES.sample(random: rng)}" if rng.rand < 0.4
-    lines << "  included do\n    include Other\n    before_save :m1\n  end" if rng.rand < 0.1
+    lines << "  included do\n    include Other\n    before_save :m1\n    before_save { m2 }\n  end" if rng.rand < 0.1
     lines << "  #{%w[include extend].sample(random: rng)} #{%w[Inner Base::Inner].sample(random: rng)}" if rng.rand < 0.2
     if rng.rand < 0.15
       hook, how = %w[included extended prepended].sample(random: rng), %w[include extend prepend].sample(random: rng)

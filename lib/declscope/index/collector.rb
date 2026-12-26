@@ -206,6 +206,7 @@ module Declscope
       # A block that runs on an instance, as the body of a method does.
       def enter_bound(block)
         @bound = true
+        @included = nil
         enter_block(block, false, :instance)
       end
 
@@ -662,6 +663,8 @@ module Declscope
       # Whether define_method gives the method to another module, as in Klass.define_method or in an
       # instance method of ClassMethods.
       def defined_elsewhere?(node)
+        return false if base?(node.receiver)
+
         !(node.receiver.nil? || node.receiver.is_a?(Prism::SelfNode)) || (@method && @level == :instance)
       end
 
