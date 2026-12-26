@@ -661,11 +661,13 @@ class IndexTest < Minitest::Test
         def go = before_save { check }
         before_save { build }
         scope(:recent) { check }
+        %w[a b].each { |name| test(name) { check } }
+        [1].map { build }
         retry_on(Oops) { check }
       end
     RUBY
-    assert_equal ["B"] * 6, callers("A", "check")
-    assert_equal ["B"], callers("A", "build", :singleton)
+    assert_equal ["B"] * 7, callers("A", "check")
+    assert_equal ["B"] * 2, callers("A", "build", :singleton)
     assert_equal ["B"], callers("Kernel", "quietly")
     assert @index.uncertain?(declaration("A", "check"))
     refute @index.uncertain?(declaration("A", "build", :singleton))

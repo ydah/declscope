@@ -155,6 +155,7 @@ class AnalysisTest < Minitest::Test
   def test_a_file_that_defines_the_method_uses_its_own
     script = "private def ask = 1\nask\n"
     assert_empty analyze("a.rb" => script, "b.rb" => script)
+    assert_empty analyze("a.rb" => "@done = 1\n[1].each { @done }\n", "b.rb" => "@done = 2\n[1].each { @done }\n")
     assert_equal ["c.rb"], analyze("a.rb" => script, "b.rb" => script, "c.rb" => "ask\n").flat_map { |d| d.related.map { |use| use[:path] } }
     # super reaches the definition of the other file.
     files = { "a.rb" => "class A\n  private def go = 1\nend", "b.rb" => "class B < A\n  private def go = super\nend" }
