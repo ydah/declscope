@@ -354,7 +354,15 @@ module Declscope
       # A library that has the overridden method may call it too.
       return if @index.overrides_unseen?(decl)
 
-      report(site, OVERPUBLIC, "#{site.label} has no visible callers outside its owner; consider making it private")
+      report(site, OVERPUBLIC, "#{site.label} has no visible callers outside its owner; consider making it private#{" but not #{decl.name}=" if writer_outside?(decl)}")
+    end
+
+    # Whether attr_accessor declares the method along with a writer that code outside may call.
+    def writer_outside?(decl)
+      writer = sites_in(decl.file.path).find do |site|
+        site.decl.name == "#{decl.name}=" && site.decl.start == decl.start && site.decl.owner == decl.owner && site.decl.level == decl.level
+      end
+      writer && (writer.idle? || @index.uncertain?(writer.decl) || writer.uses.any? { |use| use.owner != decl.owner })
     end
 
     def check_unreferenced(site)
