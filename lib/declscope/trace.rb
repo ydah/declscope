@@ -59,10 +59,12 @@ module Declscope
       path = method.source_location&.first
       return unless path&.start_with?(@root)
 
-      info = nil
+      # The two copies that module_function makes share one trace, and only one of them is private.
+      copies = {}.compare_by_identity
       trace = TracePoint.new(:call) do |tp|
-        info ||= describe(tp.defined_class, tp.method_id) || false
-        next tp.disable unless info
+        copy = tp.defined_class
+        info = copies.fetch(copy) { copies[copy] = describe(copy, tp.method_id) }
+        next (tp.disable if copy.equal?(mod)) unless info
 
         caller = caller_locations(2, 1).first
         from = caller&.absolute_path || caller&.path

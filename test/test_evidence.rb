@@ -160,6 +160,23 @@ class EvidenceTest < Minitest::Test
     end
   end
 
+  def test_a_trace_tells_the_copies_of_a_module_function_apart
+    [%w[a b], %w[b a]].each do |order|
+      Dir.mktmpdir do |dir|
+        @root = File.realpath(dir)
+        write("Gemfile", "")
+        write("util.rb", "module Util\n  module_function\n  def one = 1\nend\n")
+        write("user.rb", "class User\n  include Util\n  def a = Util.one\n  def b = one\nend\n")
+        script = 'require "declscope/trace"; Declscope::Trace.start; require "./util"; require "./user"; ARGV.each { |name| User.new.send(name) }'
+        _, err, status = Open3.capture3(RbConfig.ruby, "-I", LIB, "-e", script, *order, chdir: @root)
+        assert status.success?, err
+        cli(0, "trace", "merge")
+        calls = JSON.parse(File.read(File.join(@root, "tmp/declscope/trace.json")))["calls"]
+        assert_equal [["user.rb", 4, "Util", "one", "instance"]], calls, order.inspect
+      end
+    end
+  end
+
   def test_merging_records_of_several_runs
     Dir.mktmpdir do |dir|
       @root = File.realpath(dir)
