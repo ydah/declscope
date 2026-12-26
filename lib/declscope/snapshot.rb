@@ -27,27 +27,38 @@ module Declscope
       input = { root: project.root, require: requires(project.root, settings),
                 eager_load: settings.fetch("eager_load"), modules: index.modules }
       env = { "RAILS_ENV" => ENV.fetch("RAILS_ENV", "test") }
-      out, err, status = capture(env, input, settings.fetch("timeout"), project.root)
-      raise Error, "snapshot failed: #{err.lines.last(5).join}" unless status&.success?
+      data = capture(env, input, settings.fetch("timeout"), project.root)
+      raise Error, "snapshot failed: #{data}" unless data.is_a?(Hash)
 
-      data = JSON.parse(out)
       files = project.sources.to_h { |file| [file.path, Digest::SHA256.hexdigest(file.content)] }
       FileUtils.mkdir_p(File.dirname(output))
       File.write(output, JSON.generate({ "version" => 1, "files" => files }.merge(data)))
       data.fetch("modules").size
     end
 
+    # What the probe answers, or a text that says why there is no answer.
     def capture(env, input, timeout, root)
       Open3.popen3(env, RbConfig.ruby, PROBE, chdir: root) do |stdin, stdout, stderr, thread|
-        stdin.write(JSON.generate(input))
-        stdin.close
-        reader = Thread.new { stdout.read }
-        errors = Thread.new { stderr.read }
+        printed = +""
+        reader = Thread.new { stdout.binmode.read }
+        printer = Thread.new { loop { printed << stderr.readpartial(4096) } }
+        [reader, printer].each { |reading| reading.report_on_exception = false }
+        begin
+          stdin.binmode.write(Marshal.dump(input))
+          stdin.close
+        rescue Errno::EPIPE
+          # It ended before it read anything, and has printed why.
+        end
         unless thread.join(timeout)
           Process.kill("KILL", thread.pid)
           raise Error, "snapshot timed out after #{timeout} seconds"
         end
-        [reader.value, errors.value, thread.value]
+        answer = reader.value
+        next Marshal.load(answer) unless answer.empty?
+
+        # A process that the application left running may keep the stream open.
+        printer.join(1) rescue EOFError
+        "#{thread.value}\n#{printed.lines.last(5).join}"
       end
     end
   end

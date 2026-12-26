@@ -1,65 +1,78 @@
 # frozen_string_literal: true
 
-# Runs inside the application's process. Loads it, then prints its module structure as JSON.
-# Input on stdin: {"root", "require", "eager_load", "modules"}.
-require "json"
+# Runs inside the application's process. Loads it, then answers with its module structure.
+# Input on stdin: {root:, require:, eager_load:, modules:}. Both sides are marshaled, since loading
+# json here could activate another version than the application's.
+input = Marshal.load($stdin.binmode)
+# What the application prints must not mix with the answer.
+answer = STDOUT.dup.binmode
+STDOUT.reopen(STDERR)
 
-input = JSON.parse($stdin.read)
-root = File.join(input.fetch("root"), "")
-input.fetch("require").each { |path| require File.expand_path(path, root) }
-if input["eager_load"] && defined?(Rails) && Rails.respond_to?(:application) && Rails.application
-  Rails.application.eager_load!
-end
-
-name_of = Module.instance_method(:name)
-named = ->(mod) { name_of.bind_call(mod) }
-inside = ->(location) { location && location[0].start_with?(root) }
-known = input.fetch("modules").to_h { |name| [name, true] }
-
-methods = lambda do |mod, level|
-  target = level == "singleton" ? mod.singleton_class : mod
-  names = target.public_instance_methods(false) + target.protected_instance_methods(false) +
-          target.private_instance_methods(false)
-  names.uniq.to_h do |name|
-    method = target.instance_method(name)
-    visibility = if target.private_method_defined?(name, false) then "private"
-                 elsif target.protected_method_defined?(name, false) then "protected"
-                 else "public"
-                 end
-    location = method.source_location
-    path = location[0].delete_prefix(root) if inside.call(location)
-    ["#{level} #{name}", [visibility, path, path && location[1]]]
+begin
+  root = File.join(input.fetch(:root), "")
+  input.fetch(:require).each { |path| require File.expand_path(path, root) }
+  if input[:eager_load] && defined?(Rails) && Rails.respond_to?(:application) && Rails.application
+    Rails.application.eager_load!
   end
-end
 
-targets = ObjectSpace.each_object(Module).select do |mod|
-  name = named.call(mod)
-  next false unless name && !mod.singleton_class?
+  # Classes may have methods of their own by these names.
+  own = %i[name singleton_class singleton_class? ancestors instance_method instance_methods public_instance_methods
+           protected_instance_methods private_instance_methods private_method_defined? protected_method_defined?]
+        .to_h { |name| [name, Module.instance_method(name)] }
+  ask = ->(mod, name, *args) { own.fetch(name).bind_call(mod, *args) }
+  named = ->(mod) { ask.(mod, :name) }
+  inside = ->(location) { location && location[0].start_with?(root) }
+  known = input.fetch(:modules).to_h { |name| [name, true] }
 
-  known[name] || mod.instance_methods(false).any? { |m| inside.call(mod.instance_method(m).source_location) } ||
-    mod.private_instance_methods(false).any? { |m| inside.call(mod.instance_method(m).source_location) }
-end
-
-target_set = targets.to_h { |mod| [mod, true] }
-modules = {}
-others = {}
-targets.each do |mod|
-  ancestors = mod.ancestors.filter_map { |a| named.call(a) }
-  singleton = mod.singleton_class.ancestors.filter_map do |a|
-    if a.singleton_class?
-      attached = a.respond_to?(:attached_object) ? a.attached_object : nil
-      attached.is_a?(Module) && named.call(attached) ? [named.call(attached), "singleton"] : nil
-    elsif named.call(a)
-      [named.call(a), "instance"]
+  methods = lambda do |mod, level|
+    target = level == "singleton" ? ask.(mod, :singleton_class) : mod
+    names = %i[public_instance_methods protected_instance_methods private_instance_methods].flat_map { |kind| ask.(target, kind, false) }
+    names.uniq.to_h do |name|
+      visibility = if ask.(target, :private_method_defined?, name, false) then "private"
+                   elsif ask.(target, :protected_method_defined?, name, false) then "protected"
+                   else "public"
+                   end
+      location = ask.(target, :instance_method, name).source_location
+      path = location[0].delete_prefix(root) if inside.(location)
+      ["#{level} #{name}", [visibility, path, path && location[1]]]
     end
   end
-  own = methods.call(mod, "instance").merge(methods.call(mod, "singleton"))
-  modules[named.call(mod)] = { "ancestors" => ancestors, "singleton" => singleton, "methods" => own }
-  (mod.ancestors + mod.singleton_class.ancestors).each do |a|
-    next if a.singleton_class? || target_set.key?(a) || !named.call(a)
 
-    others[named.call(a)] ||= (a.instance_methods(false) + a.private_instance_methods(false)).map(&:to_s).uniq.sort
+  targets = ObjectSpace.each_object(Module).select do |mod|
+    name = named.(mod)
+    next false unless name && !ask.(mod, :singleton_class?)
+
+    known[name] || %i[instance_methods private_instance_methods].any? do |kind|
+      ask.(mod, kind, false).any? { |m| inside.(ask.(mod, :instance_method, m).source_location) }
+    end
   end
-end
 
-$stdout.write(JSON.generate("modules" => modules, "others" => others))
+  target_set = targets.each_with_object({}.compare_by_identity) { |mod, set| set[mod] = true }
+  modules = {}
+  others = {}
+  targets.each do |mod|
+    ancestors = ask.(mod, :ancestors)
+    singleton = ask.(ask.(mod, :singleton_class), :ancestors)
+    chain = singleton.filter_map do |a|
+      if ask.(a, :singleton_class?)
+        attached = a.respond_to?(:attached_object) ? a.attached_object : nil
+        Module === attached && named.(attached) ? [named.(attached), "singleton"] : nil
+      elsif named.(a)
+        [named.(a), "instance"]
+      end
+    end
+    modules[named.(mod)] = { "ancestors" => ancestors.filter_map(&named), "singleton" => chain,
+                             "methods" => methods.(mod, "instance").merge(methods.(mod, "singleton")) }
+    (ancestors + singleton).each do |a|
+      next if ask.(a, :singleton_class?) || target_set.key?(a) || !named.(a)
+
+      others[named.(a)] ||= %i[instance_methods private_instance_methods].flat_map { |kind| ask.(a, kind, false) }.map(&:to_s).uniq.sort
+    end
+  end
+  answer.write(Marshal.dump("modules" => modules, "others" => others))
+rescue Exception => e
+  answer.write(Marshal.dump(e.full_message(highlight: false, order: :top).lines.first(5).join))
+end
+answer.close
+# What the application does at exit, such as running tests, is of no use here.
+exit!(0)

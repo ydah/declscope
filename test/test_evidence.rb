@@ -110,6 +110,29 @@ class EvidenceTest < Minitest::Test
     end
   end
 
+  def test_snapshot_of_applications_that_print_or_fail
+    Dir.mktmpdir do |dir|
+      @root = File.realpath(dir)
+      write("Gemfile", "")
+      write(".declscope.yaml", "snapshot: {require: [app.rb], timeout: 60}")
+      write("app.rb", <<~RUBY)
+        puts "Booting"
+        system("echo child")
+        at_exit { puts "Bye" }
+        class Odd
+          def self.ancestors = raise("not these")
+          private def work = 1
+        end
+      RUBY
+      assert_equal "Recorded 1 modules", cli(0, "snapshot")[/\ARecorded \d+ modules/]
+
+      { "raise 'no database'" => "no database", "exit" => "app.rb:1", "warn 'gone'; exit!" => "gone" }.each do |code, reason|
+        write("app.rb", "#{code}\n")
+        assert_match(/\Adeclscope: snapshot failed: .*#{reason}/m, cli(1, "snapshot"))
+      end
+    end
+  end
+
   def test_merging_records_of_several_runs
     Dir.mktmpdir do |dir|
       @root = File.realpath(dir)
