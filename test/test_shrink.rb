@@ -52,6 +52,15 @@ class ShrinkTest < Minitest::Test
     end
   end
 
+  def test_a_reader_whose_writer_other_code_calls
+    Dir.mktmpdir do |dir|
+      code = "class Item\n  attr_accessor :outer, :inner\n  def run = outer + inner + (self.inner = 1)\nend\nItem.new.outer = 1\nItem.new.run\n"
+      File.write(File.join(dir, "item.rb"), code)
+      out, = Open3.capture3(RbConfig.ruby, EXE, "shrink", "--format", "json", chdir: dir)
+      assert_equal ["it private but not outer=", "it private"], JSON.parse(out)["findings"].map { |d| d["message"][/it private.*/] }
+    end
+  end
+
   def test_an_application_with_a_gem_in_it
     Dir.mktmpdir do |dir|
       Dir.mkdir(File.join(dir, "gems"))
