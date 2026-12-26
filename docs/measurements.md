@@ -403,5 +403,5 @@ static resolution stops at the base class's own definition.
 Traces of the tests of Active Model and Active Support on 2026-12-26 gave 156 calls of private
 methods that the analysis did not know. With blocks of callbacks, tests and loops resolved, 5 are left.
 
-On the same day all 174 methods of `lib/` in RuboCop that `shrink` lists were made private, and
-35 in Active Support. The 36,676 examples of the one and the tests of the other had no new failure.
+With callbacks resolved, `shrink` was checked again: 174 methods of `lib/` in RuboCop and 35 in
+Active Support were made private, and the tests of neither had a new failure.

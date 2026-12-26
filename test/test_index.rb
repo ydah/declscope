@@ -642,6 +642,21 @@ class IndexTest < Minitest::Test
     refute @index.declarations.any? { |d| d.name == "missing" }
   end
 
+  def test_constants_of_a_superclass_are_looked_up_around_the_class
+    build <<~RUBY
+      class A
+        class Part; end
+        private_constant :Part
+      end
+      class B < A
+        class Piece < Part
+          class Part; end
+        end
+      end
+    RUBY
+    assert_equal ["B::Piece"], callers("A", "Part", :singleton)
+  end
+
   def test_blocks_and_lambdas_that_run_on_an_instance
     build <<~RUBY
       module Kernel

@@ -161,6 +161,13 @@ class RenameTest < Minitest::Test
     assert_equal files.transform_values { |code| code.gsub("@seen", "@count") }, rename("@seen", "@count", files)
   end
 
+  def test_a_method_whose_visibility_a_subclass_changes
+    ["public :check", "private :check", "public(*%i[check])"].each do |line|
+      files = { "a.rb" => "class A\n  private def check = 1\nend\n", "b.rb" => "class B < A\n  #{line}\nend\n" }
+      assert_match(/B gives it a visibility of its own/, rename("check", "verify", files), line)
+    end
+  end
+
   def test_a_method_that_a_block_of_a_class_method_calls
     files = { "a.rb" => "class A\n  def self.build = before_save { check }\n  private def check = 1\nend\n" }
     assert_equal files.transform_values { |code| code.gsub("check", "verify") }, rename("check", "verify", files)
