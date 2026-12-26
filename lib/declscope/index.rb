@@ -310,9 +310,14 @@ module Declscope
     end
 
     # Whether the use may run on an object of any class: nothing sets a variable where it is read, or
-    # a mixin calls a method that no class known to include it has.
+    # a mixin calls a method that no class known to include it has, or a callback's block does, or
+    # a class method calls one of the instances, as in a block that runs on them.
     def stray?(ref)
-      (ref.kind == :ivar || (ref.kind == :method && loose?(ref.owner))) && @resolver.resolve(ref).empty?
+      return false unless ref.kind == :ivar || (ref.kind == :method && @holders.key?(ref.base))
+
+      (ref.kind == :ivar || ref.via == :block || loose?(ref.owner) ||
+        (ref.level == :singleton && chain(ref.owner, :instance).any? { |key| @definitions.dig(key, ref.base) })) &&
+        @resolver.resolve(ref).empty?
     end
 
     # The names of such uses.

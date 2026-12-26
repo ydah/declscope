@@ -276,8 +276,10 @@ module Declscope
                 else
                   below(dependents, site)
                 end
+      # A DSL of the project's own may run such a block on the class.
+      results = below([[site.owner, :singleton], *children([site.owner, :singleton])], site) if results.empty? && site.via == :block
       if results.empty? && site.kind == :method && site.via != :super
-        fallback = @definitions.dig(["Object", :instance], site.name)
+        fallback = %w[Object Kernel].filter_map { |owner| @definitions.dig([owner, :instance], site.name) }.first
         results << fallback if fallback
       end
       results

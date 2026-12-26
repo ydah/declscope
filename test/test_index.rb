@@ -642,6 +642,35 @@ class IndexTest < Minitest::Test
     refute @index.declarations.any? { |d| d.name == "missing" }
   end
 
+  def test_blocks_and_lambdas_that_run_on_an_instance
+    build <<~RUBY
+      module Kernel
+        private def quietly = yield
+      end
+      class A
+        private def check = 1
+        def self.build = 1
+        private_class_method :build
+      end
+      class B < A
+        before_save { [1].each { check } }
+        validates :name, if: -> { check }
+        rescue_from(Oops) { |e| check }
+        test("name") { quietly { check } }
+        def self.make = after_save { check }
+        def go = before_save { check }
+        before_save { build }
+        scope(:recent) { check }
+        retry_on(Oops) { check }
+      end
+    RUBY
+    assert_equal ["B"] * 6, callers("A", "check")
+    assert_equal ["B"], callers("A", "build", :singleton)
+    assert_equal ["B"], callers("Kernel", "quietly")
+    assert @index.uncertain?(declaration("A", "check"))
+    refute @index.uncertain?(declaration("A", "build", :singleton))
+  end
+
   def test_pack_generated_methods
     build(<<~RUBY)
       class Profile; def name = 1; end

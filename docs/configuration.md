@@ -75,6 +75,7 @@ Declscope::Pack.define("workflow", version: 1) do
   applies_to gem: "workflow", versions: ">= 2"
   hooks :on_transition
   block :configure, self_is: :includer_body
+  block(/\Aon_/, self_is: :instance)
   macro :step, uses: { positional: true, keywords: %i[if unless] }
   macro :expose, defines: { names: :positional, private_if: :private }
   derive(/\Arun_(\w+)\z/, to: '\1!') # run_deploy calls deploy!

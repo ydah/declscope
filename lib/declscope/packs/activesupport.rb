@@ -6,6 +6,8 @@ Declscope::Pack.define("activesupport", version: 1) do
   block :included, self_is: :includer_body
   block :prepended, self_is: :includer_body
   block :class_methods, self_is: :includer_singleton
+  block(/\A(?:before|after|around)_/, self_is: :instance)
+  %i[set_callback rescue_from test setup teardown].each { |name| block name, self_is: :instance }
 
   macro(/\A(?:(?:skip|prepend|append)_)?(?:before|after|around)_/, uses: { positional: true, keywords: %i[if unless] })
   macro :set_callback, uses: { positional: true, keywords: %i[if unless] }

@@ -161,6 +161,13 @@ class RenameTest < Minitest::Test
     assert_equal files.transform_values { |code| code.gsub("@seen", "@count") }, rename("@seen", "@count", files)
   end
 
+  def test_a_method_that_a_block_of_a_class_method_calls
+    files = { "a.rb" => "class A\n  def self.build = before_save { check }\n  private def check = 1\nend\n" }
+    assert_equal files.transform_values { |code| code.gsub("check", "verify") }, rename("check", "verify", files)
+    files = { "a.rb" => "class A\n  def self.build = widget(-> { check })\n  private def check = 1\nend\n" }
+    assert_match(/no declaration of its own/, rename("check", "verify", files))
+  end
+
   def test_a_method_that_a_mixin_of_unknown_classes_may_override_is_not_renamed
     files = {
       "a.rb" => "class A\n  def run = work\n  private def work = 1\nend\n",

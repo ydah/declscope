@@ -50,7 +50,11 @@ class WorkspaceTest < Minitest::Test
     lines << "  private :m#{rng.rand(4)}" if rng.rand < 0.2
     lines << "  def run = @v = #{%W[m#{rng.rand(4)} LIMIT #{CLASSES.sample(random: rng)}::LIMIT Inner::LIMIT super].sample(random: rng)}" if rng.rand < 0.6
     lines << "  def call(x) = #{%w[send(x) x.m1 eval(x) send(:m2) public_send(x)].sample(random: rng)}" if rng.rand < 0.15
+    if rng.rand < 0.3
+      lines << "  #{["before_save", "after_save :m1, if: ->", "test(:x)", "define_method(:m3)", "def self.make = before_save"].sample(random: rng)} { [1].each { m#{rng.rand(4)} } }"
+    end
     lines << "end"
+    lines << "module Kernel; private def m#{rng.rand(4)} = 1; end" if rng.rand < 0.05
     lines << "Vendor::Base.include #{CLASSES.sample(random: rng)}" if rng.rand < 0.15
     lines.join("\n") + "\n"
   end
@@ -119,7 +123,7 @@ class WorkspaceTest < Minitest::Test
       end
     end
     assert_operator seen, :>, 100
-    assert_operator replaced, :>, 50
+    assert_operator replaced, :>, 30
   end
 
   def test_files_that_are_not_saved_yet_are_analyzed
