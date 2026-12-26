@@ -416,13 +416,24 @@ module Declscope
 
       # Few modules declare the name, so ask of each whether some key finds it.
       keys = keys.to_set unless keys.is_a?(Set)
+      found = {}
       holders.filter_map do |holder|
         next @definitions[holder][site.name] if site.kind == :method && first?(holder) && keys.include?(holder)
 
         users = children(holder)
         fewer, more = users.size < keys.size ? [users, keys] : [keys, users]
         decl = @definitions[holder][site.name]
-        decl if fewer.any? { |key| more.include?(key) && lookup(key, site).equal?(decl) }
+        decl if fewer.any? { |key| more.include?(key) && lookup_once(key, site, found).equal?(decl) }
+      end
+    end
+
+    # A class whose own part of the chain does not declare the name finds what its superclass does.
+    def lookup_once(key, site, found)
+      found.fetch(key) do
+        parent = prolonged(key)
+        own = chain(key).first(chain(key).size - chain(parent).size) if parent
+        plain = own&.none? { |ancestor| @definitions.fetch(ancestor, nil)&.key?(site.name) }
+        found[key] = plain ? lookup_once(parent, site, found) : lookup(key, site)
       end
     end
 
