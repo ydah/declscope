@@ -183,7 +183,7 @@ class RenameTest < Minitest::Test
 
   def test_a_name_in_the_code_of_a_string_is_not_renamed
     source = "class A\n  def initialize = @seen = work\n  private def work = 1\nend\n"
-    refused = ->(old, new, text) { assert_match(/b.rb may also refer to it/, rename(old, new, "a.rb" => source, "b.rb" => "run(<<~RUBY)\n  #{text}\nRUBY\n")) }
+    refused = ->(old, new, text) { assert_match(/b.rb:\d may also refer to it/, rename(old, new, "a.rb" => source, "b.rb" => "run(<<~RUBY)\n  #{text}\nRUBY\n")) }
     refused.call("@seen", "@count", "puts a.instance_variable_get(:@seen)")
     refused.call("work", "tidy", "puts a.work + 1")
   end
@@ -209,8 +209,9 @@ class RenameTest < Minitest::Test
       others = files.transform_keys { |name| name.to_s.tr("_", ".") }
       assert_match reason, rename("work", new, { "a.rb" => source, "b.rb" => code, **others })
     end
-    refused.call(/b.rb may also refer to it/, "x = { via: :work }")
-    refused.call(/b.rb may also refer to it/, "PATTERN = '(send $#work _)'")
+    refused.call(/b.rb:1 may also refer to it/, "x = { via: :work }")
+    refused.call(/b.rb:2 may also refer to it/, "job.work\nx = %i[rest work]")
+    refused.call(/b.rb:1 may also refer to it/, "PATTERN = '(send $#work _)'")
     refused.call(/v.erb may also refer to it/, v_erb: "<%= work %>")
     refused.call(/v.c may also refer to it/, v_c: 'rb_funcall(self, rb_intern("work"), 0);')
     refused.call(/names it computes/, "class A; def z(n) = send(n); end")

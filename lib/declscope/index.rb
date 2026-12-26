@@ -234,7 +234,8 @@ module Declscope
     def rename_obstacle(decl, new_name)
       old = decl.name
       related = @resolver.related(decl)
-      mention = @files.each_value.find { |file| file.facts.possible.include?(old) }&.path || @excluded.find { |_, names| names.include?(old) }&.first
+      file = @files.each_value.find { |other| other.facts.possible.include?(old) }
+      mention = file ? [file.path, literal_line(file, old)].compact.join(":") : @excluded.find { |_, names| names.include?(old) }&.first
       return "#{mention} may also refer to it in a way that syntax cannot resolve" if mention
       return "code in #{decl.owner} or a related module refers to names it computes" if uncertain?(decl)
       return "both #{decl.owner} and what includes it have #{old}, and they may be the same variable" if two_sided?(decl)
@@ -296,6 +297,18 @@ module Declscope
     end
 
     private
+
+    # The line of a symbol or string that has the name and is not known to refer to a declaration.
+    def literal_line(file, name)
+      known, word = mentions(name), /(?<![\w@$])#{Regexp.escape(name)}(?!\w)/
+      found = Prism.parse(file.content).value.breadth_first_search do |node|
+        case node
+        when Prism::SymbolNode then node.unescaped == name && !known.include?([file.path, node.value_loc&.start_offset])
+        when Prism::StringNode then node.unescaped.scrub.match?(word)
+        end
+      end
+      found&.location&.start_line
+    end
 
     # Another declaration of the name that may meet this one in an object: in a related module, or
     # with either in a mixin that only unknown code includes.
