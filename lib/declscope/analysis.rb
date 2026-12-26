@@ -139,7 +139,7 @@ module Declscope
     # What a rename cannot check: code outside the project that shares an instance with the declaration.
     def rename_caution(site, name)
       decl = site.decl
-      outside = @index.unknown_ancestors(decl).compact.sort
+      outside = foreign(@index.unknown_ancestors(decl).compact.sort, [decl.name, name])
       outside << "what includes #{decl.owner}" if @index.unknown_host?(decl)
       outside.concat(extensions(decl))
       "#{outside.join(', ')} may also define or use #{decl.name} or #{name}" if outside.any?
@@ -159,6 +159,29 @@ module Declscope
     end
 
     private
+
+    # The ancestors outside the project whose code has one of the names, with the place, or is not installed.
+    def foreign(ancestors, names)
+      word, places, read = /(?<![\w@$])#{Regexp.union(names)}(?![\w?!])/n, {}, Set.new
+      outermost = ancestors.to_h { |path| [path, path[/\w+/]] }
+      unless ancestors.empty?
+        Packs.installed(Packs.gems(@project.root).values.compact).each do |path|
+          next if path.match?(Packs::CARRIERS)
+
+          text = File.binread(path)
+          defined = outermost.values.uniq.select { |mod| text.include?(mod) && text.match?(/^[ \t]*(?:class|module)[ \t]+(?:::)?#{mod}\b/n) }
+          read.merge(defined)
+          offset = text.index(word) if defined.any? { |mod| !places.key?(mod) }
+          defined.each { |mod| places[mod] ||= "#{path}:#{text[0, offset].count("\n") + 1}" } if offset
+        end
+      end
+      outermost.filter_map do |path, mod|
+        next "#{path} (#{places[mod]})" if places[mod]
+
+        core = Object.const_get(path) if Object.const_defined?(path) && Object.const_source_location(path) == []
+        path unless core ? names.none? { |name| core.method_defined?(name) || core.private_method_defined?(name) } : read.include?(mod)
+      end
+    end
 
     # The gems with a file that has both the name and the outermost module of the declaration.
     def extensions(decl)
