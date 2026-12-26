@@ -306,7 +306,7 @@ module Declscope
     def link(table, key, target) = (table[key] ||= []) << target
 
     # Then a concern extends what takes it with its ClassMethods, and its hook runs.
-    def mix(owner, relation, mod, seen = Set[mod])
+    def mix(owner, relation, mod, seen = Set[[relation, mod]])
       table = %i[prepend extend_first].include?(relation) ? @links.prepends : @links.includes
       onto = %i[include prepend].include?(relation) ? :instance : :singleton
       link(table, [owner, onto], [mod, :instance])
@@ -314,7 +314,7 @@ module Declscope
         link(@links.includes, [owner, :singleton], [class_methods, :instance])
       end
       @deferred.fetch([mod, HOOKS[relation]], nil)&.each do |further, target|
-        mix(owner, further, target, seen) if seen.add?(target)
+        mix(owner, further, target, seen) if seen.add?([further, target])
       end
     end
 

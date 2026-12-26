@@ -222,6 +222,36 @@ class IndexTest < Minitest::Test
     compare_with_ruby(concern + source, %w[Level Silence Logger], "Logger" => %w[level])
   end
 
+  def test_modules_that_mix_themselves_in
+    source = <<~'RUBY'
+      module Tone
+        def self.included(base)
+          base.extend self
+        end
+        private def tone = 1
+      end
+      class Horn
+        include Tone
+        def self.build = tone
+        def call = tone
+      end
+      module Mute
+        private def mute = 1
+        Horn.prepend(self)
+        Horn.singleton_class.include(self)
+      end
+      class Horn
+        def quiet = mute
+        def self.quiet = mute
+      end
+    RUBY
+    build(source)
+    compare_with_ruby(source, %w[Tone Mute Horn], "Horn" => %w[tone mute])
+    assert_includes callers("Tone", "tone"), "Horn"
+    assert_equal [%w[Horn singleton], %w[Mute instance], %w[Tone instance]],
+                 @index.chain("Horn", :singleton).first(3).map { |name, level| [name, level.to_s] }
+  end
+
   def test_mixins_that_hooks_add
     source = <<~'RUBY'
       module Level; private def level = 1; end
