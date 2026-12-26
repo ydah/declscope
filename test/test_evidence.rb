@@ -28,7 +28,7 @@ class EvidenceTest < Minitest::Test
       write("tmp/declscope/trace.json", "[]")
       _, err, result = Open3.capture3({ "DECLSCOPE_SERVER" => "0" }, RbConfig.ruby, EXE, chdir: @root)
       assert_equal 1, result.exitstatus
-      assert_match(/trace\.json: expected a JSON object/, err)
+      assert_match(/trace\.json: not a record/, err)
     end
   end
 
@@ -171,7 +171,7 @@ class EvidenceTest < Minitest::Test
       FileUtils.mkdir_p(records)
       { "10" => ["new", 2], "9" => ["old", 1] }.each do |pid, (digest, line)|
         path = File.join(records, "trace-#{pid}.json")
-        File.write(path, JSON.generate(files: { "b.rb" => digest }, calls: [["b.rb", line, "A", "secret", "instance"]]))
+        File.write(path, JSON.generate(version: 1, files: { "b.rb" => digest }, calls: [["b.rb", line, "A", "secret", "instance"]]))
         File.utime(Time.at(line), Time.at(line), path)
       end
       cli(0, "trace", "merge")
@@ -179,6 +179,11 @@ class EvidenceTest < Minitest::Test
 
       File.write(File.join(records, "trace-11.json"), '{"files":')
       assert_match(/\Adeclscope: .*trace-11.json: /, cli(1, "trace", "merge"))
+
+      ['{"version":1}', '{"version":2,"files":{},"calls":[]}', "[]"].each do |record|
+        write("tmp/declscope/trace.json", record)
+        assert_match(/\Adeclscope: .*trace.json: not a record/, cli(1))
+      end
     end
   end
 

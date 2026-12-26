@@ -111,7 +111,7 @@ module Declscope
       paths = Dir[File.join(dir, "trace-*.json")].sort_by { |path| [File.mtime(path), path] }
       raise Error, "no records of a trace in #{dir}" if paths.empty?
 
-      records = paths.map { |path| Evidence.read(path) }
+      records = paths.map { |path| Evidence.read(path, "calls" => Array) }
       files = records.each_with_object({}) { |record, all| all.merge!(record.fetch("files")) }
       calls = records.flat_map do |record|
         record.fetch("calls").select { |path, *| record.fetch("files")[path] == files[path] }

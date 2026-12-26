@@ -15,17 +15,20 @@ module Declscope
     attr_reader :snapshot, :trace
 
     def self.load(root)
-      snapshot, trace = [SNAPSHOT, TRACE].map { |path| read(File.join(root, path)) }
+      snapshot = read(File.join(root, SNAPSHOT), "modules" => Hash)
+      trace = read(File.join(root, TRACE), "calls" => Array)
       new(snapshot, trace) if snapshot || trace
     end
 
-    def self.read(path)
+    # shape: what the record holds besides the digests of files.
+    def self.read(path, shape)
       @read ||= {}
       return unless File.file?(path)
 
       key = [path, File.mtime(path), File.size(path)]
       @read[key] ||= JSON.parse(File.read(path)).tap do |record|
-        raise Error, "#{path}: expected a JSON object" unless record.is_a?(Hash)
+        valid = record.is_a?(Hash) && record["version"] == 1 && { "files" => Hash, **shape }.all? { |key, type| record[key].is_a?(type) }
+        raise Error, "#{path}: not a record that this version of declscope reads, so record it again" unless valid
       end
     rescue JSON::ParserError => e
       raise Error, "#{path}: #{e.message}"
