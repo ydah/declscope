@@ -135,6 +135,8 @@ finding has one. On 2026-12-25 a run with text output took 3.5 s on Rails, 4.8 s
 `declscope dead` also reads the installed gems of the lockfile and the standard library. On
 2026-12-25 a run took 3.4 s of CPU time on Mastodon, where that is 10,478 files, and 0.3 s
 on the racc gem. Before each file was searched only for the names in question, it took 10.2 s and 0.9 s.
+On 2026-12-26 four processes began to share this work. Beyond an ordinary analysis, `dead` then took 0.6 s
+instead of 1.0 s on Mastodon and 2.1 s instead of 3.4 s on Discourse.
 
 On 2026-12-23, reading and parsing Discourse took 5.3 s with one process, 3.7 s with two, 2.6 s
 with four and 1.9 s with eight.

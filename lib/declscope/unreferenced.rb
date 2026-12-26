@@ -2,6 +2,7 @@
 
 require "set"
 require_relative "packs"
+require_relative "readers"
 require_relative "rule"
 
 module Declscope
@@ -79,13 +80,14 @@ module Declscope
       old, known = @mentioned
       old, known = Set.new, {} unless old&.intersect?(names)
       all, further = Words.new(old | names), Words.new(names - old)
+      stale = old.superset?(names) ? sources.reject { |file| known.key?(file) } : sources
+      fresh = Readers.share(stale, Readers.count(stale.sum { |file| file.content.bytesize })) do |files|
+        files.map { |file| (known.key?(file) ? further : all).dup.tap { |words| words.read(file.content) } }
+      end
+      fresh = stale.zip(fresh.flatten(1)).to_h.compare_by_identity
       read = sources.each_with_object({}.compare_by_identity) do |file, words|
-        own = known[file]
-        next words[file] = own if own && old.superset?(names)
-
-        more = (own ? further : all).dup
-        more.read(file.content)
-        words[file] = own ? all.dup.tap { |sum| [own, more].each { |part| sum.add(part) } } : more
+        own, more = known[file], fresh[file]
+        words[file] = own && more ? all.dup.tap { |sum| [own, more].each { |part| sum.add(part) } } : own || more
       end
       @mentioned = [old | names, read]
       read.each_value.with_object(Words.new(names)) { |own, words| words.add(own) }
@@ -97,7 +99,16 @@ module Declscope
       return @installed.last if @installed&.first == directories && @installed[1].superset?(names)
 
       words, modules = Words.new(names), Set.new
-      Packs.installed(directories).each do |path|
+      Readers.share(Packs.installed(directories)) { |paths| survey(paths, names) }.each do |more, others|
+        words.add(more)
+        modules.merge(others)
+      end
+      @installed = [directories, names, [words, modules]]
+      @installed.last
+    end
+
+    def self.survey(paths, names)
+      paths.each_with_object([Words.new(names), Set.new]) do |path, (words, modules)|
         text = File.binread(path)
         words.read(text)
         next if path.match?(Packs::CARRIERS)
@@ -108,9 +119,8 @@ module Declscope
           modules.merge(name.split("::")) if text[line...keyword].strip.empty?
         end
       end
-      @installed = [directories, names, [words, modules]]
-      @installed.last
     end
+    private_class_method :survey
 
     # Declarations left out because gems that cannot be read may use them.
     attr_reader :unknown
