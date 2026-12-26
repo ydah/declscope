@@ -188,6 +188,14 @@ class RenameTest < Minitest::Test
     refused.call("work", "tidy", "puts a.work + 1")
   end
 
+  def test_classes_whose_parent_only_an_extension_shows
+    files = { "a.rb" => "class Plain\n  def connect = blocking\n  private def blocking = 1\nend\n",
+              "b.rb" => "class Datagram\n  private def blocking = 2\nend\n" }
+    assert_kind_of Hash, rename("blocking", "waiting", files)
+    extension = "plain = rb_define_class(\"Plain\", rb_cObject);\nrb_define_class(\"Datagram\", plain);\n"
+    assert_match(/Datagram defines it too/, rename("blocking", "waiting", files.merge("e.c" => extension)))
+  end
+
   def test_a_name_that_an_ancestor_outside_the_project_has_comes_with_a_warning
     Dir.mktmpdir do |root|
       caution = lambda do |parent, name = "@program_name"|
