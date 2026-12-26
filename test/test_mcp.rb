@@ -58,6 +58,10 @@ class MCPTest < Minitest::Test
       File.write(File.join(root, "a.rb"), "class A\n  private def work = 1\n  def run = [#{(["work"] * 190).join(", ")}]\nend\n")
       listed = ->(name) { call.call(name, { path: "a.rb", line: 2 }).then { |d| [d["uses"].size, d["uses"].count { |u| !u["admitted"] }, d["moreUses"]] } }
       assert_equal [[20, 20, 200], [200, 30, 20]], [listed.call("scope_of"), listed.call("uses_of")]
+      File.write(File.join(root, "d.rb"), "")
+      File.chmod(0, File.join(root, "d.rb"))
+      denied = client.call_tool(name: "contract", arguments: { path: "a.rb" }).dig("result", "content", 0, "text")
+      assert_match(/\APermission denied: .*d\.rb\z/, denied) unless Process.uid.zero?
     ensure
       transport&.close
     end
