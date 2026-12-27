@@ -5,6 +5,7 @@ require "tmpdir"
 require "fileutils"
 require "minitest/mock"
 require "declscope"
+require "declscope/query"
 
 class AnalysisTest < Minitest::Test
   def analyze(files)
@@ -208,6 +209,16 @@ class AnalysisTest < Minitest::Test
     assert_equal 1, count.("", "2", "  def reset = @x = nil")
     assert_equal 1, analyze("a.rb" => "class A\n  attr_accessor :x\n  def initialize = @x = 1\nend", "b.rb" => "class B < A\n  def x = @x || 2\nend").size
     assert_equal 1, analyze("a.rb" => format(base, ""), "b.rb" => "class B < A\n  def other = @x\nend").size
+  end
+
+  def test_the_directive_for_a_class_that_may_use_a_declaration
+    Dir.mktmpdir do |root|
+      File.write(File.join(root, "a.rb"), "class A\n  def get = @x ||= 1\nend\n")
+      File.write(File.join(root, "b.rb"), "class B < A\nend\n")
+      query = Declscope::Query.new(Declscope::Analysis.new(Declscope::Project.new(root: File.realpath(root))))
+      answer = query.can_use(query.named('A#@x'), "b.rb")
+      assert_equal ["descendants", "# declscope:shared(descendants)"], answer.values_at(:relation, :directive)
+    end
   end
 
   def test_executables_without_an_extension

@@ -101,11 +101,11 @@ module Declscope
       file = source(path)
       raise ArgumentError, "#{path} is not a source of this project" unless file
 
-      owners = sites_in(path).map { |s| s.decl.owner }.uniq
+      owners = sites_in(path).map { |s| s.decl.owner } | file.facts.modules.map(&:first)
       owners = ["Object"] if owners.empty?
       use = owners.map do |owner|
         UseSite.new(site.decl.kind, owner, site.decl.name, site.decl.level, file, site.decl.location, nil, STATIC)
-      end.max_by { |u| site.admits?(u) ? 1 : 0 }
+      end.max_by { |u| [site.admits?(u) ? 1 : 0, %w[ancestors descendants].index(relation(site.access(u))) || -1] }
       access = site.access(use)
       allowed = site.scope.admits?(access)
       needs = allowed ? site.scope : Scope.narrowest(site.line_accesses + site.nameable([access]),
