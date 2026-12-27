@@ -316,9 +316,26 @@ module Declscope
       results.each { |d| targets.fetch(by_file.fetch(d.path)) << d.key if d.key }
       packages = by_file.keys.map { |path| File.dirname(path) }.uniq
       others = @project.sources.reject { |file| by_file.key?(file.path) }.to_set { |file| [file.directory, file.namespace] }
+      earlier = targets.to_h { |path, _| [path, recorded(path)] }
       Baseline.write(targets, packages, others:, merge: @merge, prune: @prune, shrink: @shrink)
-      targets.each { |path, keys| puts @prune ? "Pruned #{path}" : "Recorded #{Declscope.count(keys.uniq.size, "entry", "entries")} in #{path}" }
+      targets.each do |path, keys|
+        left = recorded(path)
+        dropped = Declscope.count((earlier[path] - left).size, "entry", "entries")
+        next puts "Dropped #{dropped} from #{path}, #{left.size} left" if @prune
+
+        puts "Recorded #{Declscope.count(keys.uniq.size, "entry", "entries")} in #{path}"
+        next if (earlier[path] - left).empty?
+
+        puts "Dropped #{dropped} that it had#{"; --merge keeps those of files outside the run" if others.any? && !@merge}"
+      end
       0
+    end
+
+    # A file to replace may be anything, such as a baseline with a conflict of git.
+    def recorded(path)
+      Baseline.load(path)
+    rescue ArgumentError
+      []
     end
 
     def apply(results)

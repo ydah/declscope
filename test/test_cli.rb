@@ -200,6 +200,20 @@ class CLITest < Minitest::Test
     assert_includes cli(2, "baseline", "--since", "HEAD"), "invalid option: --since"
   end
 
+  def test_baseline_says_what_it_drops
+    write("c.rb", "class C; private def idle = 1; end")
+    write("d.rb", "class D < C; def run = idle; end")
+    path = File.join(File.realpath(@dir), ".declscope-baseline.yaml")
+    assert_equal "Recorded 2 entries in #{path}\n", cli(0, "baseline")
+    assert_equal "Recorded 1 entry in #{path}\n", cli(0, "baseline", "--merge", "c.rb")
+    assert_equal "Recorded 1 entry in #{path}\nDropped 1 entry that it had; --merge keeps those of files outside the run\n",
+                 cli(0, "baseline", "c.rb")
+    write("d.rb", "class D; end")
+    assert_equal "Dropped 1 entry from #{path}, 0 left\n", cli(0, "baseline", "--prune")
+    write(".declscope-baseline.yaml", "<<<<<<< ours\n")
+    assert_equal "Recorded 1 entry in #{path}\n", cli(0, "baseline")
+  end
+
   def test_subdirectory_does_not_replace_root_baseline
     write("Gemfile", "")
     write(".declscope-baseline.yaml", "packages: {}\n")
