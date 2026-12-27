@@ -207,6 +207,8 @@ class AnalysisTest < Minitest::Test
     assert_equal 1, count.("", "super", "")
     assert_equal 1, count.("  def reset = @x = nil", "2", "")
     assert_equal 1, count.("", "2", "  def reset = @x = nil")
+    assert_equal 1, count.("  delegate :size, to: :@x", "2", "")
+    assert_equal 1, count.("  def self.peek(other) = other.instance_variable_get(:@x)", "2", "")
     assert_equal 1, analyze("a.rb" => "class A\n  attr_accessor :x\n  def initialize = @x = 1\nend", "b.rb" => "class B < A\n  def x = @x || 2\nend").size
     assert_equal 1, analyze("a.rb" => format(base, ""), "b.rb" => "class B < A\n  def other = @x\nend").size
   end

@@ -72,8 +72,8 @@ module Declscope
 
     # The name and level of the one method around every use of an instance variable, unless it calls super.
     def only_method(variable)
-      uses = facts.references.select { |ref| ref.kind == :ivar && ref.name == variable }
-      return if uses.empty?
+      uses = facts.references.select { |ref| ref.name == variable }
+      return if uses.empty? || facts.possible.include?(variable)
 
       offsets = uses.flat_map { |ref| ref.positions.each_slice(4).map(&:first) }
       @methods ||= facts.members.each_value.flat_map do |events|
