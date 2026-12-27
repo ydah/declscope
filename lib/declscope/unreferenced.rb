@@ -116,10 +116,17 @@ module Declscope
         text.scan(READER) { |(list)| list.scan(/\w+/) { |name| words.counts["@#{name}"] += 1 if names.include?("@#{name}") } }
         next if path.match?(Packs::CARRIERS)
 
+        # The indentation tells what a module is in. Each is known by the ends of its full name.
+        around = []
         text.scan(MODULE) do |(name)|
           keyword = $~.begin(0)
           line = keyword.zero? ? 0 : (text.rindex("\n", keyword - 1) || -1) + 1
-          modules.merge(name.split("::")) if text[line...keyword].strip.empty?
+          next unless text[line...keyword].strip.empty?
+
+          around.pop while around.any? && around.last.first >= keyword - line
+          around << [keyword - line, *name.split("::").reject(&:empty?)]
+          path = around.flat_map { |_, *names| names }
+          path.each_index { |at| modules << path[at..].join("::") }
         end
       end
     end
@@ -219,7 +226,7 @@ module Declscope
     end
 
     # Whether the module is among those of the gems and the standard library, or part of Ruby.
-    def read?(path, modules) = path.scan(/\w+/).all? { |name| modules.include?(name) } || Object.const_defined?(path.delete_prefix("::"))
+    def read?(path, modules) = modules.include?(path = path.delete_prefix("::")) || Object.const_defined?(path)
 
     # Whether the declaring module or an ancestor may also be defined outside the project.
     def reopens?(decl, modules)

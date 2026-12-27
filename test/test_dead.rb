@@ -134,12 +134,34 @@ class DeadTest < Minitest::Test
     assert_match(/left out 1 declaration that/, err)
   end
 
+  def test_a_private_method_that_a_subclass_makes_public
+    { "public(*Card.private_instance_methods(false))" => 0, "public(*%i[total])" => 1 }.each do |code, count|
+      found, = dead("card.rb" => "class Card\n  private def title = 1\nend\n", "gold.rb" => <<~CODE)
+        class Gold < Card
+          #{code}
+          def self.show = new.title
+        end
+      CODE
+      assert_equal count, found.size, code
+    end
+  end
+
+  def test_a_variable_of_the_class_that_takes_a_concern
+    code = "module Audited\n  included do\n    @level = 1\n  end\n" \
+           "  class_methods do\n    def level = @level\n    def level_is(value) = @level = value\n  end\nend\n"
+    assert_empty dead("audited.rb" => code, "book.rb" => "class Book\n  include Audited\nend\n").first
+  end
+
   def test_gems_that_cannot_be_read
     found, err = dead("Gemfile.lock" => "GEM\n  specs:\n    odd_vendor (9.9)\n", "app.rb" => <<~CODE)
       module OddVendor
         class CLI
           private def print_odd_banner = 1
         end
+      end
+
+      class Export < Net::OptionParser
+        private def odd_data = 1
       end
 
       class OddFailure < StandardError
@@ -154,7 +176,7 @@ class DeadTest < Minitest::Test
       end
     CODE
     assert_equal ["method OddFailure#forgotten_reason"], found
-    assert_match(/left out 1 declaration that/, err)
+    assert_match(/left out 2 declarations that/, err)
     refute_match(/without a Gemfile.lock/, err)
   end
 

@@ -333,7 +333,7 @@ module Declscope
 
       def variable_write(node, kind, level)
         location = node.respond_to?(:name_loc) ? node.name_loc : node.location
-        declare(kind, node.name, level, :private, location, node.location) unless @unknown || (@bound && kind == :constant)
+        declare(kind, node.name, level, :private, location, node.location) unless @unknown || (@bound && kind == :constant) || includers?(kind, level)
         use(kind, node.name, location, level, WRITES.include?(node.type) ? :write : nil)
         visit(node.value) if node.respond_to?(:value)
       end
@@ -442,10 +442,13 @@ module Declscope
         name = name.is_a?(Symbol) ? name.name : -name
         # A constant is looked up in the modules around it, whatever self is. Code outside them cannot
         # reach a private one, and tests have many such blocks.
-        return @facts.possible_use(name) if @unknown && (kind != :constant || @nesting.empty?)
+        return @facts.possible_use(name) if (@unknown && (kind != :constant || @nesting.empty?)) || includers?(kind, level)
 
         @facts.use(kind, @owner, name, level, via, kind == :constant ? @nesting : nil, location)
       end
+
+      # Whether the variable is one of the module that takes the mixin, which its ClassMethods may read.
+      def includers?(kind, level) = @included && kind == :ivar && level == :singleton
 
       def local_call(node, args)
         via = if @included then :included
@@ -614,6 +617,8 @@ module Declscope
         value = name == "module_function" ? :public : name.split("_").first.to_sym
         call = Location.from(node.location) if level == :constant
         args = args.map { |arg| arg.is_a?(Prism::SplatNode) && arg.expression || arg }
+        # public(*Report.private_instance_methods), for one.
+        @facts.dynamic_use(@owner, :visibility) if value == :public && node.arguments.arguments.zip(args).any? { |arg, list| arg != list && !list.is_a?(Prism::ArrayNode) }
         args.flat_map { |arg| arg.is_a?(Prism::ArrayNode) ? arg.elements : [arg] }.each do |arg|
           case arg
           when Prism::DefNode then visit_def_node(arg, value, node.location)

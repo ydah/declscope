@@ -158,7 +158,13 @@ module Declscope
     def dynamic?(owner) = %i[all method public_method ivar cvar constant].any? { |kind| @dynamic.key?([owner, kind]) }
 
     def uncertain?(decl)
-      @possible.key?(decl.name) || (decl.visibility != :private && @called.key?(decl.name)) || computed?(decl)
+      @possible.key?(decl.name) || (@called.key?(decl.name) && open?(decl)) || computed?(decl)
+    end
+
+    # Whether a call on some object may reach it, as it is not private or a related module makes methods public
+    # whose names it computes.
+    def open?(decl)
+      decl.visibility != :private || (decl.kind == :method && @resolver.related(decl).any? { |owner, _| @dynamic.key?([owner, :visibility]) })
     end
 
     # Whether code in the declaring module or a related one builds names at run time.
@@ -248,11 +254,12 @@ module Declscope
 
     # The places that have the name in a way that syntax cannot resolve.
     def suspects(decl)
+      open = open?(decl)
       Enumerator.new do |places|
         @files.each_value do |file|
-          next unless file.facts.possible.include?(decl.name)
+          next unless file.facts.possible.include?(decl.name) || (open && file.facts.called.key?(decl.name))
 
-          lines = literal_lines(file, decl.name)
+          lines = literal_lines(file, decl.name, open)
           lines.empty? ? places << file.path : lines.each { |line| places << "#{file.path}:#{line}" }
         end
         @excluded.each { |path, names| places << path if names.include?(decl.name) }
@@ -375,13 +382,13 @@ module Declscope
     end
 
     # The lines that have the name and are not known to refer to a declaration.
-    def literal_lines(file, name)
+    def literal_lines(file, name, open)
       known, word = mentions(name), /(?<![\w@$])#{Regexp.escape(name)}(?!\w)/
       named, worded = [], []
       Prism.parse(file.content).value.breadth_first_search do |node|
         case node
         when Prism::CallNode
-          named << node if node.receiver.nil? && node.name.name == name && !known.include?([file.path, node.message_loc&.start_offset])
+          named << node if (open || node.receiver.nil?) && node.name.name == name && !known.include?([file.path, node.message_loc&.start_offset])
         when Prism::DefNode, Prism::InstanceVariableWriteNode
           named << node if node.name.name == name && !known.include?([file.path, node.name_loc.start_offset])
         when Prism::InstanceVariableReadNode
