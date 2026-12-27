@@ -61,6 +61,20 @@ class CLITest < Minitest::Test
     cli(2, "rename", "a.rb:9", "job")
   end
 
+  def test_a_forced_rename_lists_what_to_check
+    write("c.rb", "it 'shows work in progress'\nx.send(:work)\nrun %i[rest\nwork]\n")
+    write("d.erb", "<%= work %>")
+    refused = cli(2, "rename", "A#work", "task")
+    assert_includes refused, "c.rb:2 may also refer to it in a way that syntax cannot resolve. With --force"
+    listed = cli(0, "rename", "A#work", "task", "--force")
+    assert_includes listed, "these may also refer to work:\n  c.rb:2\n  c.rb:4\n  d.erb\n"
+    assert_includes listed, "Renamed method A#work to task at 2 places in 2 files\n"
+    write("e.rb", "class E < A; def go(name) = send(name); end")
+    assert_includes cli(2, "rename", "A#task", "job"), "names it computes. With --force"
+    assert_includes cli(0, "rename", "A#task", "job", "--force"), "code in A or a related module refers to names it computes"
+    assert_includes cli(2, "rename", "A#job", "run", "--force"), "B already has run"
+  end
+
   def test_failure_codes
     cli(2, "--diff")
     cli(2, "--format", "xml")

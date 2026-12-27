@@ -188,8 +188,17 @@ module Declscope
 
       site = sites.first
       label = site.label
-      edits = analysis.rename(site, name)
+      begin
+        edits = analysis.rename(site, name, force: @force)
+      rescue Analysis::Doubt => e
+        raise ArgumentError, "#{e.message}. With --force, rename the uses that are certain and list what to check"
+      end
       caution = analysis.rename_caution(site, name)
+      if @force
+        places = analysis.index.suspects(site.decl).map { |place| "  #{place}" }
+        $stderr.puts "declscope: these may also refer to #{site.decl.name}:", places if places.any?
+        $stderr.puts "declscope: code in #{site.decl.owner} or a related module refers to names it computes" if analysis.index.computed?(site.decl)
+      end
       $stderr.puts "declscope: #{caution}" if caution
       if @diff
         edits.group_by(&:file).each { |file, group| print Fix.diff(file, group) }
@@ -262,6 +271,7 @@ module Declscope
         opts.on("--[no-]test", "Include tests (default on)") { |v| @tests = v }
         if @command == "rename"
           opts.on("--diff", "Preview without writing") { @diff = true }
+          opts.on("--force", "Rename even if other code may refer to it, and list that code") { @force = true }
         elsif %w[snapshot trace].include?(@command)
           opts.on("-o PATH", "Write to PATH") { |v| @output = v }
         elsif @command == "baseline"

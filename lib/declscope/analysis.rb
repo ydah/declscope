@@ -120,16 +120,20 @@ module Declscope
     # The tokens that can name each kind. Keywords have their own.
     NAMES = { method: %i[IDENTIFIER METHOD_NAME], ivar: [:INSTANCE_VARIABLE], cvar: [:CLASS_VARIABLE], constant: [:CONSTANT] }.freeze
     private_constant :NAMES
+    # Other code may refer to a declaration to rename.
+    Doubt = Class.new(ArgumentError)
 
     # Edits that give a private declaration another name everywhere. Raises ArgumentError when they
-    # could miss a reference or change what other code refers to.
-    def rename(site, name)
+    # could miss a reference or change what other code refers to. force: even if it could miss one.
+    def rename(site, name, force: false)
       decl = site.decl
       refuse = ->(reason) { raise ArgumentError, "cannot rename #{site.label} to #{name}: #{reason}" }
       refuse.call("it is #{decl.visibility}, so any code may use it") unless decl.visibility == :private
       token, *rest = Prism.lex(name).value.map { |item, _| item.type }
       refuse.call("that is not a name for this kind of declaration") unless rest == [:EOF] && NAMES.fetch(decl.kind).include?(token)
       refuse.call("tests used it where syntax shows no use") unless site.uses.all?(&:static?)
+      reason = @index.rename_doubt(decl) unless force
+      raise Doubt, "cannot rename #{site.label} to #{name}: #{reason}" if reason
       reason = @index.rename_obstacle(decl, name)
       refuse.call(reason) if reason
 

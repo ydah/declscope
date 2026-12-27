@@ -19,6 +19,8 @@ module Declscope
       EVALS = %i[eval class_eval module_eval instance_eval].freeze
       # What a declaration may be called. Most strings are prose, which a large project has too much of to keep.
       NAME = /\A(?:@{0,2}(?:[a-zA-Z_]|[^\x00-\x7F])(?:\w|[^\x00-\x7F])*[!?=]?|[^\w\s]{1,3})\z/
+      # A name in a string whose text may be code: :name, .name, #name, @name or Name::Name.
+      MENTION = /(?:\W[#:]|\.)([a-z_]\w*[!?]?)|(@{1,2}[a-z_]\w*)|::([A-Z]\w*)/
 
       def initialize(facts, file)
         @facts = facts
@@ -256,7 +258,7 @@ module Declscope
         @facts.possible_use(text) if text.match?(NAME)
         return unless text.match?(/[#.@:]/)
 
-        text.scan(/(?:\W[#:]|\.)([a-z_]\w*[!?]?)|(@{1,2}[a-z_]\w*)|::([A-Z]\w*)/) { |names| @facts.possible_use(names.compact.first) }
+        text.scan(MENTION) { |names| @facts.possible_use(names.compact.first) }
       end
 
       def visit_constant_read_node(node)

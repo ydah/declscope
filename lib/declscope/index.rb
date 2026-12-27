@@ -158,7 +158,11 @@ module Declscope
     def dynamic?(owner) = %i[all method public_method ivar cvar constant].any? { |kind| @dynamic.key?([owner, kind]) }
 
     def uncertain?(decl)
-      return true if @possible.key?(decl.name) || (decl.visibility != :private && @called.key?(decl.name))
+      @possible.key?(decl.name) || (decl.visibility != :private && @called.key?(decl.name)) || computed?(decl)
+    end
+
+    # Whether code in the declaring module or a related one builds names at run time.
+    def computed?(decl)
       return false if @dynamic.empty?
 
       kinds = [:all, decl.kind]
@@ -234,15 +238,32 @@ module Declscope
       end
     end
 
+    # Why syntax cannot tell whether other code refers to the declaration.
+    def rename_doubt(decl)
+      place = suspects(decl).first
+      return "#{place} may also refer to it in a way that syntax cannot resolve" if place
+
+      "code in #{decl.owner} or a related module refers to names it computes" if computed?(decl)
+    end
+
+    # The places that have the name in a way that syntax cannot resolve.
+    def suspects(decl)
+      Enumerator.new do |places|
+        @files.each_value do |file|
+          next unless file.facts.possible.include?(decl.name)
+
+          lines = literal_lines(file, decl.name)
+          lines.empty? ? places << file.path : lines.each { |line| places << "#{file.path}:#{line}" }
+        end
+        @excluded.each { |path, names| places << path if names.include?(decl.name) }
+      end
+    end
+
     # Why giving the declaration another name could miss a reference or change what other code
     # refers to, or nil. Unlike renamable? it looks only at code that the declaration can reach.
     def rename_obstacle(decl, new_name)
       old = decl.name
       related = @resolver.related(decl)
-      file = @files.each_value.find { |other| other.facts.possible.include?(old) }
-      mention = file ? [file.path, literal_line(file, old)].compact.join(":") : @excluded.find { |_, names| names.include?(old) }&.first
-      return "#{mention} may also refer to it in a way that syntax cannot resolve" if mention
-      return "code in #{decl.owner} or a related module refers to names it computes" if uncertain?(decl)
       return "both #{decl.owner} and what includes it have #{old}, and they may be the same variable" if two_sided?(decl)
       return "Ruby defines #{old} for every object, and a call may mean either" if builtin?(decl)
       return "it is a class or module" if decl.kind == :constant && @modules.key?([decl.owner, old].reject(&:empty?).join("::"))
@@ -353,16 +374,24 @@ module Declscope
       @resolver.related(decl).find { |key| key != [decl.owner, decl.level] && @member_paths.key?([*key, decl.name]) }&.first
     end
 
-    # The line of a symbol or string that has the name and is not known to refer to a declaration.
-    def literal_line(file, name)
+    # The lines of the symbols and strings that have the name and are not known to refer to a declaration.
+    def literal_lines(file, name)
       known, word = mentions(name), /(?<![\w@$])#{Regexp.escape(name)}(?!\w)/
-      found = Prism.parse(file.content).value.breadth_first_search do |node|
+      named, worded = [], []
+      Prism.parse(file.content).value.breadth_first_search do |node|
         case node
-        when Prism::SymbolNode then node.unescaped == name && !known.include?([file.path, node.value_loc&.start_offset])
-        when Prism::StringNode then node.unescaped.scrub.match?(word)
+        when Prism::SymbolNode
+          named << node if node.unescaped == name && !known.include?([file.path, node.value_loc&.start_offset])
+        when Prism::StringNode
+          text = node.unescaped.scrub
+          if text == name || text.scan(Collector::MENTION).any? { |found| found.include?(name) } then named << node
+          elsif text.match?(word) then worded << node
+          end
         end
+        false
       end
-      found&.location&.start_line
+      # Only in a string that runs as code does every word count.
+      (named.empty? ? worded : named).map { |node| node.location.start_line }.uniq.sort
     end
 
     # Whether the use may run on an object of any class: nothing sets a variable where it is read, or
