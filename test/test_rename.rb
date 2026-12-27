@@ -155,7 +155,7 @@ class RenameTest < Minitest::Test
   def test_a_variable_in_a_method_defined_on_an_unknown_class_is_not_renamed
     ["module Part\n  def build = define_method(:go) { @seen }\nend\n", "A.define_method(:go) { @seen }\n"].each do |code|
       files = { "a.rb" => "class A\n  def initialize = @seen = 1\nend\n", "b.rb" => code }
-      assert_match(/b.rb may also refer to it/, rename("@seen", "@count", files), code)
+      assert_match(/b.rb:\d may also refer to it/, rename("@seen", "@count", files), code)
     end
     files = { "a.rb" => "class A\n  def initialize = @seen = 1\n  def self.build = define_method(:go) { @seen }\nend\n" }
     assert_equal files.transform_values { |code| code.gsub("@seen", "@count") }, rename("@seen", "@count", files)
@@ -316,13 +316,14 @@ class RenameTest < Minitest::Test
     refused.call(/already uses arg/, "", "arg")
     refused.call(/already uses tidy/, "class B < A; def z = tidy; end")
     refused.call(/B defines it too/, "class B < A; def work(x) = 1; end")
-    refused.call(/b.rb may also refer to it/, "Class.new(A) { def work(x) = 2 }")
+    refused.call(/b.rb:1 may also refer to it/, "Class.new(A) { def work(x) = 2 }")
     refused.call(/any code may use it/, "A.class_eval do\n  def work(x) = 2\nend")
     refused.call(/defined more than once/, "A.class_eval do\n  private def work(x) = 2\nend")
-    refused.call(/b.rb may also refer to it/, "A.class_eval do |a|\n  def work(x) = 2\nend")
-    refused.call(/b.rb may also refer to it/, "a = A.new\ndef a.work(x) = 2")
-    refused.call(/b.rb may also refer to it/, "a = A.new\nclass << a\n  def work(x) = 2\nend")
+    refused.call(/b.rb:2 may also refer to it/, "A.class_eval do |a|\n  def work(x) = 2\nend")
+    refused.call(/b.rb:2 may also refer to it/, "a = A.new\ndef a.work(x) = 2")
+    refused.call(/b.rb:3 may also refer to it/, "a = A.new\nclass << a\n  def work(x) = 2\nend")
     refused.call(/defined more than once/, "class A; private def work(x) = 2; end")
+    refused.call(/b.rb:2 may also refer to it/, "class B < A\n  handle('x') { |request| work(request) }\nend")
     refused.call(/Ruby defines puts/, "", "puts")
     assert_match(/Ruby defines load for every object/, rename("load", "tidy", { "a.rb" => base.gsub("work", "load") }))
     refused.call(/any code may use it/, source: base.sub("private ", ""))

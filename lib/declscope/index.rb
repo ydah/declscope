@@ -374,12 +374,18 @@ module Declscope
       @resolver.related(decl).find { |key| key != [decl.owner, decl.level] && @member_paths.key?([*key, decl.name]) }&.first
     end
 
-    # The lines of the symbols and strings that have the name and are not known to refer to a declaration.
+    # The lines that have the name and are not known to refer to a declaration.
     def literal_lines(file, name)
       known, word = mentions(name), /(?<![\w@$])#{Regexp.escape(name)}(?!\w)/
       named, worded = [], []
       Prism.parse(file.content).value.breadth_first_search do |node|
         case node
+        when Prism::CallNode
+          named << node if node.receiver.nil? && node.name.name == name && !known.include?([file.path, node.message_loc&.start_offset])
+        when Prism::DefNode, Prism::InstanceVariableWriteNode
+          named << node if node.name.name == name && !known.include?([file.path, node.name_loc.start_offset])
+        when Prism::InstanceVariableReadNode
+          named << node if node.name.name == name && !known.include?([file.path, node.location.start_offset])
         when Prism::SymbolNode
           named << node if node.unescaped == name && !known.include?([file.path, node.value_loc&.start_offset])
         when Prism::StringNode

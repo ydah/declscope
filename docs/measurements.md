@@ -289,6 +289,11 @@ refused, and 36,676 examples ran, those of the servers included. A first run bro
 class of a gem, and `inherited` prepended one that called a private method. Both are now
 refused. `--fix` with `naming.fix` on RuboCop, Active Model and Active Support broke none.
 
+On 2026-12-27 `rename --force` was tried on `lib/` in RuboCop, with the 104 methods that it
+renames without a warning about code outside the project. The tests showed that 37 of these
+needed a change elsewhere, most often in `send`, a symbol in a table or a stub in a spec. The
+listed places had the line, or for some the file, of all 37.
+
 Of 400 private declarations drawn from each code base, with the project in memory:
 
 | Code | Can be renamed | CPU time, median | At most |
