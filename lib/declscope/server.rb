@@ -18,6 +18,8 @@ module Declscope
     end
 
     def serve(ready: nil)
+      raise Error, "server needs Unix sockets, which this Ruby does not have" unless defined?(UNIXServer)
+
       socket = Client.socket_path(@root)
       raise Error, "a server already runs for #{@root}" if running?(socket)
 

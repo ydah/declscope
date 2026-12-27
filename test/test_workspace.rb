@@ -348,6 +348,12 @@ class ServerTest < Minitest::Test
   def setup = @setting = ENV.delete("DECLSCOPE_SERVER")
   def teardown = ENV["DECLSCOPE_SERVER"] = @setting
 
+  def test_a_ruby_without_unix_sockets
+    code = 'require "socket"; %i[UNIXSocket UNIXServer].each { |name| Object.send(:remove_const, name) }; load ARGV.shift'
+    _, err, status = Open3.capture3(RbConfig.ruby, "-e", code, EXE, "server")
+    assert_equal [1, "declscope: server needs Unix sockets, which this Ruby does not have\n"], [status.exitstatus, err]
+  end
+
   def test_cli_forwards_to_a_running_server
     Dir.mktmpdir do |dir|
       root = File.realpath(dir)
