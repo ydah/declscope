@@ -194,20 +194,24 @@ module Declscope
         entry.settled = nil
         entry.result = reading.is_a?(Error) ? reading : entry.valid = Source.new(*args, reading:)
       end
-      queue.map do |job|
+      broken = []
+      files = queue.map do |job|
         result = entry(job.relative).result
         next result unless result.is_a?(Error)
         # Generators keep ERB in templates named .rb. Like other templates, they only mention names.
         next if job.relative.match?(%r{(?:\A|/)templates?/}) && job.content.include?("<%")
-        raise result unless @allow_errors
 
         case @allow_errors
+        when nil, false then broken << result.message
         when :stale then next entry(job.relative).valid
         when :package then failures[File.dirname(job.relative)] ||= result.message
         else skipped[job.relative] = result.message
         end
         nil
       end
+      raise ParseError, broken.join("\n") if broken.any?
+
+      files
     end
 
     def entry(relative) = @cache[relative] ||= Entry.new

@@ -86,7 +86,8 @@ module Declscope
       # Ruby ends quietly when the reader of standard output has gone, as in declscope | head.
       raise
     rescue Error, SystemCallError, IOError => e
-      $stderr.puts "declscope: #{Declscope.reason(e)}"
+      Declscope.reason(e).each_line(chomp: true) { |line| $stderr.puts "declscope: #{line}" }
+      $stderr.puts "declscope: pass --allow-errors to leave such files out" if e.is_a?(ParseError) && TOLERANT.include?(@command)
       1
     end
 

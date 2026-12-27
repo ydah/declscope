@@ -67,7 +67,11 @@ class CLITest < Minitest::Test
     assert_includes cli(2, "missing.rb"), "no such command, file or directory: missing.rb"
     assert_includes cli(2, "chek", "a.rb"), "no such command, file or directory: chek\nDid you mean?  check\n"
     write("bad.rb", "class (")
-    assert_includes cli(1, "a.rb"), "bad.rb"
+    write("worse.rb", "def (")
+    out = cli(1, "a.rb")
+    assert_match(/^declscope: bad\.rb:1:.*\ndeclscope: worse\.rb:1:.*\ndeclscope: pass --allow-errors/, out)
+    refute_includes cli(1, "rename", "A#work", "job"), "--allow-errors"
+    File.delete(File.join(@dir, "worse.rb"))
     out = cli(3, "--allow-errors")
     assert_includes out, "left out bad.rb:1"
     assert_includes out, "A#work"

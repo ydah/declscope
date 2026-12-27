@@ -8,6 +8,8 @@ require_relative "declscope/analysis"
 
 module Declscope
   class Error < StandardError; end
+  # Files have syntax errors. The message has a line for each.
+  class ParseError < Error; end
 
   # What went wrong, without the C function that Ruby names in system errors.
   def self.reason(error) = error.message.sub(/ @ \w+ - /, ": ")
