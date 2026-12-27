@@ -302,10 +302,6 @@ Of 400 private declarations drawn from each code base, with the project in memor
 | Rails | 99 | 175 ms | 1.3 s |
 | Discourse | 237 | 312 ms | 0.9 s |
 
-On 2026-12-27, 853 edits of real files in eleven code bases, such as a removed line, another
-superclass or an unfinished definition, gave the same findings as a full analysis each time. The
-slowest edits rename a class: 86 ms at the median in Decidim, and 301 ms at most.
-
 ## Methods to make private
 
 Checked on 2026-12-24. Every method of `lib/` that `shrink` lists was made private on a
@@ -385,6 +381,10 @@ median CPU time fell on Mastodon from 16 to 17 ms to 14 ms, on Rails from 67 to 
 61 ms, on Discourse from 130 to 165 ms to 95 to 117 ms and on GitLab from 409 to 448 ms to 358
 to 373 ms. Other commands leave it off: a single run took 18% more CPU time on Mastodon and 10%
 less on Discourse.
+
+On 2026-12-27, 853 edits of real files in eleven code bases, such as a removed line, another
+superclass or an unfinished definition, gave the same findings as a full analysis each time. The
+slowest edits rename a class: 86 ms at the median in Decidim, and 301 ms at most.
 
 ## Report accuracy
 
