@@ -6,7 +6,9 @@ computed name. Two opt-in layers add what the running program shows.
 `bundle exec declscope snapshot` loads the application in a child process and
 records each project module's ancestors and methods in
 `tmp/declscope/snapshot.json`. It requires `config/environment.rb` in the test
-environment unless `snapshot.require` lists files, and gives up after
+environment, or the main file of a gem, such as `lib/shop.rb` for `shop.gemspec`.
+To load something else, list files or features under `snapshot.require`. `lib` is
+on the load path. Code that stays unloaded is not recorded. It gives up after
 `snapshot.timeout` seconds. The application's code runs, so run it explicitly,
 for example in CI. Rails applications should do so: on Active Support and
 Active Model, 97% of the chains read from syntax match the runtime ones.
@@ -15,7 +17,7 @@ Renames become possible below gem ancestors when no ancestor defines the new nam
 
 ```yaml
 snapshot:
-  require: [] # default: config/environment.rb
+  require: [] # default: config/environment.rb or the main file of the gem
   eager_load: true
   timeout: 300
 ```

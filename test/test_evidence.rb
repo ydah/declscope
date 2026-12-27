@@ -13,7 +13,7 @@ class EvidenceTest < Minitest::Test
   def cli(status, *args)
     out, err, result = Open3.capture3({ "DECLSCOPE_SERVER" => "0" }, RbConfig.ruby, EXE, *args, chdir: @root)
     assert_equal status, result.exitstatus, "#{out}\n#{err}"
-    status == 1 ? err : out
+    [1, 2].include?(status) ? err : out
   end
 
   def findings = JSON.parse(cli(3, "--format", "json"))["findings"].map { |d| [d["declaration"], d["evidence"]] }.sort
@@ -130,6 +130,30 @@ class EvidenceTest < Minitest::Test
         write("app.rb", "#{code}\n")
         assert_match(/\Adeclscope: snapshot failed: .*#{reason}/m, cli(1, "snapshot"))
       end
+    end
+  end
+
+  def test_snapshot_finds_what_loads_a_gem
+    Dir.mktmpdir do |dir|
+      @root = File.realpath(dir)
+      FileUtils.mkdir_p(File.join(@root, "lib/odd/shop"))
+      write("Gemfile", "")
+      write("lib/odd/shop.rb", "require 'odd/shop/cart'\n")
+      write("lib/odd/shop/cart.rb", "class OddCart\n  private def total = 1\nend\n")
+      assert_match(/neither config.environment.rb nor .*snapshot\.require/, cli(2, "snapshot"))
+
+      write("odd-shop.gemspec", "")
+      assert_match(/\ARecorded 1 module /, cli(0, "snapshot"))
+      File.delete(File.join(@root, "odd-shop.gemspec"))
+      %w[odd/shop lib/odd/shop lib/odd/shop.rb].each do |name|
+        write(".declscope.yaml", "snapshot: {require: [#{name}]}")
+        assert_match(/\ARecorded 1 module /, cli(0, "snapshot"))
+      end
+
+      write(".declscope.yaml", "snapshot: {require: [lib/none.rb]}")
+      failure = cli(1, "snapshot")
+      assert_match(%r{\Adeclscope: snapshot failed: cannot load such file -- lib/none\.rb \(LoadError\)$}, failure)
+      refute_match(/probe\.rb/, failure)
     end
   end
 

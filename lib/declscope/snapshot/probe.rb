@@ -10,7 +10,12 @@ STDOUT.reopen(STDERR)
 
 begin
   root = File.join(input.fetch(:root), "")
-  input.fetch(:require).each { |path| require File.expand_path(path, root) }
+  lib = File.join(root, "lib")
+  $LOAD_PATH.unshift(lib) if File.directory?(lib) && !$LOAD_PATH.include?(lib)
+  input.fetch(:require).each do |name|
+    path = File.expand_path(name, root)
+    require(File.file?(path) || File.file?("#{path}.rb") ? path : name)
+  end
   if input[:eager_load] && defined?(Rails) && Rails.respond_to?(:application) && Rails.application
     Rails.application.eager_load!
   end
@@ -71,7 +76,8 @@ begin
   end
   answer.write(Marshal.dump("modules" => modules, "others" => others))
 rescue Exception => e
-  answer.write(Marshal.dump(e.full_message(highlight: false, order: :top).lines.first(5).join))
+  calls = Array(e.backtrace).grep_v(/\A#{Regexp.escape(__FILE__)}:/).map { |call| "  from #{call}" }
+  answer.write(Marshal.dump([e.detailed_message(highlight: false), *calls].join("\n").lines.first(5).join))
 end
 answer.close
 # What the application does at exit, such as running tests, is of no use here.

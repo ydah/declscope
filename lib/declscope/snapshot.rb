@@ -16,9 +16,14 @@ module Declscope
     def requires(root, settings)
       configured = settings.fetch("require")
       return configured unless configured.empty?
-      return ["config/environment.rb"] if File.file?(File.join(root, "config/environment.rb"))
 
-      raise ArgumentError, "snapshot.require is empty and config/environment.rb does not exist"
+      gems = Dir.children(root).sort.grep(/\.gemspec\z/) { |name| "lib/#{name.delete_suffix(".gemspec")}.rb" }
+      main = ["config/environment.rb", *gems.flat_map { |path| [path, path.tr("-", "/")] }]
+             .find { |path| File.file?(File.join(root, path)) }
+      return [main] if main
+
+      raise ArgumentError, "found neither config/environment.rb nor the main file of a gem; " \
+                           "list what loads the code under snapshot.require, such as lib/shop.rb"
     end
 
     def run(project, output: File.join(project.root, Evidence::SNAPSHOT))
