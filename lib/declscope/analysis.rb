@@ -100,14 +100,17 @@ module Declscope
         changes = Fix.changes(selected)
         return if changes.empty?
 
-        paths = unexpected(applied(changes).diagnostics, selected, changes).flat_map do |d|
-          [d.path, *d.related.map { |use| use[:path] }]
-        end.to_set
-        return if paths.empty?
+        found = unexpected(applied(changes).diagnostics, selected, changes)
+        return if found.empty?
 
-        # Give up the edits in the files that new findings name, and check the rest again.
-        suspects = selected.select { |d| d.edits.any? { |edit| paths.include?(edit.file.path) } }
-        (suspects.empty? ? selected : suspects).each { |d| d.edits = [] }
+        # Give up the edits in the files that new findings name, and check the rest again. A class of the
+        # same name in another script may be what an edit there uncovers.
+        paths = found.flat_map { |d| [d.path, *d.related.map { |use| use[:path] }] }.to_set
+        labels = found.filter_map { |d| d.subject&.label }.to_set
+        edited = selected.select { |d| d.edits.any? }
+        suspects = edited.select { |d| d.edits.any? { |edit| paths.include?(edit.file.path) } }
+        suspects = edited.select { |d| labels.include?(d.subject&.label) } if suspects.empty?
+        (suspects.empty? ? edited : suspects).each { |d| d.edits = [] }
       end
       selected.each { |d| d.edits = [] }
     rescue Error

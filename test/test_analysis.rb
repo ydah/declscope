@@ -244,6 +244,14 @@ class AnalysisTest < Minitest::Test
     assert_equal ['constant A::Low is private to namespace "low", but is used from namespace "z" (needs shared(z))'], results.map(&:message)
   end
 
+  def test_a_rename_that_uncovers_a_class_of_another_script_leaves_the_others
+    loader = "class Loader\n  def initialize = @iter = 1\n  def go = @iter\nend\n"
+    files = { ".declscope.yaml" => "rules: {naming: {qualify: always, fix: true}}", "one/run.rb" => loader, "two/walk.rb" => loader,
+              "base.rb" => "class Base\n  private def base_work = 1\nend\n", "child.rb" => "class Child < Base\n  def go = base_work\nend\n" }
+    fixable = analyze(files).select { |d| d.edits.any? }
+    assert_includes fixable.map { |d| [d.rule, d.path] }, ["boundary", "base.rb"]
+  end
+
   def test_a_fix_that_does_not_settle_leaves_the_others
     files = { "a.rb" => "class A\n  class Low\n    private def go = 1\n    def run = go\n  end\nend",
               "b.rb" => "class A\n  private_constant :Low\nend", "c.rb" => "class C\n  private def go = 1\nend",
