@@ -87,6 +87,13 @@ module Declscope
       sources.each { |file| file.match_subject(subjects) if file.test? }
     end
 
+    # Directories listed under internal that have no source, such as one with a wrong name.
+    def empty_internal
+      packages.values.flat_map { |config| config.settings["internal"] }.uniq.reject do |dir|
+        sources.any? { |file| File.join(root, file.path).start_with?(File.join(dir, "")) }
+      end
+    end
+
     def filter_warnings = packages.values.flat_map(&:filters).uniq.flat_map { |filter| filter.warnings(paths - [@explicit]) }
     def excluded_names = excluded.each_value.reduce(Set.new) { |names, more| names.merge(more) }
 

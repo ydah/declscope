@@ -80,6 +80,7 @@ module Declscope
       if @command == "shrink" && (published = analysis.published.select { |file| selected?(file.path) }).any?
         $stderr.puts "declscope: left out #{Declscope.count(published.size, "file")} of gems, whose public methods other code may call. List directories under internal to check them"
       end
+      @project.empty_internal.each { |dir| $stderr.puts "declscope: internal: #{dir} is no directory with source files" } if @shrink
       baseline ? record(results) : report(analysis, results)
     rescue OptionParser::ParseError, ArgumentError => e
       $stderr.puts "declscope: #{e.message}"

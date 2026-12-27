@@ -50,7 +50,11 @@ class ShrinkTest < Minitest::Test
       File.write(File.join(dir, ".declscope.yaml"), "internal: ['.']")
       _, err, status = run.call("shrink")
       assert_equal 3, status.exitstatus
-      refute_match(/left out/, err)
+      assert_empty err.lines.grep(/left out|internal/)
+      File.write(File.join(dir, ".declscope.yaml"), "internal: [libs, item.rb, ../nowhere/lib, '.']")
+      wrong = %w[libs item.rb ../nowhere/lib].map { |path| "declscope: internal: #{File.expand_path(path, File.realpath(dir))} is no directory with source files\n" }
+      assert_equal wrong, run.call("shrink")[1].lines.grep(/internal/)
+      assert_empty run.call[1].lines.grep(/internal/)
       assert run.call("baseline").last.success?
       assert run.call("shrink").last.success?
     end
