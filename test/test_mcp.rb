@@ -72,8 +72,9 @@ class MCPTest < Minitest::Test
       end
       File.write(File.join(root, "d.rb"), "")
       File.chmod(0, File.join(root, "d.rb"))
-      denied = client.call_tool(name: "contract", arguments: { path: "a.rb" }).dig("result", "content", 0, "text")
-      assert_match(/\APermission denied: .*d\.rb\z/, denied) unless Process.uid.zero?
+      denied = %w[a.rb d.rb].map { |path| client.call_tool(name: "contract", arguments: { path: }).dig("result", "content", 0, "text") }
+      message = "d.rb: no permission to read the file"
+      assert_equal [[message], message], [JSON.parse(denied.first)["leftOut"], denied.last] unless Process.uid.zero?
     ensure
       transport&.close
     end

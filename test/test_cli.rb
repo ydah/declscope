@@ -2,6 +2,7 @@ require "minitest/autorun"
 require "open3"
 require "tmpdir"
 require "json"
+require "declscope/workspace"
 
 class CLITest < Minitest::Test
   EXE = File.expand_path("../exe/declscope", __dir__)
@@ -305,6 +306,23 @@ class CLITest < Minitest::Test
     end
   ensure
     File.chmod(0o755, data)
+  end
+
+  def test_a_file_that_cannot_be_read
+    path = File.join(@dir, "secret.rb")
+    File.write(path, "class Secret; end\n")
+    File.chmod(0, path)
+    skip "root reads everything" if File.stat(path).readable?
+    out, err, status = Open3.capture3(RbConfig.ruby, EXE, chdir: @dir)
+    assert_equal [3, "declscope: left out secret.rb: no permission to read the file\n"], [status.exitstatus, err.lines.first]
+    assert_includes out, "A#work"
+    workspace = Declscope::Workspace.new(root: File.realpath(@dir))
+    workspace.open("secret.rb", "class Secret; end\n")
+    assert_includes workspace.project.sources.map(&:path), "secret.rb"
+    workspace.close("secret.rb")
+    assert_equal ["secret.rb"], workspace.project.skipped.keys
+    File.chmod(0o644, path)
+    assert_empty workspace.project.skipped
   end
 
   def test_wrong_arguments_of_the_servers

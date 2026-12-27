@@ -22,7 +22,7 @@ module Declscope
     private_constant :CONFIGS, :BASELINES
 
     # excluded: identifiers in each file the analysis leaves out, by path.
-    # failures: messages by package left out, skipped: by file or unreadable directory left out.
+    # failures: messages by package left out, skipped: by file or directory left out.
     attr_reader :root, :sources, :paths, :excluded, :errors, :failures, :skipped, :packages
 
     def self.root = Client.root
@@ -355,6 +355,8 @@ module Declscope
 
           visit(path, relative, stat, config, baseline)
         elsif stat.file? && (child.source || script?(name, path, stat))
+          next skipped[relative] = "#{relative}: no permission to read the file" unless stat.readable? || @overlay.key?(relative)
+
           yield path, relative, child.template, stat
         end
       rescue Errno::ENOENT, Errno::ENOTDIR
