@@ -290,6 +290,17 @@ class TestProject < Minitest::Test
     assert_empty file.directives
   end
 
+  def test_mistakes_in_scopes_name_what_to_write
+    {
+      "private(b)" => "write # declscope:shared(b)", "private()" => "write # declscope:private", "shared (b)" => "write # declscope:shared(b)",
+      "shared()" => "empty principal", "ignore(boundary)" => "write # declscope:ignore boundary", "share(b)" => "Did you mean shared?"
+    }.each do |text, advice|
+      file = source("a.rb", "class A\n  # declscope:#{text}\n  private def one = 1\nend\n")
+      assert_equal [2], file.errors.map(&:first), text
+      assert file.errors[0].last.end_with?(advice) || file.errors[0].last.start_with?(advice), file.errors[0].last
+    end
+  end
+
   def test_duplicate_and_conflicting
     file = source("a.rb", <<~CODE)
       # declscope:private

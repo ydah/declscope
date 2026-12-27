@@ -6,7 +6,7 @@ require_relative "scope"
 
 module Declscope
   Directive = Data.define(:name, :argument, :rules, :location, :reason) do
-    def self.scope?(name) = name.match?(/\A(?:private|shared)(?:\(.*\))?\z/)
+    def self.scope?(name) = name.match?(/\A(?:private|shared(?:\(.*\))?)\z/)
     def scope = Directive.scope?(name) ? Scope.parse(name) : nil
   end
 
@@ -104,18 +104,21 @@ module Declscope
 
     def validate(directive, line)
       name, argument = directive.name, directive.argument
-      case name
+      word, inner = name.match(/\A([a-z]+)(?:\((.*)\))?\z/).captures
+      return "malformed # declscope:#{name}: write # declscope:#{word} #{inner}" if inner && %w[ignore namespace].include?(word)
+
+      case word
       when "ignore"
         validate_ignore(directive.rules)
       when "namespace", "core"
         return "declscope:#{name} must appear before the first statement" unless line < @first
         return validate_namespace(argument) if name == "namespace"
 
-        "# declscope:core takes no argument" unless argument.empty?
-      when "private", "shared", /\(/
+        "# declscope:core takes no argument" if inner || !argument.empty?
+      when "private", "shared"
         validate_scope(name, argument)
       else
-        "unknown directive declscope:#{name}#{Declscope.suggest(name, %w[private shared ignore namespace core])}"
+        "unknown directive declscope:#{word}#{Declscope.suggest(word, %w[private shared ignore namespace core])}"
       end
     end
 
@@ -127,8 +130,10 @@ module Declscope
     end
 
     def validate_scope(name, argument)
-      malformed = "malformed scope directive # declscope:#{name}: write # declscope:shared(test) without spaces"
-      return malformed if argument.start_with?("(") || !Directive.scope?(name)
+      return "malformed # declscope:#{name} #{argument}: write # declscope:shared#{argument}" if argument.start_with?("(")
+      unless Directive.scope?(name)
+        return "malformed # declscope:#{name}: write # declscope:#{name == "private()" ? "private" : name.sub("private", "shared")}"
+      end
 
       scope = begin
         Scope.parse(name)

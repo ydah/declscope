@@ -45,7 +45,7 @@ module Declscope
       when "shared" then SHARED
       when /\Ashared\((.*)\)\z/
         parts = Regexp.last_match(1).split(",", -1).map(&:strip)
-        raise ArgumentError, "empty principal in # declscope:#{spelling}" if parts.include?("")
+        raise ArgumentError, "empty principal in # declscope:#{spelling}" if parts.empty? || parts.include?("")
 
         new(parts.map do |part|
           next part.to_sym if RELATIONS.include?(part.to_sym)

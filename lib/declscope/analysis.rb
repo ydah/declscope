@@ -520,8 +520,19 @@ module Declscope
 
       target = file.bindings[directive.location.start_line]
       issue(file, directive.location.start_line, directive.location.start_column + 1, DIRECTIVE,
-            "namespace #{missing.first.inspect} in # declscope:#{directive.name} does not exist",
+            "namespace #{missing.first.inspect} in # declscope:#{directive.name} does not exist#{suggestion(file, missing.first)}",
             groups[nil] + groups[target])
+    end
+
+    # A namespace of that name in one other directory, or a principal or namespace with a similar name.
+    def suggestion(file, name)
+      directory, base = Subject.identity(file, name)
+      others = @identities.select { |_, namespace| namespace == base }
+      path = Subject.principal(file, others.first) if others.one?
+      return ". Did you mean #{path}?" if path
+
+      similar = @identities.filter_map { |dir, namespace| "#{name[%r{.*/}]}#{namespace}" if dir == directory && !namespace.empty? }
+      Declscope.suggest(name, Scope::RELATIONS.map(&:to_s) + similar)
     end
 
     # Files that are left out, such as those with a syntax error, have the namespaces that their paths give.

@@ -9,7 +9,10 @@ require "declscope"
 class AnalysisTest < Minitest::Test
   def analyze(files)
     Dir.mktmpdir do |root|
-      files.each { |file, text| File.write(File.join(root, file), text) }
+      files.each do |file, text|
+        FileUtils.mkdir_p(File.dirname(File.join(root, file)))
+        File.write(File.join(root, file), text)
+      end
       analysis = Declscope::Analysis.new(Declscope::Project.new(root:))
       analysis.verify
       analysis.diagnostics
@@ -255,6 +258,13 @@ class AnalysisTest < Minitest::Test
                       "billing.rb" => "class Billing; end")
     assert_equal ["surplus"], results.map(&:rule)
     assert_includes results.first.message, "surplus # declscope:shared(descendants, billing)"
+  end
+
+  def test_a_missing_namespace_comes_with_a_suggestion
+    results = analyze("a.rb" => "class A\n  # declscope:shared(decendants)\n  private def a = 1\n" \
+                                 "  # declscope:shared(billing)\n  private def b = 1\nend",
+                      "sub/billing.rb" => "class Billing; end")
+    assert_equal ["descendants?", "sub/billing?"], results.map(&:message).grep(/does not exist/).map { |m| m.split("Did you mean ").last }
   end
 
   def test_scope_directive_validation
