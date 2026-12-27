@@ -360,6 +360,9 @@ class RenameTest < Minitest::Test
       source = "class A\n  option #{args}\n  def initialize = @work = 1\nend\n"
       assert_match(/ties it to another name/, rename("@work", "@tidy", { "a.rb" => source }))
     end
+    source = "class A\n  attr_writer :work\n  private attr_reader :rest\n  def initialize = @work = @rest = 1\nend\n"
+    assert_match(/ties it to work= at a.rb:2/, rename("@work", "@tidy", { "a.rb" => source }))
+    assert_match(/ties it to @rest at a.rb:4/, rename("rest", "tidy", { "a.rb" => source }))
     source = "class A\n  option :other\n  def initialize = @work = run(:work)\nend\n"
     assert_includes rename("@work", "@tidy", { "a.rb" => source })["a.rb"], "@tidy = run"
   end

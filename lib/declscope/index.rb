@@ -304,7 +304,7 @@ module Declscope
 
       owners = related.to_set(&:first)
       files = [decl, *uses(decl)].to_set(&:file).merge(visibility_sites(decl).map(&:first))
-      return "an attribute or assignment ties it to another name" if files.any? { |file| file.facts.blocked.include?(old) }
+      return "an attribute or assignment ties it to #{partner(decl) || "another name"}" if files.any? { |file| file.facts.blocked.include?(old) }
 
       holder = (related + related.map { |owner, _| [owner, :constant] }).find { |other| @definitions.dig(other, new_name) }
       holder ||= @holders[new_name]&.first if decl.kind == :constant
@@ -331,6 +331,14 @@ module Declscope
 
       event = decl.file.facts.members[[decl.owner, :constant, decl.name]]&.reverse_each&.find { |kind, value| kind == :visibility && value == :private }
       event&.last
+    end
+
+    # The method of a variable's name, or the variable of a method's, with its place.
+    def partner(decl)
+      bare = decl.name.delete_suffix("=")
+      name = (bare.start_with?("@") ? [bare.delete("@"), "#{bare.delete("@")}="] : ["@#{bare}"]).find { |other| @definitions.dig([decl.owner, decl.level], other) }
+      other = @definitions[[decl.owner, decl.level]][name] if name
+      "#{other.name} at #{other.file.path}:#{other.line}" if other
     end
 
     # Where private :name and similar calls name the declaration, as [file, location].
