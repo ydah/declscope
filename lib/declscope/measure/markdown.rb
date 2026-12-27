@@ -31,8 +31,8 @@ module Declscope
         rows << ["config", config_label(config[:chain]), config[:packages]]
         rows << ["rules", modes.join(", "), config[:packages]]
       end
-      checks[:baselines].each { |b| rows << ["baseline", "`#{b[:path]}`, #{b[:entries]} entries", ""] }
-      rows << ["parse", "#{checks[:typeCheck][:packages]} packages ok", ""]
+      checks[:baselines].each { |b| rows << ["baseline", "`#{b[:path]}`, #{Declscope.count(b[:entries], "entry", "entries")}", ""] }
+      rows << ["parse", "#{Declscope.count(checks[:typeCheck][:packages], "package")} ok", ""]
       sections = ["## Checks in force", table(%w[check value packages], rows)]
       unless checks[:typeCheck][:failed].empty?
         sections << "## Failed packages" << checks[:typeCheck][:failed].map { |dir| "- #{dir}" }.join("\n")
@@ -53,7 +53,7 @@ module Declscope
         worst = q[:worst]
         boundary << [label + (pkg[:allCore] ? " [all core]" : ""),
                      *(b[:asked] ? b.values_at(:reported, :baselined, :declared) : %w[- - -]),
-                     cross ? "#{cross[:from]} → #{cross[:to]} (#{cross[:reached]} declarations)" : "-"]
+                     cross ? "#{cross[:from]} → #{cross[:to]} (#{Declscope.count(cross[:reached], "declaration")})" : "-"]
         qualify << [label, *(q[:asked] ? q.values_at(:reported, :baselined, :exempt) : %w[- - -]),
                     worst ? "#{worst[:namespace]} #{worst[:failing]} of #{worst[:targets]}" : "-"]
       end
@@ -65,7 +65,7 @@ module Declscope
     # A large project has hundreds of packages with nothing to tell.
     def packages(headers, rows)
       empty, shown = rows.partition { |_, *cells| cells.all? { |cell| ["-", 0].include?(cell) } }
-      note = "#{empty.size} package#{"s" if empty.size > 1} with nothing to show." unless empty.empty?
+      note = "#{Declscope.count(empty.size, "package")} with nothing to show." unless empty.empty?
       [(table(headers, shown) unless shown.empty?), note].compact.join("\n\n")
     end
 

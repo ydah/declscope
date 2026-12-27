@@ -71,13 +71,13 @@ module Declscope
       results = analysis.diagnostics.select { |d| selected?(d.path) || (@command == "check" && related?(d)) }
       results = since(analysis, results, files) if @changes
       if (unknown = analysis.unreferenced&.unknown&.size.to_i).positive?
-        $stderr.puts "declscope: left out #{unknown} declaration#{"s" if unknown > 1} that a gem that is not installed or not locked may use"
+        $stderr.puts "declscope: left out #{Declscope.count(unknown, "declaration")} that a gem that is not installed or not locked may use"
       end
       if @command == "dead" && results.any? && Packs.lockfile(@project.root).empty?
         $stderr.puts "declscope: without a Gemfile.lock no gem was read, and one may use what is listed"
       end
       if @command == "shrink" && (published = analysis.published.select { |file| selected?(file.path) }).any?
-        $stderr.puts "declscope: left out #{count(published, "file")} of gems, whose public methods other code may call. List directories under internal to check them"
+        $stderr.puts "declscope: left out #{Declscope.count(published.size, "file")} of gems, whose public methods other code may call. List directories under internal to check them"
       end
       baseline ? record(results) : report(analysis, results)
     rescue OptionParser::ParseError, ArgumentError => e
@@ -113,7 +113,7 @@ module Declscope
         require_relative "snapshot"
         output = File.expand_path(@output || Evidence::SNAPSHOT, @project.root)
         count = Snapshot.run(@project, output:)
-        puts "Recorded #{count} modules in #{output}"
+        puts "Recorded #{Declscope.count(count, "module")} in #{output}"
       when "doctor"
         require_relative "doctor"
         data = Doctor.new(@project).report(packs: @packs)
@@ -124,7 +124,7 @@ module Declscope
         require_relative "trace"
         dir = File.expand_path(argv[1] || "tmp/declscope/trace", @project.root)
         output = File.expand_path(@output || Evidence::TRACE, @project.root)
-        puts "Recorded #{Trace.merge(dir, output)} calls in #{output}"
+        puts "Recorded #{Declscope.count(Trace.merge(dir, output), "call")} in #{output}"
       end
       0
     end
@@ -233,8 +233,8 @@ module Declscope
       end
       display(analysis, results) unless @diff
       if results.any? && (@diff || @format == "text")
-        where = @diff ? "without an automatic fix" : "in #{count(results.map(&:path).uniq, "file")}"
-        $stderr.puts "declscope: #{count(results, "finding")} #{where}"
+        where = @diff ? "without an automatic fix" : "in #{Declscope.count(results.map(&:path).uniq.size, "file")}"
+        $stderr.puts "declscope: #{Declscope.count(results.size, "finding")} #{where}"
       end
       results.empty? ? 0 : 3
     end
@@ -316,7 +316,7 @@ module Declscope
       packages = by_file.keys.map { |path| File.dirname(path) }.uniq
       others = @project.sources.reject { |file| by_file.key?(file.path) }.to_set { |file| [file.directory, file.namespace] }
       Baseline.write(targets, packages, others:, merge: @merge, prune: @prune, shrink: @shrink)
-      targets.each { |path, keys| puts @prune ? "Pruned #{path}" : "Recorded #{keys.uniq.size} entries in #{path}" }
+      targets.each { |path, keys| puts @prune ? "Pruned #{path}" : "Recorded #{Declscope.count(keys.uniq.size, "entry", "entries")} in #{path}" }
       0
     end
 
@@ -345,8 +345,6 @@ module Declscope
         end
       end
     end
-
-    def count(items, noun) = "#{items.size} #{noun}#{"s" if items.size > 1}"
 
     def display(analysis, results)
       if %w[github sarif].include?(@format)

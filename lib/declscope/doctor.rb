@@ -93,10 +93,10 @@ module Declscope
       data[:chains].each do |row|
         out << "  #{row[:module]}\n    syntax:  #{row[:static].join(', ')}\n    runtime: #{row[:runtime].join(', ')}\n"
       end
-      out << "methods: #{data[:methods].size} disagreements\n"
+      out << "methods: #{Declscope.count(data[:methods].size, "disagreement")}\n"
       data[:methods].each { |m| out << "  #{m[:method]}: #{m[:issue]} (#{m[:at]})\n" }
       if data[:packs]
-        out << "pack claims: #{data[:packs].size} disagreements\n"
+        out << "pack claims: #{Declscope.count(data[:packs].size, "disagreement")}\n"
         data[:packs].each { |p| out << "  #{p[:method]}: #{p[:macro]} claims #{p[:claimed]}, runtime has #{p[:runtime]}\n" }
       end
       out

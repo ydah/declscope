@@ -52,7 +52,7 @@ class EvidenceTest < Minitest::Test
       write("caller.rb", "class Caller\n  def call(name) = Worker.new.send(name)\nend\n")
       assert_empty cli(0)
 
-      assert_match(/Recorded \d+ modules/, cli(0, "snapshot"))
+      assert_match(/Recorded \d+ modules?/, cli(0, "snapshot"))
       assert_equal [["method Base#gen_a", ["static"]], ["method Helpers#help", ["static"]]], findings
       doctor = JSON.parse(cli(0, "doctor", "--format", "json"))
       assert_equal %w[Base Child], doctor["chains"].map { |row| row["module"] }
@@ -67,7 +67,7 @@ class EvidenceTest < Minitest::Test
       RUBY
       _, err, status = Open3.capture3(RbConfig.ruby, "-I", LIB, "-e", script, chdir: @root)
       assert status.success?, err
-      assert_match(/Recorded 1 calls/, cli(0, "trace", "merge"))
+      assert_match(/Recorded 1 call in/, cli(0, "trace", "merge"))
       assert_includes findings, ["method Worker#secret", ["observed"]]
       assert_includes cli(0, "explain", "caller.rb:2"), "evidence: observed"
 
@@ -124,7 +124,7 @@ class EvidenceTest < Minitest::Test
           private def work = 1
         end
       RUBY
-      assert_equal "Recorded 1 modules", cli(0, "snapshot")[/\ARecorded \d+ modules/]
+      assert_equal "Recorded 1 module", cli(0, "snapshot")[/\ARecorded \d+ modules?/]
 
       { "raise 'no database'" => "no database", "exit" => "app.rb:1", "warn 'gone'; exit!" => "gone" }.each do |code, reason|
         write("app.rb", "#{code}\n")

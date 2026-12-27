@@ -7,6 +7,8 @@ module Declscope
     close ? ". Did you mean #{block_given? ? yield(close) : close}?" : ""
   end
 
+  def self.count(number, noun, plural = "#{noun}s") = "#{number} #{number == 1 ? noun : plural}"
+
   module Rule
     BOUNDARY = "boundary"
     QUALIFY = "qualify"
