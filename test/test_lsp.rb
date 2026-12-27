@@ -56,6 +56,36 @@ class LSPTest < Minitest::Test
     end
   end
 
+  def test_a_rename_that_could_miss_a_reference_asks_for_confirmation
+    Dir.mktmpdir do |dir|
+      root = File.realpath(dir)
+      File.write(File.join(root, "Gemfile"), "")
+      File.write(File.join(root, "a.rb"), "class A\n  private def work = 1\nend\n")
+      File.write(File.join(root, "b.rb"), "class B < A; def run = work; end\n")
+      File.write(File.join(root, "c.rb"), "x.send(:work)\n")
+      a_uri, b_uri = "file://#{root}/a.rb", "file://#{root}/b.rb"
+      place = { textDocument: { uri: b_uri }, position: { line: 0, character: 24 }, newName: "task" }
+      honors = { textDocument: { rename: { honorsChangeAnnotations: true } }, workspace: { workspaceEdit: { documentChanges: true } } }
+      [{}, honors].each do |capabilities|
+        @stdin, @stdout, _, thread = Open3.popen3(RbConfig.ruby, EXE, "lsp", chdir: root)
+        request(1, "initialize", { rootUri: "file://#{root}", capabilities: })
+        send_message(jsonrpc: "2.0", method: "textDocument/didOpen",
+                     params: { textDocument: { uri: b_uri, version: 7, text: File.read(File.join(root, "b.rb")) } })
+        answer = request(2, "textDocument/rename", place)
+        next assert_includes answer.dig("error", "message"), "c.rb:1 may also refer to it" if capabilities.empty?
+
+        documents = answer.dig("result", "documentChanges")
+        assert_equal [[a_uri, nil], [b_uri, 7]], documents.map { |document| document["textDocument"].values_at("uri", "version") }.sort
+        assert_equal [%w[doubt task]], documents.flat_map { |document| document["edits"].map { |edit| edit.values_at("annotationId", "newText") } }.uniq
+        assert_equal [true, "Check c.rb:1"], answer.dig("result", "changeAnnotations", "doubt").values_at("needsConfirmation", "description")
+        assert_includes request(3, "textDocument/rename", { **place, newName: "run" }).dig("error", "message"), "B already has run"
+      ensure
+        @stdin&.close
+        thread&.join
+      end
+    end
+  end
+
   def test_questions_about_a_deleted_file
     Dir.mktmpdir do |dir|
       root = File.realpath(dir)

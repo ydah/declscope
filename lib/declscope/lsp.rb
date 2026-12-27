@@ -115,6 +115,9 @@ module Declscope
       encodings = params.dig("capabilities", "general", "positionEncodings") || []
       @utf8 = encodings.include?("utf-8")
       @watches = params.dig("capabilities", "workspace", "didChangeWatchedFiles", "dynamicRegistration")
+      @confirms = params.dig("capabilities", "textDocument", "rename", "honorsChangeAnnotations") &&
+                  params.dig("capabilities", "workspace", "workspaceEdit", "documentChanges")
+      @versions = {}
       { capabilities: { positionEncoding: @utf8 ? "utf-8" : "utf-16",
                         textDocumentSync: { openClose: true, change: 1, save: true },
                         hoverProvider: true, codeActionProvider: { codeActionKinds: ["quickfix", FIX_ALL] },
@@ -125,6 +128,7 @@ module Declscope
 
     def document(method, params)
       path = relative(params.dig("textDocument", "uri"))
+      @versions[path] = params.dig("textDocument", "version")
       case method
       when "textDocument/didClose" then @workspace.close(path)
       when "textDocument/didOpen" then @workspace.open(path, params.dig("textDocument", "text"))
@@ -249,10 +253,31 @@ module Declscope
       # Without allow_errors, so that no edit relies on a file as it was before a syntax error.
       current = @workspace.query
       site = current.subjects_at(*location(params)).first or raise ArgumentError, "no private declaration here"
-      changes = text_edits(current.analysis.rename(site, params.fetch("newName")))
-      caution = current.analysis.rename_caution(site, params["newName"])
+      analysis, name = current.analysis, params.fetch("newName")
+      begin
+        result = { changes: text_edits(analysis.rename(site, name)) }
+      rescue Analysis::Doubt
+        raise unless @confirms
+
+        result = confirmed(analysis.rename(site, name, force: true), analysis.index, site.decl)
+      end
+      caution = analysis.rename_caution(site, name)
       show(2, caution) if caution
-      { changes: }
+      result
+    end
+
+    # Edits that the editor shows with the places to check, and applies once someone agrees.
+    def confirmed(edits, index, decl)
+      places = index.suspects(decl).to_a
+      listed = [*places.first(20), *("#{places.size - 20} more" if places.size > 20),
+                *("names that code in #{decl.owner} or a related module computes" if index.computed?(decl))]
+      documents = edits.group_by(&:file).map do |file, group|
+        { textDocument: { uri: uri_of(file.path), version: @versions[file.path] },
+          edits: text_edits(group).values.first.map { |edit| edit.merge(annotationId: "doubt") } }
+      end
+      { documentChanges: documents, changeAnnotations: {
+        doubt: { label: "Other code may also refer to #{decl.name}", needsConfirmation: true, description: "Check #{listed.join(", ")}" }
+      } }
     end
 
     def range(file, location)
