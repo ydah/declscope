@@ -3,7 +3,8 @@
 Read .declscope.yaml or .declscope.yml from the project root down to each
 file's directory. A closer setting wins. Vocabulary merges by namespace.
 Every nonempty only list must match and an omit match anywhere excludes the file.
-Filter patterns are relative to their configuration file.
+Filter patterns are relative to their configuration file. `db/` names a directory,
+`schema.rb` a file in any directory, and `{app,lib}/**` both directories.
 
 Without a filter, these files are checked: `.rb`, `.rake`, `.ru`, `.gemspec`, `.jbuilder`, `.thor`,
 `Gemfile`, `Rakefile` and executables without an extension whose first line names Ruby.

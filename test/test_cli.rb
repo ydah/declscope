@@ -94,6 +94,22 @@ class CLITest < Minitest::Test
     assert_includes cli(0), "nothing was checked"
   end
 
+  def test_filter_patterns_without_effect_are_named
+    FileUtils.mkdir_p(File.join(@dir, "db"))
+    write("db/schema.rb", "class Schema; end\n")
+    write(".declscope.yaml", "filter: {only: ['*.rb', 'libs/**'], omit: [db, 'coverage/**']}")
+    out = cli(3)
+    assert_match(/filter.only "libs\/\*\*" stated in .* matches no file$/, out)
+    assert_match(/filter.omit "db" stated in .* matches no file. Write db\/ for a directory$/, out)
+    refute_includes out, "coverage"
+    write(".declscope.yaml", "filter: {only: ['*.rb'], omit: [db/]}")
+    refute_includes cli(3), "matches no file"
+    Dir.mktmpdir do |outside|
+      File.write(config = File.join(outside, "all.yaml"), "filter: {only: ['*.rb', 'app/**']}")
+      assert_equal ["app/**"], cli(3, "--config", config).scan(/filter.only "(.*?)"/).flatten
+    end
+  end
+
   def test_errors_show_without_warnings
     write("bad.rb", "class (")
     _, err, = Open3.capture3(RbConfig.ruby, "-W0", EXE, chdir: @dir)

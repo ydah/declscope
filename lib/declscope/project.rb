@@ -87,6 +87,7 @@ module Declscope
       sources.each { |file| file.match_subject(subjects) if file.test? }
     end
 
+    def filter_warnings = packages.values.flat_map(&:filters).uniq.flat_map { |filter| filter.warnings(paths - [@explicit]) }
     def excluded_names = excluded.each_value.reduce(Set.new) { |names, more| names.merge(more) }
 
     # The project after an edit of one analyzed file, without a look at the disk.
