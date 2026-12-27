@@ -127,7 +127,9 @@ module Declscope
 
           targets.map { |target| Pathname.new(before.delete_prefix("/")).join(target, after).cleanpath.to_s }
         end
-        [*dirs, directory].map { |dir| File.join(dir, "#{reading.identity.last}.rb").delete_prefix("./") }
+        # A name such as pr-upload differs from its namespace.
+        names = [Namespace.stem(path, true), reading.identity.last].uniq
+        [*dirs, directory].product(names).map { |dir, name| File.join(dir, "#{name}.rb").delete_prefix("./") }
       end
     end
 

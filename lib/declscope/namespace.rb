@@ -10,10 +10,12 @@ module Declscope
           .gsub(/[^[:alnum:]]+/, "_").delete_prefix("_").delete_suffix("_").downcase
     end
 
-    def from_path(path, test)
+    def from_path(path, test) = normalize(stem(path, test))
+
+    # The name of a file, or of the file that a test is about.
+    def stem(path, test)
       stem = File.basename(path, ".*")
-      stem = stem.sub(/\Atest_|_(?:spec|test)\z/, "") if test
-      normalize(stem)
+      test ? stem.sub(/\Atest_|_(?:spec|test)\z/, "") : stem
     end
 
     def qualifies?(identifier, namespace, vocabulary = {})

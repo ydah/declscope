@@ -234,9 +234,10 @@ class TestProject < Minitest::Test
   end
 
   def test_tests_of_engines_and_gems_find_their_subjects
-    %w[user core/app/models/user core/lib/shop/cache core/lib/shop/tax core/lib/other/tax lib/shop/cache lib/shop/io/pipe].each { |path| write "#{path}.rb" }
+    %w[user core/app/models/user core/lib/shop/cache core/lib/shop/tax core/lib/other/tax lib/shop/cache lib/shop/io/pipe lib/tap-info lib/tap_new].each { |path| write "#{path}.rb" }
     tests = { "core/spec/models/user_spec.rb" => "core/app/models/user.rb", "core/spec/cache_spec.rb" => "core/lib/shop/cache.rb",
-              "test/test_cache.rb" => "lib/shop/cache.rb", "test/io/pipe_test.rb" => "lib/shop/io/pipe.rb" }
+              "test/test_cache.rb" => "lib/shop/cache.rb", "test/io/pipe_test.rb" => "lib/shop/io/pipe.rb",
+              "test/tap-info_test.rb" => "lib/tap-info.rb", "test/tap-new_test.rb" => "lib/tap_new.rb" }
     [*tests.keys, "core/spec/tax_spec.rb", "contest/user_test.rb"].each { |path| write path }
     files = project.sources.to_h { |file| [file.path, file.identity] }
     tests.each { |test, subject| assert_equal files[subject], files[test], test }
