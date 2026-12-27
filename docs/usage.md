@@ -20,7 +20,7 @@ The Go executable and Ruby executable share a name. Use Bundler to select this o
 | `--fix` | Apply edits after rechecking the proposed changes in memory |
 | `--fix --diff` | Print a unified diff that `git apply` accepts, without changing files |
 | `--allow-errors` | Leave out files with syntax errors. `survey` leaves out their packages and lists them. `rename` and `baseline` need every file and refuse it |
-| `survey [paths]` | Summarize packages, enabled rules, crossings and suppressions |
+| `survey [paths]` | Summarize packages, enabled rules, crossings, the scopes that these need, and suppressions |
 | `inspect DIR` | Show namespace edges and declarations in one directory. Both reports accept `--format json` or `--format markdown` |
 | `shrink` | Suggest public methods to review for private visibility: those that only their own class or module is seen to call. Never edits code |
 | `dead [paths]` | List private methods and constants that nothing refers to, and those that only such code refers to. Also list instance and class variables that are assigned but never read. Names in strings, also those of extensions in C, Java or Rust, and in installed gems count as references. Never edits code |

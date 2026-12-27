@@ -57,6 +57,19 @@ class MeasureTest < Minitest::Test
     end
   end
 
+  def test_survey_counts_what_the_findings_need
+    Dir.mktmpdir do |dir|
+      { "a.rb" => "class A\n  private def one = 1\n  private def two = 2\n  private def three = 3\nend", "b.rb" => "class B < A\n  def go = one + two\nend",
+        "c.rb" => "class A\n  def open = two\nend", "a_test.rb" => "# declscope:namespace t\n\nclass A; def try = three; end" }
+        .each { |file, text| File.write(File.join(dir, file), text) }
+      project = Declscope::Project.new(root: dir)
+      report = Declscope::Measure.new(Declscope::Analysis.new(project), project.sources)
+      assert_equal [[%w[descendants], false], [%w[descendants], true], [%w[test], false]],
+                   JSON.parse(report.survey("json"))["needs"].map { |need| need.values_at("relations", "files") }.sort_by(&:to_s)
+      assert_includes report.survey("markdown"), "| `shared(descendants)` and other files | 1        |"
+    end
+  end
+
   def test_survey_folds_by_declaration_and_ranks_packages
     with_project do |project|
       report = Declscope::Measure.new(Declscope::Analysis.new(project), project.sources)

@@ -4,6 +4,7 @@
 require "stringio"
 require_relative "rule"
 require_relative "namespace"
+require_relative "scope"
 require_relative "config/filter"
 
 module Declscope
@@ -43,7 +44,11 @@ module Declscope
       layer["internal"]&.map! { |path| File.expand_path(path, dir) }
       chain = filters
       chain += [Filter.new(dir, layer["filter"])] if layer["filter"]
-      Config.new(merge_sections(settings, layer), chain, paths + [file])
+      merged = merge_sections(settings, layer)
+      wide = merged["defaults"].values.find { |scope| !Scope.parse(scope).classic? } if merged["compat"] == "declscope"
+      raise ArgumentError, "defaults: #{wide} is not available with compat: declscope" if wide
+
+      Config.new(merged, chain, paths + [file])
     rescue Psych::Exception, ArgumentError => e
       raise ArgumentError, "#{file}: #{e.message}"
     end
@@ -88,11 +93,24 @@ module Declscope
     end
 
     def mode(key, value, path)
-      modes = Rule::MODES.fetch(key, %w[private shared])
+      return default(value, path) unless (modes = Rule::MODES[key])
+
       value = { true => "on", false => "off" }.fetch(value, value) if modes.include?("off")
       return value if modes.include?(value)
 
       raise ArgumentError, "#{path}: invalid value #{value.inspect} (want one of #{modes.join(', ')})"
+    end
+
+    # A default cannot name files, which differ from one declaration to the next.
+    def default(value, path)
+      scope = begin
+        Scope.parse(value) if value.is_a?(String)
+      rescue ArgumentError
+        nil
+      end
+      return scope.to_s if scope&.names&.empty?
+
+      raise ArgumentError, "#{path}: invalid value #{value.inspect} (want private, shared or shared(...) with any of #{Scope::RELATIONS.join(', ')})"
     end
 
     def nonempty_string?(value)

@@ -25,7 +25,7 @@ module Declscope
         total = %i[found reported ignored baselined].to_h { |key| [key, counts.sum { |count| count[key] }] }
         [rule, total.merge(asked: counts.any? { |count| count[:asked] }, keyable: keyable?(rule))]
       end
-      report = { checks: checks, totals:, packages: rows }
+      report = { checks: checks, totals:, needs:, packages: rows }
       format == "json" ? JSON.pretty_generate(report) : survey_markdown(report)
     end
 
@@ -37,6 +37,22 @@ module Declscope
     end
 
     private
+
+    # How many crossings a default that admits each relation would settle. files: some use has no relation.
+    def needs
+      crossings = @files.values.flatten.flat_map { |file| @findings.fetch(file.path, []) }
+                        .select { |finding| finding.rule == Rule::BOUNDARY && finding.state == :reported }
+      kinds = crossings.map do |finding|
+        finding.subject.accesses.map do |use|
+          next "descendants" if use.descendant
+          next "ancestors" if use.ancestor
+
+          use.from_test ? "test" : "files"
+        end.uniq
+      end
+      kinds.map { |found| [%w[descendants ancestors test] & found, found.include?("files")] }.tally
+           .map { |(relations, files), reported| { relations:, files:, reported: } }.sort_by { |row| [-row[:reported], row.to_s] }
+    end
 
     def relative(file, path)
       path.delete_prefix(File.join(file.root, ""))

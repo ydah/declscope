@@ -168,8 +168,10 @@ module Declscope
       reason = if origin
                  owner, line = chain.find { |_, l| file.directives.fetch(l, []).include?(origin) }
                  "declared #{scope} by #{line ? '' : "the file's "}# declscope:#{scope}#{owner && " on #{owner}"}"
+               elsif scope != Scope::PRIVATE
+                 "#{scope} by default"
                else
-                 "#{scope} to namespace #{namespace.inspect}"
+                 "private to namespace #{namespace.inspect}"
                end
       "#{label} is #{reason}, but is used from namespace #{where.join(', ')} (needs #{needed})"
     end

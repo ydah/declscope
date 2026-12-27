@@ -136,6 +136,8 @@ class TestProject < Minitest::Test
   def test_validation
     ["rules: {extra: 3}", "rules: {surplus: on}", "rules: {naming: {fix: sometimes}}",
      "filter: {only: app/}", "tests: {roots: [test]}", "defaults: {private_methods: maybe}",
+     "defaults: {private_methods: shared(user)}", "defaults: {private_methods: shared()}",
+     "{compat: declscope, defaults: {private_methods: shared(descendants)}}",
      "filter: {only: [../app]}", "bad: bad"].each do |invalid|
       write ".declscope.yaml", invalid
       error = assert_raises(ArgumentError, invalid) { project.sources }

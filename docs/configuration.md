@@ -59,6 +59,21 @@ compat: none
 - **directive** and **filter** report invalid directives and a nested only
   list cancelled by an outer one.
 
+## Defaults
+
+`defaults` gives the scope of private declarations without a directive: `private`, `shared`
+or relations in parentheses. A team that is fine with calls between a class and its
+subclasses or mixins can admit them everywhere and keep the rest:
+
+```yaml
+defaults:
+  private_methods: shared(descendants, ancestors)
+  instance_variables: shared(descendants, ancestors)
+```
+
+`declscope survey` counts what the current findings need. `# declscope:private` still
+closes a single declaration.
+
 ## Test roots
 
 A test shares the namespace of the file it is about. `tests.roots` says where to look

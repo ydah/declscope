@@ -43,6 +43,13 @@ module Declscope
         ["`#{rule}`", *(count[:asked] ? values : %w[- - - -])]
       end
       sections << "## Findings" << table(%w[rule found ignored baselined reported], rows)
+      if report[:needs].any?
+        rows = report[:needs].map do |need|
+          relations = "`shared(#{need[:relations].join(", ")})`" if need[:relations].any?
+          [[relations, ("other files" if need[:files])].compact.join(" and "), need[:reported]]
+        end
+        sections << "## What the boundary findings need" << table(%w[scope reported], rows)
+      end
       boundary = []
       qualify = []
       report[:packages].each do |pkg|

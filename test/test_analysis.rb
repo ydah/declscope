@@ -276,6 +276,18 @@ class AnalysisTest < Minitest::Test
     assert_equal ["descendants?", "sub/billing?"], results.map(&:message).grep(/does not exist/).map { |m| m.split("Did you mean ").last }
   end
 
+  def test_defaults_may_admit_relations
+    config = "defaults:\n  private_methods: shared(ancestors, descendants)\n"
+    files = { ".declscope.yaml" => config, "a.rb" => "class A\n  private def one = @x = 1\n  # declscope:private\n  private def two = 2\nend",
+              "b.rb" => "class B < A\n  def go = one + two + @x\nend", "c.rb" => "class A\n  def open = one\nend" }
+    results = analyze(files)
+    assert_equal ['ivar A#@x', "method A#one", "method A#two"], results.map { |d| d.message[/\A\w+ A#@?\w+/] }.sort
+    one = results.find { |d| d.message.start_with?("method A#one") }
+    assert_equal 'method A#one is shared(descendants, ancestors) by default, but is used from namespace "c" (needs shared(descendants, c))', one.message
+    assert one.edits.any?
+    assert_equal ['ivar A#@x', "method A#two"], analyze(files.merge("c.rb" => "class C; end")).map { |d| d.message[/\A\w+ A#@?\w+/] }.sort
+  end
+
   def test_scope_directive_validation
     results = analyze("a.rb" => "class A\n  # declscope:shared(missing)\n  private def a = 1\n" \
                                  "  # declscope:shared(Bad)\n  private def b = 1\nend",
