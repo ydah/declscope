@@ -152,6 +152,7 @@ module Declscope
       def visit_alias_method_node(node)
         symbol_use(node.old_name, @def_level)
         visit(node.new_name)
+        copied(node.new_name, node.old_name, node) unless @method || @block
       end
 
       def visit_super_node(node)
@@ -467,6 +468,10 @@ module Declscope
         when :alias_method
           visit(args.first)
           symbol_use(args.last, @def_level) if args.size > 1
+          copied(*args, node) if args.size == 2
+        when :define_method
+          named(args.first, @given || @visibility, node)
+          return false
         else
           self_is = @packs.block(node.name, nil)
           if %i[includer_body includer_singleton].include?(self_is) && node.block.is_a?(Prism::BlockNode)
@@ -627,6 +632,26 @@ module Declscope
 
       # Below module_function, a method of the module itself is the one that def declares.
       def module_function?(name) = @visibility == :module_function && !@facts.members.key?([@owner, :singleton, name])
+
+      # An alias keeps the visibility that the method has by then.
+      def copied(name, original, node)
+        return unless [name, original].all? { |arg| arg.is_a?(Prism::SymbolNode) || arg.is_a?(Prism::StringNode) }
+
+        known = @facts.members[[@owner, @def_level, original.unescaped]]&.last
+        visibility = known.first == :declare ? known[1].visibility : known[1] if known
+        named(name, @given || visibility || :public, node)
+      end
+
+      # Declare a method that a call names, unless the file also defines it with def.
+      def named(name, visibility, node)
+        return unless name.is_a?(Prism::SymbolNode) || name.is_a?(Prism::StringNode)
+
+        method = name.unescaped
+        return if @packs.hook?(method.to_sym) || @facts.members[[@owner, @def_level, method]]&.any? { |event, _| event == :declare }
+
+        @facts.block_rename(method)
+        declare(:method, method, @def_level, visibility, literal_location(name), node.location)
+      end
 
       def attributes(node, visibility, start)
         node.arguments&.arguments&.each do |arg|

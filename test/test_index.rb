@@ -418,6 +418,44 @@ class IndexTest < Minitest::Test
     assert_equal ["B"], callers("B", "foo")
   end
 
+  def test_an_alias_has_the_visibility_of_the_method_by_then
+    code = <<~RUBY
+      class Aliases
+        private
+        def a = 1
+        alias b a
+        alias_method :c, :a
+        define_method(:d) { 1 }
+        public
+        alias e a
+        private alias_method(:f, :a)
+        def g = 1
+        alias h g
+        private :g
+        alias i g
+        private
+        alias j h
+        define_method("k") { 1 }
+        class << self
+          private
+          define_method(:l) { 1 }
+          alias m l
+        end
+        singleton_class.alias_method :o, :l
+      end
+    RUBY
+    build(code)
+    Object.class_eval(code)
+    { instance: Aliases, singleton: Aliases.singleton_class }.each do |level, mod|
+      %i[private public].each do |visibility|
+        names = @index.declarations.select { |d| d.kind == :method && d.level == level && d.visibility == visibility }.map(&:name)
+        assert_equal mod.public_send(:"#{visibility}_instance_methods", false).map(&:to_s).sort, names.sort, [level, visibility].inspect
+      end
+    end
+  ensure
+    Object.send(:remove_const, :Aliases)
+  end
+
   def test_possible_and_certain
     build <<~RUBY
       class A

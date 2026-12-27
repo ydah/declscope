@@ -87,11 +87,11 @@ module Declscope
 
     def declaration?(node)
       case node
-      when Prism::ClassNode, Prism::ModuleNode, Prism::DefNode
+      when Prism::ClassNode, Prism::ModuleNode, Prism::DefNode, Prism::AliasMethodNode
         true
       when Prism::CallNode
         return false if node.receiver && !node.receiver.is_a?(Prism::SelfNode)
-        return true if %i[attr attr_reader attr_writer attr_accessor define_method].include?(node.name)
+        return true if %i[attr attr_reader attr_writer attr_accessor alias_method define_method].include?(node.name)
         return true if node.name == :private_constant && node.arguments
         return true if @source.packs.macro(node.name)&.defines
 

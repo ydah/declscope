@@ -164,6 +164,17 @@ class AnalysisTest < Minitest::Test
     assert_equal ["method Format#load"], analyze("json.rb" => above, "format.rb" => below).map { |d| d.message[/method \S+/] }
   end
 
+  def test_a_method_that_a_call_names
+    script = "private def repo = 1\n"
+    ["alias repo owner", "alias_method :repo, :owner", "define_method(:repo) { 1 }"].each do |line|
+      tree = "class Tree\n  def owner = 1\n  #{line}\n  def go = repo\nend\n"
+      assert_empty analyze("console.rb" => script, "tree.rb" => tree), line
+      files = { "tree.rb" => tree.sub("  def owner", "  private\n  def owner"), "leaf.rb" => "class Leaf < Tree\n  def run = repo\nend\n" }
+      assert_equal ["method Tree#repo"], analyze(files).map { |d| d.message[/method \S+/] }, line
+      assert_empty analyze(files.merge("tree.rb" => files["tree.rb"].sub("  #{line}", "  # declscope:shared(descendants)\n  #{line}"))), line
+    end
+  end
+
   def test_a_test_that_sets_the_variable_uses_its_own
     suite = "class SuiteTest\n  def setup = @user = 1\n  def test_user = @user\nend\n"
     assert_empty analyze("a_test.rb" => suite, "b_test.rb" => suite)

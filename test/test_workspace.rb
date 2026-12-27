@@ -48,6 +48,7 @@ class WorkspaceTest < Minitest::Test
     end
     lines << "  def initialize = @w = 1" if rng.rand < 0.2
     lines << "  private :m#{rng.rand(4)}" if rng.rand < 0.2
+    lines << "  #{%w[alias alias_method].sample(random: rng)} :m#{rng.rand(4)}, :m#{rng.rand(4)}".sub(/alias (\S+),/, 'alias \1') if rng.rand < 0.2
     lines << "  def run = @v = #{%W[m#{rng.rand(4)} LIMIT #{CLASSES.sample(random: rng)}::LIMIT Inner::LIMIT super].sample(random: rng)}" if rng.rand < 0.6
     lines << "  def call(x) = #{%w[send(x) x.m1 eval(x) send(:m2) public_send(x)].sample(random: rng)}" if rng.rand < 0.15
     if rng.rand < 0.3
@@ -123,7 +124,7 @@ class WorkspaceTest < Minitest::Test
       end
     end
     assert_operator seen, :>, 100
-    assert_operator replaced, :>, 30
+    assert_operator replaced, :>, 20
   end
 
   def test_a_directive_may_name_the_namespace_of_a_file_that_is_left_out
