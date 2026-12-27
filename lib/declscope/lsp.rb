@@ -194,7 +194,7 @@ module Declscope
     # The range of the name or comment at a one-based line and column.
     def token(path, line, column)
       rest = lines(path)[line - 1].to_s.byteslice(column - 1..).to_s
-      length = rest[/\A(?:#[^\r\n]*|[:@$]*[\w\x80-\xff]+[!?]?)/n].to_s.bytesize
+      length = rest[/\A(?:#[^\r\n]*|[:@$]*[\w\x80-\xff]+[!?]?|\[\]?=?|[-+*\/%&|^<>=~!]+)/n].to_s.bytesize
       { start: position(path, line, column - 1), end: position(path, line, column - 1 + length) }
     end
 

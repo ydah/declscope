@@ -108,6 +108,11 @@ class RenameTest < Minitest::Test
     assert_equal [code.gsub("LIMIT", "CACHE_LIMIT")], changes(code)
   end
 
+  def test_fix_of_a_name_beyond_ascii
+    code = "class Client\n  def read = 合計?\n  private def 合計? = 1\nend\n"
+    assert_equal [code.gsub("合計?", "cache_合計?")], changes(code)
+  end
+
   def test_do_not_rename_an_implicit_attribute
     assert_empty changes("class Client; attr_reader :value; def initialize; @value = 1; end; end")
   end
