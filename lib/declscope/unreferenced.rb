@@ -72,6 +72,8 @@ module Declscope
     TASKS = %r{(?:\A|/)bake(?:/|\.rb\z)}
     # A person calls the methods that such a script defines.
     CONSOLE = /\b(?:IRB|Pry)\.start\b/n
+    # What such a macro names, it reads from a variable that another class may set.
+    READER = /attr_(?:reader|accessor)\b((?:[^\n]*,[ \t]*\n)*[^\n]*)/n
     MODULE = /(?:class|module)[ \t]+([\w:]+)/
 
     # The words of the sources. Those of each file are kept for the next analysis, which reads only
@@ -111,6 +113,7 @@ module Declscope
       paths.each_with_object([Words.new(names), Set.new]) do |path, (words, modules)|
         text = File.binread(path)
         words.read(text)
+        text.scan(READER) { |(list)| list.scan(/\w+/) { |name| words.counts["@#{name}"] += 1 if names.include?("@#{name}") } }
         next if path.match?(Packs::CARRIERS)
 
         text.scan(MODULE) do |(name)|

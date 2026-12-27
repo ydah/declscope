@@ -165,7 +165,9 @@ module Declscope
 
     # The ancestors outside the project whose code has one of the names, with the place, or is not installed.
     def foreign(ancestors, names)
-      word, places, read = /(?<![\w@$])#{Regexp.union(names)}(?![\w?!])/n, {}, Set.new
+      variables = Regexp.union(names.grep(/\A@/).map { |name| name.delete_prefix("@") })
+      word = /(?<![\w@$])#{Regexp.union(names)}(?![\w?!])|attr_(?:reader|writer|accessor)\b(?:[^\n]*,[ \t]*\n)*[^\n]*\b#{variables}\b/n
+      places, read = {}, Set.new
       outermost = ancestors.to_h { |path| [path, path[/\w+/]] }
       unless ancestors.empty?
         Packs.installed(Packs.gems(@project.root).values.compact).each do |path|
