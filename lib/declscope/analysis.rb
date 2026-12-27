@@ -365,7 +365,14 @@ module Declscope
       return if @index.overrides_unseen?(decl)
       return if nested?(decl)
 
-      report(site, OVERPUBLIC, "#{site.label} has no visible callers outside its owner; consider making it private#{" but not #{decl.name}=" if writer_outside?(decl)}")
+      report(site, OVERPUBLIC, "#{site.label} has no visible callers outside its owner; consider making it private#{hint(decl)}")
+    end
+
+    # What to mind when making it private. The keyword private has no effect on def self.name.
+    def hint(decl)
+      return " but not #{decl.name}=" if writer_outside?(decl)
+
+      " with private_class_method" if decl.level == :singleton && decl.file.content.byteslice(decl.location.start_offset - 1) == "."
     end
 
     # Whether another method defines it when it runs, where there is no private to write.

@@ -56,6 +56,15 @@ class ShrinkTest < Minitest::Test
     end
   end
 
+  def test_how_to_make_a_class_method_private
+    Dir.mktmpdir do |dir|
+      code = "class Item\n  def self.build = made\n  def self.made = 1\n  class << self\n    def run = step\n    def step = 1\n  end\nend\nItem.build\nItem.run\n"
+      File.write(File.join(dir, "item.rb"), code)
+      out, = Open3.capture3(RbConfig.ruby, EXE, "shrink", "--format", "json", chdir: dir)
+      assert_equal ["it private with private_class_method", "it private"], JSON.parse(out)["findings"].map { |d| d["message"][/it private.*/] }
+    end
+  end
+
   def test_a_reader_whose_writer_other_code_calls
     Dir.mktmpdir do |dir|
       code = "class Item\n  attr_accessor :outer, :inner\n  def run = outer + inner + (self.inner = 1)\nend\nItem.new.outer = 1\nItem.new.run\n"
