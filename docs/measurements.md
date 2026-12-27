@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Reports are correct | 95% of a sample | 204 of 210 (97%), judged by a coding agent. A person has yet to confirm it |
 | Ancestor chains match Ruby | 99% | 95.8% over 99 gems, where 79 agree in every chain. Rails applications should build the snapshot in CI |
-| Private code that `dead` lists is unused | none wrong | 58 of 58, judged by a coding agent. In ten more code bases 4 of 64 were wrong, which is fixed |
+| Private code that `dead` lists is unused | none wrong | 58 of 58 and later 33 of 33 in GitLab, judged by a coding agent. In ten more code bases 4 of 64 were wrong, which is fixed |
 | Crossings that need two or more names | at most 5% per code base | 0% to 4.8% |
 | Public methods that `shrink` lists can be private | none wrong | 1,085 of 1,086 in RuboCop, Puppet, RDoc, Active Record, Active Support and ten gems, by their tests |
 | Whole Mastodon `app/` and `lib/`, cold | 2 s | 0.8 s |
@@ -264,6 +264,10 @@ use, in a module that `prepend_mod` puts before the class that reads it.
 
 Fourteen of them, in Brakeman, RDoc and YARD, were then deleted from copies. The reports of
 Brakeman on Mastodon and Discourse and the pages that the other two made of RDoc stayed the same.
+
+On 2026-12-28 `dead` listed 33 declarations in GitLab, where only Ruby files, templates and C
+sources were checked out. All were unused by reading the source and searching those files for
+the name.
 
 ## Renames
 
