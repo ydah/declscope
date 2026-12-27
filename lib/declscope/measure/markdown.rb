@@ -82,35 +82,32 @@ module Declscope
       sections << "> No files were analyzed in this package." if pkg[:namespaces].empty?
       sections << "> Every file is in the core namespace." if pkg[:allCore]
       naming = pkg[:findings][Rule::QUALIFY][:asked]
-      rows = pkg[:namespaces].map do |ns|
-        [ns[:namespace], ns[:files].map { |name| "`#{name}`" }.join(", "), ns[:declarations],
-         naming && !ns[:core] ? ns[:qualifyTargets] : "-"]
-      end
-      sections << "## Namespaces" << table([*%w[namespace files declarations], "qualify targets"], rows)
       sections << "## Crossings" << crossings_markdown(pkg)
-      sections << "## Qualify"
       if naming
         rows = qualify_rows(pkg).map do |row|
           next [row[:namespace], *%w[- - - -]] if row[:namespace] == "(core)"
 
           [*row.values_at(:namespace, :exempt, :baselined, :reported), "#{row[:failing]} of #{row[:targets]}"]
         end
-        sections << table(%w[namespace exempt baselined reported saturation], rows)
-      else
-        sections << "`rules.naming.qualify` does not apply to this package."
+        sections << "## Qualify" << table(%w[namespace exempt baselined reported saturation], rows)
       end
+      rows = pkg[:namespaces].map do |ns|
+        [ns[:namespace], ns[:files].map { |name| "`#{name}`" }.join(", "), ns[:declarations],
+         *((ns[:core] ? "-" : ns[:qualifyTargets]) if naming)]
+      end
+      sections << "## Namespaces" << table([*%w[namespace files declarations], *("qualify targets" if naming)], rows)
       sections.join("\n\n")
     end
 
     def crossings_markdown(pkg)
       crossings = pkg[:crossings]
       if crossings.empty?
-        return pkg[:edges].empty? ? "Nothing crosses a namespace in this package." : "All crossings are shared by default."
+        return pkg[:edges].empty? ? "Nothing crosses a namespace in this package." : "The default scopes admit every crossing."
       end
 
       sections = [diagram(crossings), crossing_table(crossings, pkg[:findings][Rule::BOUNDARY][:asked])]
       open_count = pkg[:edges].count { |edge| edge[:state] == :open }
-      sections << "#{open_count} open edges omitted from the diagram and table." if open_count.positive?
+      sections << "Left out: #{Declscope.count(open_count, "edge")} that the default scopes admit." if open_count.positive?
       reached = most_reached(pkg)
       sections << "## Most-reached declarations except `(core)`" << reached if reached
       sections.join("\n\n")
@@ -154,7 +151,7 @@ module Declscope
       rows = groups.sort_by do |(ns, decl), uses|
         [-uses.size, -uses.sum { |e| e[:uses] }, ns, decl]
       end.first(10).map do |(ns, decl), uses|
-        ["`#{decl}`", ns, "#{uses.size} namespace#{'s' if uses.size > 1}", uses.first[:state]]
+        ["`#{decl}`", ns, Declscope.count(uses.size, "namespace"), uses.first[:state]]
       end
       table(["declaration", "namespace", "reached from", "state"], rows)
     end

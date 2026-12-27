@@ -53,7 +53,12 @@ class MeasureTest < Minitest::Test
       assert_equal "declared(test)", data["edges"].find { |e| e["declaration"] == "Account#save" }["state"]
       assert_equal %w[reported exempt], data["names"].map { |name| name["state"] }
       assert data["names"].first["fixable"]
-      assert_includes report.inspect_package("markdown"), "graph LR"
+      text = report.inspect_package("markdown")
+      assert_includes text, "graph LR"
+      assert_equal ["Crossings", "Most-reached declarations except `(core)`", "Qualify", "Namespaces"], text.scan(/^## (.+)/).flatten
+      File.write(File.join(project.root, ".declscope.yaml"), "rules: {naming: {qualify: never}}\n")
+      off = Declscope::Project.new(root: project.root)
+      refute_match(/qualify/i, Declscope::Measure.new(Declscope::Analysis.new(off), off.sources.select { |f| File.dirname(f.path) == "app" }).inspect_package("markdown"))
     end
   end
 
