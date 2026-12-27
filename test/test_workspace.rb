@@ -336,6 +336,14 @@ class ServerTest < Minitest::Test
         _, err, status = Open3.capture3(env, RbConfig.ruby, EXE, "server", chdir: root)
         assert_equal [1, "declscope: a server already runs for #{root}\n"], [status.exitstatus, err]
         assert Declscope::Client.answer(root, "check", { files: ["b.rb"] })
+        File.write(File.join(root, "bad.rb"), "class (")
+        [%w[contract a.rb], %w[map A], %w[explain A#work], %w[inspect .]].each do |command|
+          answers = [nil, "0"].map do |setting|
+            Open3.capture3({ "DECLSCOPE_SERVER" => setting }, RbConfig.ruby, EXE, *command, "--allow-errors", chdir: root)
+          end
+          assert_equal(*answers.map { |out, err, status| [out, err, status.exitstatus] })
+          assert_includes answers.first[1], "left out bad.rb:1"
+        end
       ensure
         Process.kill("TERM", pid)
         Process.wait(pid)
