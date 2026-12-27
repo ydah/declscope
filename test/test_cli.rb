@@ -71,6 +71,13 @@ class CLITest < Minitest::Test
     out = cli(3, "--allow-errors")
     assert_includes out, "left out bad.rb:1"
     assert_includes out, "A#work"
+    [%w[contract a.rb], %w[map A], %w[explain A#work], %w[inspect .]].each do |command|
+      cli(1, *command)
+      out = cli(0, *command, "--allow-errors")
+      assert_includes out, "left out bad.rb:1"
+      assert_includes out, "work"
+    end
+    cli(2, "rename", "A#work", "job", "--allow-errors")
   end
 
   def test_errors_show_without_warnings

@@ -32,12 +32,12 @@ module Declscope
 
       Options:
     TEXT
-    # Commands that can leave out files with syntax errors.
-    TOLERANT = [nil, "check", "survey", "shrink", "dead"].freeze
     # Commands about runtime evidence. They neither report nor fix.
     EVIDENCE = %w[snapshot doctor trace].freeze
     # Commands whose arguments name one location, file or module instead of paths to report.
     QUESTIONS = %w[explain contract map].freeze
+    # Commands that can leave out files with syntax errors.
+    TOLERANT = [nil, "check", "survey", "inspect", "shrink", "dead", *QUESTIONS].freeze
 
     # workspaces: returns the workspace a long-lived server keeps for a root and options.
     def initialize(workspaces: nil)
