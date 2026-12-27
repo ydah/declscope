@@ -5,7 +5,7 @@
 | Goal | Target | Measured |
 | --- | --- | --- |
 | Reports are correct | 95% of a sample | 204 of 210 (97%), judged by a coding agent. A person has yet to confirm it |
-| Ancestor chains match Ruby | 99% | 98.4% over 25 gems, 84% to 100% each. Rails applications should build the snapshot in CI |
+| Ancestor chains match Ruby | 99% | 95.8% over 99 gems, where 79 agree in every chain. Rails applications should build the snapshot in CI |
 | Private code that `dead` lists is unused | none wrong | 58 of 58, judged by a coding agent |
 | Crossings that need two or more names | at most 5% per code base | 0% to 4.8% |
 | Public methods that `shrink` lists can be private | none wrong | 553 of 553 in RuboCop, Active Record, Active Support and ten gems, by their tests |
@@ -211,6 +211,12 @@ The same comparison on installed gems, with every file under `lib/` that loads:
 
 Capybara differs in where a module that its Minitest support adds appears, and
 in a module that its RSpec matchers include only when RSpec is loaded.
+
+On 2026-12-27 a wider set of 99 gems, each loaded by its main file alone, had
+7,338 modules. In 7,027 of them (95.8%) the chains agree, and so does every chain
+of 79 gems. Unparser (121) and RSS (101) make up most of the 311 others, because
+they create mixins and classes while they load. In 51 chains declscope has a
+module that Ruby lacks, often from a file that the main file does not load.
 
 ### Visibility
 
