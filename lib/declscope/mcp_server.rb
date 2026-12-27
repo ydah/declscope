@@ -40,7 +40,8 @@ module Declscope
     def serve(root)
       server = MCP::Server.new(name: "declscope", version: VERSION, tools: tools(Workspace.new(root:)),
                                instructions: "Ask before writing code that calls a private method, reads an instance " \
-                                             "variable or uses a constant from another file. Run check after editing.")
+                                             "variable or uses a constant from another file. Run check after editing. " \
+                                             "Answers do not cover the files in leftOut, which have errors.")
       MCP::Server::Transports::StdioTransport.new(server).open
     end
 

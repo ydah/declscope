@@ -12,16 +12,26 @@ module Declscope
 
     # arguments: path, line and column of a location or the name of a declaration, from, or files, by symbol.
     # Raises ArgumentError for a question the project cannot answer.
+    # Files with a syntax error are left out and listed, unless the question is about one.
     def call(workspace, name, arguments)
-      query = workspace.query
+      query = workspace.query(allow_errors: :file)
+      left_out = query.analysis.project.skipped
       relative = ->(path) { Project.relative(path, workspace.root) }
+      reason = left_out.values_at(*arguments.values_at(:path, :from).compact.map(&relative)).compact.first
+      raise ArgumentError, reason if reason
+
+      data = reply(workspace, query, relative, name, arguments)
+      left_out.empty? ? data : data.merge(leftOut: left_out.values)
+    end
+
+    def reply(workspace, query, relative, name, arguments)
       case name
       when "scope_of" then first_uses(query.scope_of(site(query, relative, arguments)), 20)
       when "uses_of" then first_uses(query.scope_of(site(query, relative, arguments)).slice(:declaration, :scope, :uses), 200)
       when "can_use"
         from = relative.call(arguments.fetch(:from))
         # A file that is yet to be written is asked about as an empty one.
-        query = workspace.session.tap { |own| own.open(from, "") }.query unless query.source(from) || File.exist?(File.join(workspace.root, from))
+        query = workspace.session.tap { |own| own.open(from, "") }.query(allow_errors: :file) unless query.source(from) || File.exist?(File.join(workspace.root, from))
         query.can_use(site(query, relative, arguments), from)
       when "check" then check(query, arguments.fetch(:files).to_h { |path| [path, relative.call(path)] })
       when "contract"

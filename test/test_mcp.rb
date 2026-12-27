@@ -58,6 +58,18 @@ class MCPTest < Minitest::Test
       File.write(File.join(root, "a.rb"), "class A\n  private def work = 1\n  def run = [#{(["work"] * 190).join(", ")}]\nend\n")
       listed = ->(name) { call.call(name, { path: "a.rb", line: 2 }).then { |d| [d["uses"].size, d["uses"].count { |u| !u["admitted"] }, d["moreUses"]] } }
       assert_equal [[20, 20, 200], [200, 30, 20]], [listed.call("scope_of"), listed.call("uses_of")]
+      File.write(File.join(root, "d.rb"), "class (")
+      broken = "d.rb:1:"
+      [["contract", { path: "a.rb" }], ["scope_of", { declaration: "A#work" }], ["can_use", { path: "a.rb", line: 2, from: "new.rb" }],
+       ["check", { files: ["a.rb", "d.rb"] }]].each do |name, arguments|
+        answer = call.call(name, arguments)
+        assert_equal [true], answer["leftOut"].map { |message| message.start_with?(broken) }, name
+        assert_equal ["d.rb"], answer["notChecked"] if name == "check"
+      end
+      [["contract", { path: "d.rb" }], ["can_use", { path: "a.rb", line: 2, from: "d.rb" }]].each do |name, arguments|
+        result = client.call_tool(name:, arguments:)["result"]
+        assert_equal [true, true], [result["isError"], result.dig("content", 0, "text").start_with?(broken)]
+      end
       File.write(File.join(root, "d.rb"), "")
       File.chmod(0, File.join(root, "d.rb"))
       denied = client.call_tool(name: "contract", arguments: { path: "a.rb" }).dig("result", "content", 0, "text")
