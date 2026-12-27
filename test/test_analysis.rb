@@ -156,6 +156,13 @@ class AnalysisTest < Minitest::Test
     end
   end
 
+  def test_a_test_that_sets_the_variable_uses_its_own
+    suite = "class SuiteTest\n  def setup = @user = 1\n  def test_user = @user\nend\n"
+    assert_empty analyze("a_test.rb" => suite, "b_test.rb" => suite)
+    assert_equal ["a_test.rb"], analyze("a_test.rb" => suite, "b_test.rb" => "class SuiteTest\n  def test_more = @user\nend\n").map(&:path)
+    assert_equal ["a.rb"], analyze("a.rb" => suite, "b.rb" => suite).map(&:path)
+  end
+
   def test_a_file_that_defines_the_method_uses_its_own
     script = "private def ask = 1\nask\n"
     assert_empty analyze("a.rb" => script, "b.rb" => script)

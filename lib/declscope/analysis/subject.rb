@@ -31,7 +31,7 @@ module Declscope
 
     # Whether a use is in a namespace that declares it. The file whose private_constant hides a constant
     # has a part in that, and so has a file that defines the same method, or sets the same variable at
-    # the top level, such as another script.
+    # the top level, such as another script, or in a test class that only shares its name.
     def home?(use)
       identity = use.file.identity
       use.file.equal?(file) || identity == file.identity || defined_at?(use) ||
@@ -39,7 +39,7 @@ module Declscope
     end
 
     def defined_at?(use)
-      (decl.kind == :method || (decl.kind == :ivar && decl.owner == "Object")) &&
+      (decl.kind == :method || (decl.kind == :ivar && (decl.owner == "Object" || (file.test? && use.file.test?)))) &&
         use.via != :super && @index.defined_in?(use.file, decl)
     end
 
