@@ -6,9 +6,9 @@
 | --- | --- | --- |
 | Reports are correct | 95% of a sample | 204 of 210 (97%), judged by a coding agent. A person has yet to confirm it |
 | Ancestor chains match Ruby | 99% | 95.8% over 99 gems, where 79 agree in every chain. Rails applications should build the snapshot in CI |
-| Private code that `dead` lists is unused | none wrong | 58 of 58, judged by a coding agent |
+| Private code that `dead` lists is unused | none wrong | 58 of 58, judged by a coding agent. In ten more code bases 4 of 64 were wrong, which is fixed |
 | Crossings that need two or more names | at most 5% per code base | 0% to 4.8% |
-| Public methods that `shrink` lists can be private | none wrong | 553 of 553 in RuboCop, Active Record, Active Support and ten gems, by their tests |
+| Public methods that `shrink` lists can be private | none wrong | 1,085 of 1,086 in RuboCop, Puppet, RDoc, Active Record, Active Support and ten gems, by their tests |
 | Whole Mastodon `app/` and `lib/`, cold | 2 s | 0.8 s |
 | The same after editing one file, through the server | 200 ms | 78 ms median, 90 ms at most |
 | 50,000 files, cold, four processes | 60 s | 26 s for 60,736 files |
@@ -312,6 +312,11 @@ copy of the code base, and the tests ran on the result, as for renames.
 | RuboCop | 174 | 28,174 | 0 |
 | Active Record, on SQLite, and Active Support | 93 | 18,527 | 0 |
 | The ten gems above | 286 | 12,438 | 0 |
+
+On 2026-12-27 the same was done with Puppet and RDoc, tests included: 379 methods of Puppet with
+25,230 examples and 154 of RDoc with 2,584 tests. In Puppet the same 167 examples failed before
+and after. In RDoc one method could not be private, since a test defines it when it runs. Such
+methods are no longer listed.
 
 Methods without any visible caller are not listed. A framework or generated code calls many
 of them: making them private broke 675 tests of RuboCop and 73 of Active Record.

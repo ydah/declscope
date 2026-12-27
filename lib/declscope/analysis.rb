@@ -363,8 +363,17 @@ module Declscope
       return if @index.uncertain?(decl) || site.idle? || !internal?(site.file)
       # A library that has the overridden method may call it too.
       return if @index.overrides_unseen?(decl)
+      return if nested?(decl)
 
       report(site, OVERPUBLIC, "#{site.label} has no visible callers outside its owner; consider making it private#{" but not #{decl.name}=" if writer_outside?(decl)}")
+    end
+
+    # Whether another method defines it when it runs, where there is no private to write.
+    def nested?(decl)
+      sites_in(decl.file.path).any? do |site|
+        outer = site.decl.start
+        site.decl.kind == :method && outer.start_offset < decl.start.start_offset && outer.end_offset >= decl.start.end_offset
+      end
     end
 
     # Whether attr_accessor declares the method along with a writer that code outside may call.

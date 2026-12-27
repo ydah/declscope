@@ -17,6 +17,10 @@ class ShrinkTest < Minitest::Test
           def reflected = 2
           def rendered = 3
           def matched? = true
+          def nesting
+            def nested = 7
+            nested
+          end
           def in_an_example = 6
           def self.external = 4
           # declscope:ignore overpublic
