@@ -145,7 +145,7 @@ class LSPTest < Minitest::Test
       actions = request(2, "textDocument/codeAction",
                         { textDocument: { uri: a_uri }, range: { start: { line: 1, character: 0 }, end: { line: 1, character: 0 } },
                           context: { diagnostics: [diagnostic] } })["result"]
-      assert_equal ["Share work with # declscope:shared(descendants)", "Share work with # declscope:shared"],
+      assert_equal ["Share A#work with # declscope:shared(descendants)", "Share A#work with # declscope:shared"],
                    actions.map { |a| a["title"] }
       assert_equal "  # declscope:shared(descendants)\n", actions.first.dig("edit", "changes", a_uri, 0, "newText")
       assert_equal actions, request(13, "textDocument/codeAction", { textDocument: { uri: b_uri }, range: used, context: {} })["result"]

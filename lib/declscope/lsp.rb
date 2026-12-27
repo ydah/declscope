@@ -323,7 +323,7 @@ module Declscope
 
       [site.needed, Scope::SHARED].uniq.flat_map do |scope|
         Fix.insert(site, scope).select { |edit| comment?(edit) }.map do |edit|
-          action("Share #{site.decl.name} with # declscope:#{scope}", [edit], isPreferred: scope == site.needed)
+          action("Share #{site.key} with # declscope:#{scope}", [edit], isPreferred: scope == site.needed)
         end
       end
     end
