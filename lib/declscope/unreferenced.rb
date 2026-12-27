@@ -11,14 +11,14 @@ module Declscope
   # name in a string or a gem that calls a method it expects, counts as a reference.
   class Unreferenced
     # The words of source text: how often each of the given names occurs, and parts of names built
-    # with interpolation or concatenation, such as "visit_#{type}".
+    # with interpolation or concatenation, such as "visit_#{type}". Names and text are bytes.
     class Words
-      WORD = /(?<![\w@$])@{0,2}[a-zA-Z_]\w*[!?=]?/
+      WORD = /(?<![\w@$\x80-\xff])@{0,2}[a-zA-Z_\x80-\xff][\w\x80-\xff]*[!?=]?/n
       # A search for _ is faster than one for a word that ends with it.
       PREFIX_END = /_(?:\#\{|["'])/
-      SUFFIX = /(?:\}|["'])(_\w+[!?=]?)/
+      SUFFIX = /(?:\}|["'])(_[\w\x80-\xff]+[!?=]?)/n
       # A keyword may name an attribute to assign, as in with(name: 1).
-      LABEL = /(?<![\w:@$])([a-z_]\w*):(?!:)/
+      LABEL = /(?<![\w:@$\x80-\xff])([a-z_\x80-\xff][\w\x80-\xff]*):(?!:)/n
 
       attr_reader :counts, :prefixes, :suffixes
 
@@ -47,7 +47,7 @@ module Declscope
         end
         text.scan(PREFIX_END) do
           finish = $~.begin(0)
-          start = (text.rindex(/\W/, finish) || -1) + 1
+          start = (text.rindex(/[^\w\x80-\xff]/n, finish) || -1) + 1
           prefix = text[start..finish].sub(/\A\d+/, "")
           @prefixes << prefix if prefix.size > 2
         end
@@ -113,7 +113,7 @@ module Declscope
       paths.each_with_object([Words.new(names), Set.new]) do |path, (words, modules)|
         text = File.binread(path)
         words.read(text)
-        text.scan(READER) { |(list)| list.scan(/\w+/) { |name| words.counts["@#{name}"] += 1 if names.include?("@#{name}") } }
+        text.scan(READER) { |(list)| list.scan(/[\w\x80-\xff]+/n) { |name| words.counts["@#{name}"] += 1 if names.include?("@#{name}") } }
         next if path.match?(Packs::CARRIERS)
 
         # The indentation tells what a module is in. Each is known by the ends of its full name.
@@ -149,7 +149,7 @@ module Declscope
     private
 
     def candidate?(decl)
-      decl.visibility == :private && decl.name.match?(/\A@{0,2}\w+[!?=]?\z/) &&
+      decl.visibility == :private && decl.name.match?(/\A@{0,2}[\w[^\x00-\x7F]]+[!?=]?\z/) &&
         !(decl.owner == "Object" && (decl.file.path.match?(TASKS) || decl.file.content.b.match?(CONSOLE))) &&
         !@index.uncertain?(decl) && !@index.overrides?(decl) && !@index.shares?(decl) && !@index.unknown_host?(decl) && !calls_super?(decl) && !kept?(decl) &&
         !(decl.kind == :ivar && @index.adrift?(decl.name))
@@ -159,7 +159,7 @@ module Declscope
     # that takes its name may, here or in a related module, as in pattr_initialize :users.
     def kept?(decl)
       return false unless %i[ivar cvar].include?(decl.kind)
-      return true if decl.file.content.b.match?(/(?<!:):#{decl.name.delete("@")}\b/n) || @index.tied?(decl)
+      return true if decl.file.content.b.match?(/(?<!:):#{decl.name.delete("@").b}(?![\w\x80-\xff])/n) || @index.tied?(decl)
 
       decl.file.facts.references.any? do |ref|
         ref.name == decl.name && ref.via != :write && ref.kind == decl.kind && ref.owner == decl.owner &&
@@ -197,10 +197,10 @@ module Declscope
 
     # Leave out names that the text of the project has more often than the index can account for.
     def unmentioned(sites, sources)
-      words = Unreferenced.mentioned(sources, sites.to_set { |site| site.decl.name })
+      words = Unreferenced.mentioned(sources, sites.to_set { |site| site.decl.name.b })
       sites.reject do |site|
         name = site.decl.name
-        words.built?(name) || words.count(name) > @index.mentions(name).size + @index.calls_on_objects(name)
+        words.built?(name.b) || words.count(name.b) > @index.mentions(name).size + @index.calls_on_objects(name)
       end
     end
 
@@ -211,15 +211,15 @@ module Declscope
       gems = Packs.gems(@root)
       directories = gems.values.compact
       missing = gems.filter_map { |gem, dir| gem.delete("-_").downcase unless dir }
-      words, modules = Unreferenced.installed(directories, sites.to_set { |site| site.decl.name })
+      words, modules = Unreferenced.installed(directories, sites.to_set { |site| site.decl.name.b })
       left = sites.reject do |site|
-        name = site.decl.name
+        name = site.decl.name.b
         (words.count(name).positive? || words.built?(name)) &&
           (@index.unknown_ancestors(site.decl).any? || reopens?(site.decl, modules))
       end
       readable = missing.empty? && directories.any?
       @unknown, known = left.partition do |site|
-        missing.include?(site.decl.owner[/\A\w+/].downcase) ||
+        missing.include?(site.decl.owner[/\A[^:]+/].downcase) ||
           @index.unknown_ancestors(site.decl).any? { |path| path ? !read?(path, modules) : !readable }
       end
       known

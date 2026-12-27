@@ -284,6 +284,15 @@ class DeadTest < Minitest::Test
     assert_equal ['ivar Child#@payload'], dead("base.rb" => base, "child.rb" => child.sub(" < Base", "")).first
   end
 
+  def test_names_beyond_ascii
+    code = "class Order\n  def go = @金額 = 1\n  private\n  def 合計_税込 = 1\nend\n"
+    assert_equal ['ivar Order#@金額', "method Order#合計_税込"], dead("order.rb" => code, "b.rb" => "S = '合計_税込額'\n").first.sort
+    ["X.send('合計_税込')", "S = 'a 合計_税込 b'", 'S = "合計_#{x}"', 'S = "#{x}_税込"'].each do |use|
+      assert_equal ['ivar Order#@金額'], dead("order.rb" => code, "b.rb" => "#{use}\n").first, use
+    end
+    assert_equal ["method Order#合計_税込"], dead("order.rb" => code, "b.rb" => "S = :@金額\n").first
+  end
+
   def test_names_in_strings_of_extensions
     found, = dead("lib/base.rb" => <<~CODE, "ext/base/base.c" => <<~CODE)
       class Base
