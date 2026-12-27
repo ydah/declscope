@@ -62,6 +62,20 @@ class MeasureTest < Minitest::Test
     end
   end
 
+  def test_the_diagram_draws_only_the_largest_crossings
+    Dir.mktmpdir do |dir|
+      names = (1..31).map { |i| "m#{i}" }
+      File.write(File.join(dir, "a.rb"), "class A\n#{names.map { |name| "  private def #{name} = 1\n" }.join}  private def more = 1\nend\n")
+      names.each { |name| File.write(File.join(dir, "#{name}.rb"), "class A\n  def use_#{name} = #{name}#{' + more' if name == 'm31'}\nend\n") }
+      project = Declscope::Project.new(root: dir)
+      text = Declscope::Measure.new(Declscope::Analysis.new(project), project.sources).inspect_package("markdown")
+      assert_equal 30, text.scan("==>").size
+      assert_includes text, "==>|2|"
+      assert_includes text, "The diagram shows the 30 largest of 31 crossings."
+      assert_includes text, "Table of crossings (31)"
+    end
+  end
+
   def test_survey_counts_what_the_findings_need
     Dir.mktmpdir do |dir|
       { "a.rb" => "class A\n  private def one = 1\n  private def two = 2\n  private def three = 3\nend", "b.rb" => "class B < A\n  def go = one + two\nend",

@@ -4,6 +4,10 @@
 
 module Declscope
   class Measure
+    # More arrows than this cannot be told apart. The crossings come largest first.
+    DRAWN = 30
+    private_constant :DRAWN
+
     private
 
     def table(headers, rows)
@@ -105,7 +109,9 @@ module Declscope
         return pkg[:edges].empty? ? "Nothing crosses a namespace in this package." : "The default scopes admit every crossing."
       end
 
-      sections = [diagram(crossings), crossing_table(crossings, pkg[:findings][Rule::BOUNDARY][:asked])]
+      sections = [diagram(crossings.first(DRAWN))]
+      sections << "The diagram shows the #{DRAWN} largest of #{crossings.size} crossings." if crossings.size > DRAWN
+      sections << crossing_table(crossings, pkg[:findings][Rule::BOUNDARY][:asked])
       open_count = pkg[:edges].count { |edge| edge[:state] == :open }
       sections << "Left out: #{Declscope.count(open_count, "edge")} that the default scopes admit." if open_count.positive?
       reached = most_reached(pkg)

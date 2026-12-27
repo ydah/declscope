@@ -466,6 +466,13 @@ class CLITest < Minitest::Test
     assert_includes cli(0, "contract", "b.rb"), "of other files used here\n  A#work  a.rb, private, crossing\n"
     map = cli(0, "map", "A")
     assert_includes map, 'f1 -- "work: descendants" --> f0'
+    write("m.rb", "class A\n  private def one = 1\n  private def two = 2\nend\n")
+    write("n.rb", "class A\n  private def alone = 1\nend\n")
+    write("o.rb", "class E < A\n  def go = two + one\nend\n")
+    map = cli(0, "map", "A")
+    assert_match(/-- "one, two: descendants" -->/, map)
+    refute_includes map, "n.rb"
+    %w[m.rb n.rb o.rb].each { |path| File.delete(File.join(@dir, path)) }
     cli(2, "explain", "a.rb:9")
     write("d.rb", "class D < A\n  def run = work\n  def twice = work + work\nend\n")
     write("a.rb", "class A\n  private def work = 1\n  def run = work\nend\n")

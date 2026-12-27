@@ -200,13 +200,16 @@ module Declscope
                       .flat_map do |site|
         site.outside.select { |use| paths.include?(use.file.path) }.map do |use|
           principal = Scope.explain(site.access(use)).first
-          [use.file.path, site.file.path, "#{site.decl.name}: #{principal == Scope::EVERYONE ? 'shared' : principal}"]
+          [use.file.path, site.file.path, principal == Scope::EVERYONE ? "shared" : principal.to_s, site.decl.name.to_s]
         end
-      end.uniq
+      end.uniq.sort.group_by { |edge| edge.first(3) }
+      # Files without an arrow say nothing beside those that have one.
+      linked = edges.keys.flat_map { |from, to, _| [from, to] }.to_set
+      files = files.select { |file| linked.include?(file.path) } if linked.any?
       ids = files.each_with_index.to_h { |file, i| [file.path, "f#{i}"] }
       lines = ["flowchart LR"]
       files.each { |file| lines << "  #{ids[file.path]}[\"#{file.path}\"]" }
-      edges.sort.each { |from, to, label| lines << "  #{ids[from]} -- \"#{label}\" --> #{ids[to]}" }
+      edges.each { |(from, to, principal), uses| lines << "  #{ids[from]} -- \"#{uses.map(&:last).join(', ')}: #{principal}\" --> #{ids[to]}" }
       lines.join("\n")
     end
 
