@@ -59,6 +59,19 @@ compat: none
 - **directive** and **filter** report invalid directives and a nested only
   list cancelled by an outer one.
 
+## Test roots
+
+A test shares the namespace of the file it is about. `tests.roots` says where to look
+for that file, by the directory of the test, at the root or inside another directory.
+The mapping replaces the default one, so repeat the entries to keep:
+
+```yaml
+tests:
+  roots:
+    spec/enterprise: [enterprise/app, enterprise/lib]
+    spec: [app, lib, "."]
+```
+
 ## Knowledge packs
 
 The index models inheritance, mixins, self calls and super. Knowledge packs
