@@ -80,7 +80,9 @@ jobs:
 
 A directory is a package. Each file gets a namespace from its snake_case stem.
 A test such as `spec/models/user_spec.rb` looks for `models/user.rb` under
-`app`, `lib`, then the root. Put `# declscope:namespace ../user` at the top of
+`app`, `lib`, then the root. A test in `core/spec` looks in `core`, and
+`test/cache_test.rb` of a gem finds `lib/my_gem/cache.rb` if only one directory
+of `lib` has it. Put `# declscope:namespace ../user` at the top of
 `models/user/authentication.rb` to join `models/user.rb`. Use
 `# declscope:core` for a package's unnamed namespace, exempt from naming checks.
 

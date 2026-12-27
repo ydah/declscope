@@ -230,6 +230,17 @@ class TestProject < Minitest::Test
     assert_empty project(tests: false).sources.select(&:test?)
   end
 
+  def test_tests_of_engines_and_gems_find_their_subjects
+    %w[user core/app/models/user core/lib/shop/cache core/lib/shop/tax core/lib/other/tax lib/shop/cache lib/shop/io/pipe].each { |path| write "#{path}.rb" }
+    tests = { "core/spec/models/user_spec.rb" => "core/app/models/user.rb", "core/spec/cache_spec.rb" => "core/lib/shop/cache.rb",
+              "test/test_cache.rb" => "lib/shop/cache.rb", "test/io/pipe_test.rb" => "lib/shop/io/pipe.rb" }
+    [*tests.keys, "core/spec/tax_spec.rb", "contest/user_test.rb"].each { |path| write path }
+    files = project.sources.to_h { |file| [file.path, file.identity] }
+    tests.each { |test, subject| assert_equal files[subject], files[test], test }
+    assert_equal ["core/spec", "tax"], files["core/spec/tax_spec.rb"]
+    assert_equal ["contest", "user"], files["contest/user_test.rb"]
+  end
+
   def test_custom_test_roots_and_patterns
     write ".declscope.yaml", <<~YAML
       tests:

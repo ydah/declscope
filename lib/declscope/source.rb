@@ -111,10 +111,11 @@ module Declscope
     def subject_paths
       @subject_paths ||= begin
         dirs = config.dig("tests", "roots").flat_map do |from, targets|
-          next [] unless directory == from || directory.start_with?("#{from}/")
+          # The directory of tests may be inside that of an engine or a gem, such as core/spec.
+          before, found, after = "/#{directory}/".partition("/#{from}/")
+          next [] if found.empty?
 
-          suffix = directory.delete_prefix(from).delete_prefix("/")
-          targets.map { |target| File.join(target, suffix) }
+          targets.map { |target| Pathname.new(before.delete_prefix("/")).join(target, after).cleanpath.to_s }
         end
         [*dirs, directory].map { |dir| File.join(dir, "#{reading.identity.last}.rb").delete_prefix("./") }
       end

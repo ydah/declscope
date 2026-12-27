@@ -83,7 +83,7 @@ module Declscope
       end
       sources.sort_by!(&:path)
       settle_names
-      subjects = sources.reject(&:test?).to_h { |file| [file.path, file] }
+      subjects = subjects(sources.reject(&:test?))
       sources.each { |file| file.match_subject(subjects) if file.test? }
     end
 
@@ -138,6 +138,14 @@ module Declscope
         errors << [cancelled.first, 1, "filter.only stated in #{only.dir} matches " \
                  "#{cancelled.size} file(s) here, but an only above it removes them all, so this package is read as empty"]
       end
+    end
+
+    # Files by path, and by the path without the directory that a gem has in lib, if that is one file's:
+    # test/cache_test.rb is about lib/active_support/cache.rb.
+    def subjects(files)
+      inner = files.group_by { |file| file.path[%r{(?:\A|.*/)lib/(?=[^/]+/)}]&.then { |lib| lib + file.path.delete_prefix(lib).partition("/").last } }
+      inner = inner.select { |path, found| path && found.one? }.transform_values(&:first)
+      inner.merge(files.to_h { |file| [file.path, file] })
     end
 
     # Read files with class A::B inside other modules again if that A belongs to one of them.
