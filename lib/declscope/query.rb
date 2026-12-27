@@ -118,12 +118,13 @@ module Declscope
       file = source(path)
       raise ArgumentError, "#{path} is not a source of this project" unless file
 
-      own = sites_in(path).select { |site| site.decl.visibility == :private || site.origin }.map do |site|
+      kept = ->(site) { site.decl.visibility == :private || site.origin }
+      own = sites_in(path).select(&kept).map do |site|
         users = site.outside.map { |use| namespace(use.file) }.uniq.sort
         { declaration: site.key, scope: site.scope.to_s, usedBy: users,
           crossing: site.crossing.any? }
       end
-      used = borrowed(path).group_by { |_, site| site }.map do |site, pairs|
+      used = borrowed(path).group_by { |_, site| site }.select { |site, _| kept.call(site) }.map do |site, pairs|
         { declaration: site.key, path: site.file.path, scope: site.scope.to_s,
           crossing: pairs.any? { |use, _| !site.admits?(use) } }
       end

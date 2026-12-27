@@ -463,7 +463,7 @@ class CLITest < Minitest::Test
     data = JSON.parse(cli(0, "explain", "a.rb:2", "--format", "json"))
     assert_equal ["b.rb:1:24"], data["uses"].map { |u| u["location"] }
     assert_includes cli(0, "contract", "a.rb"), "A#work  private, used from b, crossing"
-    assert_includes cli(0, "contract", "b.rb"), "A#work  a.rb, private, crossing"
+    assert_includes cli(0, "contract", "b.rb"), "of other files used here\n  A#work  a.rb, private, crossing\n"
     map = cli(0, "map", "A")
     assert_includes map, 'f1 -- "work: descendants" --> f0'
     cli(2, "explain", "a.rb:9")

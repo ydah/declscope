@@ -7,7 +7,11 @@ description: Introduce declscope to a Ruby repository, measure namespace crossin
 
 1. Run `bundle exec declscope survey --format json` at the Gemfile root. Check
    configuration chains, enabled rules, ignored and baselined counts. A rule
-   with asked=false gives no evidence about the code.
+   with asked=false gives no evidence about the code. `needs` counts the scopes
+   that the crossings need. If most are descendants or ancestors, ask whether the
+   team accepts calls between a class and its subclasses or mixins. If so, set
+   `defaults: {private_methods: "shared(descendants, ancestors)"}`, and the same
+   for instance_variables and private_constants where it applies.
 2. Choose a package with reported crossings and run
    `bundle exec declscope inspect path/to/package`. Use the edges to distinguish
    inheritance, a shared mixin and two halves of the same concern. Investigate
