@@ -58,7 +58,8 @@ module Declscope
 
     def validate(section, defaults, prefix)
       keys = defaults.keys.join(", ")
-      raise ArgumentError, "expected a mapping with keys #{keys}" unless section.is_a?(Hash)
+      name = "#{prefix.chomp(".")}: " unless prefix.empty?
+      raise ArgumentError, "#{name}expected a mapping with keys #{keys}" unless section.is_a?(Hash)
 
       section.each do |key, value|
         path = "#{prefix}#{key}"

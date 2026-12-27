@@ -58,6 +58,7 @@ module Declscope
 
       @paths = select_paths(argv)
       @sources = @project.sources.select { |file| selected?(file.path) }
+      $stderr.puts "declscope: nothing was checked, because no source file is selected" if @sources.empty? && !measuring? && !QUESTIONS.include?(@command)
       @project.sources.map(&:packs).uniq.flat_map(&:warnings).uniq.each { |message| $stderr.puts "declscope: #{message}" }
       baseline = @command == "baseline"
       fixes = @command == "inspect" ? :preview : [nil, "check"].include?(@command)

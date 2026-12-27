@@ -74,7 +74,7 @@ module Declscope
       external = root ? Packs.locked(root) : {}
       known = BUNDLED + external.keys
       (enable + disable).each do |name|
-        raise ArgumentError, "unknown pack #{name.inspect} (available: #{known.join(', ')})" unless known.include?(name)
+        raise ArgumentError, "packs: unknown pack #{name.inspect} (available: #{known.join(', ')})#{Declscope.suggest(name, known)}" unless known.include?(name)
       end
       @packs = (BUNDLED - disable + (external.keys & enable)).map { |name| Pack.registry.fetch(name) }
       @packs << custom(callbacks) unless callbacks.empty?

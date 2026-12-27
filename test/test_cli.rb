@@ -84,6 +84,16 @@ class CLITest < Minitest::Test
     cli(2, "rename", "A#work", "job", "--allow-errors")
   end
 
+  def test_configuration_mistakes_name_their_place
+    write(".declscope.yaml", "rules:\n")
+    assert_includes cli(2), ".declscope.yaml: rules: expected a mapping with keys boundary"
+    write(".declscope.yaml", "packs: {enable: [rial]}")
+    assert_match(/packs: unknown pack "rial" .* Did you mean rails\?/, cli(2))
+    refute_includes cli(3, "--config", File::NULL), "nothing was checked"
+    write(".declscope.yaml", "filter: {only: [nowhere/**]}")
+    assert_includes cli(0), "nothing was checked"
+  end
+
   def test_errors_show_without_warnings
     write("bad.rb", "class (")
     _, err, = Open3.capture3(RbConfig.ruby, "-W0", EXE, chdir: @dir)
