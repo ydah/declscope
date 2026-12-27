@@ -259,13 +259,19 @@ module Declscope
 
     # The places that have the name in a way that syntax cannot resolve.
     def suspects(decl)
-      open = open?(decl)
+      open, loose, strangers = open?(decl), loose?(decl.owner), strangers(decl)
       Enumerator.new do |places|
         @files.each_value do |file|
-          next unless file.facts.possible.include?(decl.name) || (open && file.facts.called.key?(decl.name))
+          known = strangers.select { |other| other.file.equal?(file) }.map { |other| other.location.start_line }
+          file.facts.references.each do |ref|
+            next unless ref.base == decl.name && (stray?(ref) || (loose && @resolver.resolve(ref).empty?))
 
-          lines = literal_lines(file, decl.name, open)
-          lines.empty? ? places << file.path : lines.each { |line| places << "#{file.path}:#{line}" }
+            known.concat(ref.positions.each_slice(4).map { |_, _, line, _| line })
+          end
+          literal = file.facts.possible.include?(decl.name) || (open && file.facts.called.key?(decl.name))
+          lines = literal ? literal_lines(file, decl.name, open) : []
+          places << file.path if literal && lines.empty?
+          (known | lines).sort.each { |line| places << "#{file.path}:#{line}" }
         end
         @excluded.each { |path, names| places << path if names.include?(decl.name) }
       end
@@ -290,7 +296,7 @@ module Declscope
         return "Ruby defines #{new_name} for every object"
       end
 
-      twin = twin(decl)
+      twin = relative(decl)
       return "#{twin.owner} defines it too" if twin
 
       restated = restated(decl)
@@ -304,7 +310,6 @@ module Declscope
       holder ||= @holders[new_name]&.first if decl.kind == :constant
       return "#{holder.first} already has #{new_name}" if holder
 
-      loose = loose?(decl.owner)
       @files.each_value do |file|
         return "#{file.path} already uses #{new_name}" if files.include?(file) && file.facts.reserved.include?(new_name)
 
@@ -315,7 +320,6 @@ module Declscope
 
           found = @resolver.resolve(ref)
           return "a use in #{file.path} may reach another #{old}" if found.size > 1 && found.include?(decl)
-          return "a use in #{file.path} has no declaration of its own" if stray?(ref) || (loose && found.empty?)
         end
       end
       nil
@@ -451,15 +455,21 @@ module Declscope
       end
     end
 
-    # Another declaration of the name that may meet this one in an object: in a related module, or
-    # with either in a mixin that only unknown code includes, or with both in classes of an extension.
-    def twin(decl)
-      others = @holders.fetch(decl.name).map { |key| @definitions[key][decl.name] }.reject { |other| other.equal?(decl) }
-      return others.first if others.empty? || loose_member?(decl)
+    # Another declaration of the name that may meet this one in an object.
+    def twin(decl) = relative(decl) || strangers(decl).first
 
+    # One in a related module, or with both in classes of an extension.
+    def relative(decl)
       related = @resolver.related(decl)
-      others.find { |other| related.include?([other.owner, other.level]) || loose_member?(other) || (native?(decl.owner) && native?(other.owner)) }
+      namesakes(decl).find { |other| related.include?([other.owner, other.level]) || (native?(decl.owner) && native?(other.owner)) }
     end
+
+    # Those that meet it only if unknown code includes the mixin of either.
+    def strangers(decl)
+      loose_member?(decl) ? namesakes(decl) : namesakes(decl).select { |other| loose_member?(other) }
+    end
+
+    def namesakes(decl) = @holders.fetch(decl.name).map { |key| @definitions[key][decl.name] }.reject { |other| other.equal?(decl) }
 
     def loose_member?(decl) = decl.level == :instance && loose?(decl.owner)
 

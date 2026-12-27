@@ -215,7 +215,7 @@ class RenameTest < Minitest::Test
     files = { "a.rb" => "class A\n  def self.build = before_save { check }\n  private def check = 1\nend\n" }
     assert_equal files.transform_values { |code| code.gsub("check", "verify") }, rename("check", "verify", files)
     files = { "a.rb" => "class A\n  def self.build = widget(-> { check })\n  private def check = 1\nend\n" }
-    assert_match(/no declaration of its own/, rename("check", "verify", files))
+    assert_match(/a.rb:2 may also refer to it/, rename("check", "verify", files))
   end
 
   def test_a_method_that_a_block_of_a_mixin_calls
@@ -230,7 +230,7 @@ class RenameTest < Minitest::Test
       assert_equal files.transform_values { |code| code.gsub(/\bcheck\b/, "verify") }, renamed, body
     end
     ["class_methods do\n    def go = before_save { check }\n  end", "module ClassMethods\n    def go = before_save { check }\n  end"].each do |body|
-      assert_match(/no declaration of its own/, rename_in.(body).last, body)
+      assert_match(/a.rb:3 may also refer to it/, rename_in.(body).last, body)
     end
   end
 
@@ -240,15 +240,15 @@ class RenameTest < Minitest::Test
       "b.rb" => "module Quiet\n  private def work = nil\nend\n",
       "c.rb" => "def quiet(a)\n  class << a\n    prepend Quiet\n  end\nend\n"
     }
-    assert_match(/Quiet defines it too/, rename("work", "tidy", files))
-    assert_match(/A defines it too/, rename("work", "tidy", files.transform_keys("b.rb" => "0.rb")))
+    assert_match(/b.rb:2 may also refer to it/, rename("work", "tidy", files))
+    assert_match(/a.rb:3 may also refer to it/, rename("work", "tidy", files.transform_keys("b.rb" => "0.rb")))
   end
 
   def test_a_variable_that_code_without_its_own_reads_is_not_renamed
     source = "class A\n  def initialize = @seen = 1\n  def go(rule) = instance_exec(&rule)\n  def mix = singleton_class.prepend(Extra)\nend\n"
     rule = "class Rule\n  def self.build = proc { @seen }\nend\n"
     [rule, "module Extra\n  def show = @seen\nend\n"].each do |code|
-      assert_match(/a use in b.rb has no declaration of its own/, rename("@seen", "@count", "a.rb" => source, "b.rb" => code))
+      assert_match(/b.rb:2 may also refer to it/, rename("@seen", "@count", "a.rb" => source, "b.rb" => code))
     end
     own = rule.sub("  def ", "  @seen = 2\n  def ")
     assert_kind_of Hash, rename("@seen", "@count", "a.rb" => source, "b.rb" => own)
@@ -307,11 +307,11 @@ class RenameTest < Minitest::Test
     base = "module Base\n  def loc = build\n  private def build = 1\nend\n"
     set = "module Charset\n  def build = super + 1\nend\n"
     hosts = "::Outer::Node.include Base\n::Outer::Set.include Charset\n"
-    assert_match(/Charset defines it too/, rename("build", "tidy", "a.rb" => base, "b.rb" => set + hosts))
+    assert_match(/b.rb:2 may also refer to it/, rename("build", "tidy", "a.rb" => base, "b.rb" => set + hosts))
 
     command = "class Command\n  def self.inherited(child) = child.prepend(Runner)\n  private def check = 1\nend\n"
     runner = "module Runner\n  def run\n    check\n    super\n  end\nend\n"
-    assert_match(/a use in b.rb has no declaration of its own/, rename("check", "tidy", "a.rb" => command, "b.rb" => runner))
+    assert_match(/b.rb:3 may also refer to it/, rename("check", "tidy", "a.rb" => command, "b.rb" => runner))
     assert_empty changes(command + runner)
     job = "class Job\n  def run = check\nend\n"
     refute_empty changes(command + job)

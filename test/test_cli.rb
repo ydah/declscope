@@ -74,6 +74,13 @@ class CLITest < Minitest::Test
     assert_includes cli(2, "rename", "A#task", "job"), "names it computes. With --force"
     assert_includes cli(0, "rename", "A#task", "job", "--force"), "code in A or a related module refers to names it computes"
     assert_includes cli(2, "rename", "A#job", "run", "--force"), "B already has run"
+    write("f.rb", "class F\n  def get = @name ||= 1\nend\n")
+    write("g.jbuilder", "json.name @name\n")
+    write("h.rb", "module Loose\n  def self.included(base) = nil\n  def set = @name = 2\nend\n")
+    assert_includes cli(2, "rename", 'F#@name', "@title"), "g.jbuilder:1 may also refer to it"
+    listed = cli(0, "rename", 'F#@name', "@title", "--force")
+    assert_includes listed, "these may also refer to @name:\n  g.jbuilder:1\n  h.rb:3\n"
+    assert_includes listed, 'Renamed ivar F#@name to @title at 1 place in 1 file'
   end
 
   def test_failure_codes
