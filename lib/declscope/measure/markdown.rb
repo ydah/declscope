@@ -54,6 +54,12 @@ module Declscope
         end
         sections << "## What the boundary findings need" << table(%w[scope reported], rows)
       end
+      if report[:tests].any?
+        places = report[:tests].first(3).map { |row| "`#{row[:directory]}` (#{row[:reported]})" }
+        places << "#{report[:tests].size - 3} more" if report[:tests].size > 3
+        sections << "Declared in directories of tests: #{places.join(", ")}. If tests share these helpers, a " \
+                    "`.declscope.yaml` in the directory can admit that with `defaults`."
+      end
       boundary = []
       qualify = []
       report[:packages].each do |pkg|

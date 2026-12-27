@@ -5,6 +5,9 @@ require_relative "measure/markdown"
 
 module Declscope
   class Measure
+    # The outermost directory of tests that a file is in, where a configuration of its own can admit what helpers share.
+    TESTS = %r{\A(?:(?!(?:app|lib)/)[^/]+/)*?(?:tests?|spec)(?=/)}
+
     def initialize(analysis, sources, packages: [])
       @files = sources.group_by(&:directory)
       @project = analysis.project
@@ -25,7 +28,7 @@ module Declscope
         total = %i[found reported ignored baselined].to_h { |key| [key, counts.sum { |count| count[key] }] }
         [rule, total.merge(asked: counts.any? { |count| count[:asked] }, keyable: keyable?(rule))]
       end
-      report = { checks: checks, totals:, needs:, packages: rows }
+      report = { checks: checks, totals:, needs:, tests:, packages: rows }
       format == "json" ? JSON.pretty_generate(report) : survey_markdown(report)
     end
 
@@ -38,11 +41,20 @@ module Declscope
 
     private
 
+    def boundary_findings
+      @files.values.flatten.flat_map { |file| @findings.fetch(file.path, []) }
+            .select { |finding| finding.rule == Rule::BOUNDARY && finding.state == :reported }
+    end
+
+    # How many crossings are of declarations in each directory of tests, most first.
+    def tests
+      boundary_findings.filter_map { |finding| finding.path[TESTS] }.tally
+              .map { |directory, reported| { directory:, reported: } }.sort_by { |row| [-row[:reported], row[:directory]] }
+    end
+
     # How many crossings a default that admits each relation would settle. files: some use has no relation.
     def needs
-      crossings = @files.values.flatten.flat_map { |file| @findings.fetch(file.path, []) }
-                        .select { |finding| finding.rule == Rule::BOUNDARY && finding.state == :reported }
-      kinds = crossings.map do |finding|
+      kinds = boundary_findings.map do |finding|
         finding.subject.accesses.map do |use|
           next "descendants" if use.descendant
           next "ancestors" if use.ancestor

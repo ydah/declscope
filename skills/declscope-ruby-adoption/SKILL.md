@@ -12,6 +12,9 @@ description: Introduce declscope to a Ruby repository, measure namespace crossin
    team accepts calls between a class and its subclasses or mixins. If so, set
    `defaults: {private_methods: "shared(descendants, ancestors)"}`, and the same
    for instance_variables and private_constants where it applies.
+   `tests` counts the crossings declared in each directory of tests. If the team
+   shares such helpers freely, set all three to `shared` in a `.declscope.yaml`
+   there.
 2. Choose a package with reported crossings and run
    `bundle exec declscope inspect path/to/package`. Use the edges to distinguish
    inheritance, a shared mixin and two halves of the same concern. Investigate
