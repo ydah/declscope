@@ -53,6 +53,14 @@ class RenameTest < Minitest::Test
     end
   end
 
+  def test_names_beyond_ascii
+    code = "class Order < Base::Unknown\n  def initialize = @金額 = 1\n  def total = @金額\nend\n"
+    assert_equal code.gsub("金額", "総額"), rename("@金額", "@総額", "order.rb" => code)["order.rb"]
+    { "show.html.erb" => "<%= @金額 %>", "a.rb" => "'x(@金額)'", "b.rb" => "Order.class_eval 'f(@金額)'" }.each do |path, text|
+      assert_kind_of String, rename("@金額", "@総額", "order.rb" => code, path => text), path
+    end
+  end
+
   def test_uses_in_methods_that_an_object_defines_on_itself
     code = "class Client\n  def read = 1\n\n  private def known = 1\nend\n"
     own = "class Sub < Client\n  def go\n    def self.run = known\n    run\n  end\nend\n"

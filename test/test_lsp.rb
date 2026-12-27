@@ -56,6 +56,23 @@ class LSPTest < Minitest::Test
     end
   end
 
+  def test_the_range_of_a_name_beyond_ascii
+    Dir.mktmpdir do |dir|
+      root = File.realpath(dir)
+      File.write(File.join(root, "Gemfile"), "")
+      File.write(File.join(root, "a.rb"), "class A\n  private def 合計 = 1\nend\n")
+      File.write(File.join(root, "b.rb"), "class B < A; def run = 合計; end\n")
+      @stdin, @stdout, _, thread = Open3.popen3(RbConfig.ruby, EXE, "lsp", chdir: root)
+      request(1, "initialize", { rootUri: "file://#{root}", capabilities: {} })
+      send_message(jsonrpc: "2.0", method: "textDocument/didSave", params: { textDocument: { uri: "file://#{root}/a.rb" } })
+      range = diagnostics_for("file://#{root}/a.rb").first["range"]
+      assert_equal [14, 16], range.values_at("start", "end").map { |position| position["character"] }
+    ensure
+      @stdin&.close
+      thread&.join
+    end
+  end
+
   def test_a_rename_that_could_miss_a_reference_asks_for_confirmation
     Dir.mktmpdir do |dir|
       root = File.realpath(dir)

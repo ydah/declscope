@@ -375,9 +375,10 @@ module Declscope
       entry = entry(relative)
       unless entry.scanned.equal?(content)
         entry.scanned = content
-        pattern = /@{0,2}[a-zA-Z_][a-zA-Z_0-9]*[!?=]?/
-        pattern = /(?<=")#{pattern}(?=")/ if NATIVE.include?(File.extname(relative))
-        entry.names = content.scan(pattern).each_with_object(Set.new) do |name, names|
+        pattern = /@{0,2}[a-zA-Z_\x80-\xff][\w\x80-\xff]*[!?=]?/n
+        pattern = /(?<=")#{pattern}(?=")/n if NATIVE.include?(File.extname(relative))
+        entry.names = content.b.scan(pattern).each_with_object(Set.new) do |name, names|
+          name.force_encoding(Encoding::UTF_8)
           names << -name
           names << -name.chop if name.end_with?("=")
         end

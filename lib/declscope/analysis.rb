@@ -169,10 +169,11 @@ module Declscope
 
     # The ancestors outside the project whose code has one of the names, with the place, or is not installed.
     def foreign(ancestors, names)
-      variables = Regexp.union(names.grep(/\A@/).map { |name| name.delete_prefix("@") })
-      word = /(?<![\w@$])#{Regexp.union(names)}(?![\w?!])|attr_(?:reader|writer|accessor)\b(?:[^\n]*,[ \t]*\n)*[^\n]*\b#{variables}\b/n
+      written = names.map(&:b)
+      variables = Regexp.union(written.grep(/\A@/).map { |name| name.delete_prefix("@") })
+      word = /(?<![\w@$])#{Regexp.union(written)}(?![\w?!])|attr_(?:reader|writer|accessor)\b(?:[^\n]*,[ \t]*\n)*[^\n]*\b#{variables}\b/n
       places, read = {}, Set.new
-      outermost = ancestors.to_h { |path| [path, path[/\w+/]] }
+      outermost = ancestors.to_h { |path| [path, path[/[^:]+/].b] }
       unless ancestors.empty?
         Packs.installed(Packs.gems(@project.root).values.compact).each do |path|
           next if path.match?(Packs::CARRIERS)
@@ -194,7 +195,7 @@ module Declscope
 
     # The gems with a file that has both the name and the outermost module of the declaration.
     def extensions(decl)
-      mod, name = /\b#{decl.owner[/\w+/]}\b/, /(?<![\w@$])#{Regexp.escape(decl.name)}(?!\w)/
+      mod, name = /\b#{decl.owner[/[^:]+/].b}\b/n, /(?<![\w@$])#{Regexp.escape(decl.name.b)}(?!\w)/n
       found = Packs.neighbors(@project.root).select do |_, dir|
         Dir[File.join(dir, "{lib,app}/**/*.rb")].any? { |path| File.binread(path).then { |text| text.match?(name) && text.match?(mod) } }
       end
