@@ -70,18 +70,6 @@ module Declscope
       # The part that shapes ancestor chains.
       def structure = [modules, edges]
 
-      # The name and level of the one method around every use of an instance variable, unless it calls super.
-      def only_method(variable)
-        offsets = references.select { |ref| ref.kind == :ivar && ref.name == variable }
-                            .flat_map { |ref| ref.positions.each_slice(4).map(&:first) }
-        methods = members.each_value.flat_map { |events| events.filter_map { |event, decl| decl if event == :declare && decl.kind == :method } }
-                         .select { |decl| offsets.any? { |offset| decl.start.cover?(offset) } }
-        return unless methods.one? && offsets.all? { |offset| methods[0].start.cover?(offset) }
-
-        name, level = methods[0].name, methods[0].level
-        [name, level] if references.none? { |ref| ref.via == :super && ref.name == name && ref.level == level }
-      end
-
       # The full name of A::B in class A::B inside other modules. Which A it is depends on other files,
       # so naming tells. Without it the name counts from the top level.
       def compact_name(nesting, raw)

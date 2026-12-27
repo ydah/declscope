@@ -70,6 +70,24 @@ module Declscope
     def script? = @script.nil? ? @script = !File.basename(path).match?(/\.|\A(?:Gem|Rake)file\z/) : @script
     def rake? = path.end_with?(".rake") || File.basename(path) == "Rakefile"
 
+    # The name and level of the one method around every use of an instance variable, unless it calls super.
+    def only_method(variable)
+      uses = facts.references.select { |ref| ref.kind == :ivar && ref.name == variable }
+      return if uses.empty?
+
+      offsets = uses.flat_map { |ref| ref.positions.each_slice(4).map(&:first) }
+      @methods ||= facts.members.each_value.flat_map do |events|
+        events.filter_map { |event, decl| decl if event == :declare && decl.kind == :method }
+      end
+      method = @methods.find { |decl| decl.start.cover?(offsets[0]) }
+      return unless method && offsets.all? { |offset| method.start.cover?(offset) }
+      return unless @methods.one? { |decl| offsets.any? { |offset| decl.start.cover?(offset) } }
+
+      [method.name, method.level] if facts.references.none? do |ref|
+        ref.via == :super && ref.name == method.name && ref.level == method.level
+      end
+    end
+
     def with_content(text, naming: facts.naming)
       copy = Source.new(root, path, text, config, test?, config_paths, packs, naming:)
       copy.subject = @subject if @subject

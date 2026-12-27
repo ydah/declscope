@@ -42,10 +42,15 @@ module Declscope
 
     def defined_at?(use)
       return true if decl.kind == :ivar && [file, use.file].all? { |source| @index.constructed_in?(source, decl) }
-      return true if decl.kind == :ivar && @index.overridden_apart?(file, use.file, decl)
+      return true if decl.kind == :ivar && only_method && only_method == use.file.only_method(decl.name)
 
       (decl.kind == :method || (decl.kind == :ivar && (decl.owner == "Object" || (file.test? && use.file.test?)))) &&
         use.via != :super && @index.defined_in?(use.file, decl)
+    end
+
+    def only_method
+      @only_method = file.only_method(decl.name) unless defined?(@only_method)
+      @only_method
     end
 
     def accesses = @accesses ||= outside.empty? ? NONE : outside.map { |use| access(use) }
