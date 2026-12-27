@@ -75,6 +75,16 @@ defaults:
 `declscope survey` counts what the current findings need. `# declscope:private` still
 closes a single declaration.
 
+Tests often share helpers. A second file, `test/.declscope.yaml` or `spec/.declscope.yaml`,
+admits every use of what is declared below that directory and leaves the rest as it is:
+
+```yaml
+defaults:
+  private_methods: shared
+  instance_variables: shared
+  private_constants: shared
+```
+
 ## Test roots
 
 A test shares the namespace of the file it is about. `tests.roots` says where to look
