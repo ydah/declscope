@@ -112,8 +112,9 @@ module Declscope
       when "snapshot"
         require_relative "snapshot"
         output = File.expand_path(@output || Evidence::SNAPSHOT, @project.root)
-        count = Snapshot.run(@project, output:)
+        count, unloaded = Snapshot.run(@project, output:)
         puts "Recorded #{Declscope.count(count, "module")} in #{output}"
+        puts "#{Declscope.count(unloaded, "module")} did not load; declscope doctor shows where" if unloaded.positive?
       when "doctor"
         require_relative "doctor"
         data = Doctor.new(@project).report(packs: @packs)

@@ -4,6 +4,7 @@ require "digest"
 require "fileutils"
 require "json"
 require "open3"
+require "set"
 require "timeout"
 
 module Declscope
@@ -38,7 +39,17 @@ module Declscope
       files = project.sources.to_h { |file| [file.path, Digest::SHA256.hexdigest(file.content)] }
       FileUtils.mkdir_p(File.dirname(output))
       File.write(output, JSON.generate({ "version" => 1, "files" => files }.merge(data)))
-      data.fetch("modules").size
+      [data.fetch("modules").size, unloaded(project, index, data.fetch("modules")).size]
+    end
+
+    # The modules that the source outside tests defines and a snapshot lacks, with a file of each.
+    def unloaded(project, index, recorded)
+      tests = project.sources.select(&:testing?).to_set(&:path)
+      files = index.module_files
+      (index.modules - recorded.keys).sort.filter_map do |name|
+        path = files[name].find { |file| !tests.include?(file) }
+        [name, path] if path
+      end
     end
 
     # What the probe answers, or a text that says why there is no answer.

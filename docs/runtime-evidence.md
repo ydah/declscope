@@ -8,7 +8,8 @@ records each project module's ancestors and methods in
 `tmp/declscope/snapshot.json`. It requires `config/environment.rb` in the test
 environment, or the main file of a gem, such as `lib/shop.rb` for `shop.gemspec`.
 To load something else, list files or features under `snapshot.require`. `lib` is
-on the load path. Code that stays unloaded is not recorded. It gives up after
+on the load path. Code that stays unloaded is not recorded, and `doctor` counts
+it by directory. It gives up after
 `snapshot.timeout` seconds. The application's code runs, so run it explicitly,
 for example in CI. Rails applications should do so: on Active Support and
 Active Model, 97% of the chains read from syntax match the runtime ones.

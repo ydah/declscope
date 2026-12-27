@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "set"
+require_relative "snapshot"
 
 module Declscope
   # Compares the syntax-only structure (T0) with a fresh snapshot (T1). Each disagreement is
@@ -17,6 +18,7 @@ module Declscope
       @index = Index.new(project.sources, excluded: project.excluded)
       @fresh = evidence.bind(project.sources).fresh_modules(@index.module_files)
       @stale = evidence.snapshot.fetch("modules").size - @fresh.size
+      @unloaded = Snapshot.unloaded(project, @index, evidence.snapshot.fetch("modules"))
       @modules = @index.modules.reject { |name| core?(name) }.to_set
       @declarations = @index.declarations.select { |d| d.kind == :method }.to_h { |d| [[d.owner, d.level, d.name], d] }
       # An alias reports the position of the method it copies.
@@ -49,7 +51,8 @@ module Declscope
       agreed = chains.count { |row| row[:agree] }
       result = { modules: chains.size, agreeing: agreed, stale: @stale,
                  agreement: chains.empty? ? nil : (100.0 * agreed / chains.size).round(1),
-                 chains: chains.reject { |row| row[:agree] }, methods: methods.sort_by { |m| m[:method] } }
+                 chains: chains.reject { |row| row[:agree] }, methods: methods.sort_by { |m| m[:method] },
+                 unloaded: @unloaded.map { |name, path| { module: name, file: path } } }
       result[:packs] = pack_claims if packs
       result
     end
@@ -95,6 +98,8 @@ module Declscope
       end
       out << "methods: #{Declscope.count(data[:methods].size, "disagreement")}\n"
       data[:methods].each { |m| out << "  #{m[:method]}: #{m[:issue]} (#{m[:at]})\n" }
+      out << "not loaded: #{Declscope.count(data[:unloaded].size, "module")}\n"
+      data[:unloaded].group_by { |m| File.dirname(m[:file]) }.sort.each { |dir, list| out << "  #{dir}: #{list.size}\n" }
       if data[:packs]
         out << "pack claims: #{Declscope.count(data[:packs].size, "disagreement")}\n"
         data[:packs].each { |p| out << "  #{p[:method]}: #{p[:macro]} claims #{p[:claimed]}, runtime has #{p[:runtime]}\n" }

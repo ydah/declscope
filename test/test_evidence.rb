@@ -150,6 +150,13 @@ class EvidenceTest < Minitest::Test
         assert_match(/\ARecorded 1 module /, cli(0, "snapshot"))
       end
 
+      FileUtils.mkdir_p(File.join(@root, "test"))
+      write("lib/odd/lazy.rb", "class OddLazy; end\nclass OddCart; end\n")
+      write("test/odd_helper.rb", "class OddHelper; end\n")
+      assert_match(/^1 module did not load; /, cli(0, "snapshot"))
+      assert_equal [{ "module" => "OddLazy", "file" => "lib/odd/lazy.rb" }], JSON.parse(cli(0, "doctor", "--format", "json"))["unloaded"]
+      assert_match(%r{^not loaded: 1 module\n  lib/odd: 1$}, cli(0, "doctor"))
+
       write(".declscope.yaml", "snapshot: {require: [lib/none.rb]}")
       failure = cli(1, "snapshot")
       assert_match(%r{\Adeclscope: snapshot failed: cannot load such file -- lib/none\.rb \(LoadError\)$}, failure)
