@@ -215,7 +215,7 @@ module Declscope
 
     def renamable?(decl, new_name)
       return false if uncertain?(decl) || @possible.key?(new_name) || blocked.include?(decl.name)
-      return false if reserved.include?(new_name) || @resolver.unknown(decl).any?
+      return false if reserved.include?(new_name) || @resolver.unknown(decl).any? || builtin?(decl)
       return false if @evidence&.defined_names(decl.owner)&.include?(new_name)
       return false if two_sided?(decl) || twin(decl) || restated(decl) || strays.include?(decl.name)
       return false if loose?(decl.owner) && @lost.include?(decl.name)
@@ -241,6 +241,7 @@ module Declscope
       return "#{mention} may also refer to it in a way that syntax cannot resolve" if mention
       return "code in #{decl.owner} or a related module refers to names it computes" if uncertain?(decl)
       return "both #{decl.owner} and what includes it have #{old}, and they may be the same variable" if two_sided?(decl)
+      return "Ruby defines #{old} for every object, and a call may mean either" if builtin?(decl)
       return "it is a class or module" if decl.kind == :constant && @modules.key?([decl.owner, old].reject(&:empty?).join("::"))
 
       key = [decl.owner, decl.kind == :constant ? :constant : decl.level, old]
@@ -341,6 +342,8 @@ module Declscope
     end
 
     private
+
+    def builtin?(decl) = decl.kind == :method && Resolver::BUILTIN.include?(decl.name)
 
     # Another module that names the inherited method in a call such as public :name.
     def restated(decl)

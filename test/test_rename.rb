@@ -317,6 +317,7 @@ class RenameTest < Minitest::Test
     refused.call(/b.rb may also refer to it/, "a = A.new\nclass << a\n  def work(x) = 2\nend")
     refused.call(/defined more than once/, "class A; private def work(x) = 2; end")
     refused.call(/Ruby defines puts/, "", "puts")
+    assert_match(/Ruby defines load for every object/, rename("load", "tidy", { "a.rb" => base.gsub("work", "load") }))
     refused.call(/any code may use it/, source: base.sub("private ", ""))
     %w[end self Tidy tidy= @tidy a\ b].each { |name| refused.call(/not a name/, "", name) }
   end

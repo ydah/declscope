@@ -156,6 +156,14 @@ class AnalysisTest < Minitest::Test
     end
   end
 
+  def test_a_call_of_what_ruby_defines_means_no_class_below
+    mixin = "module Schema\n  def read = load('schema.rb')\n  def write = dump(1)\nend\n"
+    below = "class Format\n  include Schema\n  private\n  def load(path) = path\n  def dump(path) = path\nend\n"
+    assert_equal ["method Format#dump"], analyze("schema.rb" => mixin, "format.rb" => below).map { |d| d.message[/method \S+/] }
+    above = "class Json < Format\n  def go = load(1)\nend\n"
+    assert_equal ["method Format#load"], analyze("json.rb" => above, "format.rb" => below).map { |d| d.message[/method \S+/] }
+  end
+
   def test_a_test_that_sets_the_variable_uses_its_own
     suite = "class SuiteTest\n  def setup = @user = 1\n  def test_user = @user\nend\n"
     assert_empty analyze("a_test.rb" => suite, "b_test.rb" => suite)
