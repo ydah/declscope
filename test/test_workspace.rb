@@ -162,6 +162,23 @@ class WorkspaceTest < Minitest::Test
     end
   end
 
+  def test_a_namespace_in_a_directory_that_comes_and_goes
+    Dir.mktmpdir do |dir|
+      root = File.realpath(dir)
+      File.write(File.join(root, "a.rb"), "# declscope:namespace billing/tax\n\nclass A; end\n")
+      workspace = Declscope::Workspace.new(root:)
+      messages = -> { workspace.analysis.diagnostics.map(&:message) }
+      assert_equal ['namespace "billing/tax" names a directory that does not exist'], messages.call
+      Dir.mkdir(File.join(root, "billing"))
+      assert_empty messages.call
+      Dir.rmdir(File.join(root, "billing"))
+      assert_equal 1, messages.call.size
+      File.write(File.join(root, "a.rb"), "class A; end\n")
+      workspace.open("new/b.rb", "# declscope:namespace c\n\nclass B; end\n")
+      assert_empty messages.call
+    end
+  end
+
   # Each edit reaches a file other than the edited one without changing which uses exist there.
   REACHING_EDITS = {
     "a superclass gives a constant path another meaning" => [

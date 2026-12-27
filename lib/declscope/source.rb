@@ -13,7 +13,8 @@ module Declscope
     # The byte order mark that some editors put at the start of a file.
     BOM = "\xEF\xBB\xBF".b.freeze
     # What reading one file yields. It holds plain data, so a worker process can send it back.
-    Reading = Struct.new(:generated, :encoding, :identity, :errors, :bindings, :directives, :named, :empty, :facts)
+    # directories: whether each directory that a directive names was there.
+    Reading = Struct.new(:generated, :encoding, :identity, :errors, :bindings, :directives, :named, :empty, :facts, :directories)
 
     # Most files have no directive, so they share these.
     NO_DIRECTIVES = Hash.new([].freeze).freeze
@@ -92,9 +93,16 @@ module Declscope
       true
     end
 
+    # The file's own directory may be one that an editor has yet to create.
     def directory?(relative)
-      File.directory?(File.expand_path(relative, File.join(@root, directory)))
+      return true if relative == "."
+
+      path = File.expand_path(relative, File.join(@root, directory))
+      (@directories ||= {})[path] = File.directory?(path)
     end
+
+    # Whether reading the same content again would yield the same.
+    def current? = reading.directories.nil? || reading.directories.all? { |path, found| File.directory?(path) == found }
 
     protected
 
@@ -144,7 +152,7 @@ module Declscope
       bindings = binder.bindings.empty? ? NO_BINDINGS : binder.bindings
       directives = binder.directives.empty? ? NO_DIRECTIVES : binder.directives
       Reading.new(false, encoding, identity, binder.errors, bindings, directives,
-                  !binder.identity.nil?, result.value.statements.body.empty?, Index::Facts.collect(self, naming))
+                  !binder.identity.nil?, result.value.statements.body.empty?, Index::Facts.collect(self, naming), @directories)
     rescue SystemStackError
       raise Error, "#{path}:1:1: nested too deeply to analyze"
     end
