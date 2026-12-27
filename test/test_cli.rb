@@ -374,6 +374,29 @@ class CLITest < Minitest::Test
     assert_equal File.realpath(File.join(@dir, "inner/lib")), root.call
   end
 
+  def test_since_reads_the_changes_inside_a_submodule
+    git = lambda do |dir, *args|
+      system("git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "protocol.file.allow=always", *args,
+             out: File::NULL, err: File::NULL) || flunk("git #{args}")
+    end
+    Dir.mktmpdir do |library|
+      File.write(File.join(library, "base.rb"), "class Base\n  private def one = 1\n  private def two = 2\nend\n")
+      File.write(File.join(library, "child.rb"), "class Child < Base\n  X = 0\n  def go = one\nend\n")
+      [%w[init -q], %w[add .], %w[commit -qm base]].each { |args| git.call(library, *args) }
+      write("Gemfile", "")
+      [%w[init -q], ["submodule", "add", library, "sub"], %w[add .], %w[commit -qm init]].each { |args| git.call(@dir, *args) }
+    end
+    write("sub/child.rb", "class Child < Base\n  X = 1\n  def go = one\nend\n")
+    assert_empty cli(0, "--since", "HEAD")
+    write("sub/child.rb", "class Child < Base\n  X = 1\n  def go = one\n  def run = two\nend\n")
+    assert_includes cli(3, "--since", "HEAD"), "sub/base.rb:3"
+    git.call(File.join(@dir, "sub"), "commit", "-qam", "use")
+    git.call(@dir, "commit", "-qam", "update")
+    out = cli(3, "--since", "HEAD^")
+    assert_includes out, "sub/base.rb:3"
+    refute_includes out, "sub/base.rb:2"
+  end
+
   def test_since_in_a_clone_without_history
     git = ->(dir, *args) { system("git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", *args, out: File::NULL, err: File::NULL) || flunk("git #{args}") }
     write("Gemfile", "")

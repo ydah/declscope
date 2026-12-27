@@ -43,6 +43,8 @@ describes version 1, which only gains optional properties.
 With `--since`, `github`, `sarif`, `gitlab` and `rdjson` place a finding at the use that changed if its
 declaration did not, since reviews show only changed lines.
 
+`--since` says nothing about files that git ignores or that a submodule does not track. A full check covers them.
+
 Text output has one line for each file that uses the declaration, with the lines of further uses
 at its end. It ends with the number of findings, on standard error. JSON lists every use in full.
 

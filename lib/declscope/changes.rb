@@ -22,7 +22,7 @@ module Declscope
       @lines = Hash.new { |h, k| h[k] = Set.new }
       path = nil
       git(root, "diff", "--unified=0", "--inter-hunk-context=0", "--no-color", "--no-ext-diff", "--no-textconv", "--text",
-          "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", @from, "--", ".").each_line do |line|
+          "--no-renames", "--submodule=diff", "--src-prefix=a/", "--dst-prefix=b/", @from, "--", ".").each_line do |line|
         case line
         # Git ends a name that has a space with a tab, and quotes one that has a quote or a backslash.
         when %r{\A\+\+\+ (?:b/(.*?)\t?|"b/(.*)"\t?|/dev/null)$}
@@ -96,7 +96,8 @@ module Declscope
 
     # The output as bytes, since a changed file may be an image.
     def git(root, *args, **)
-      out, err, status = Open3.capture3("git", "-C", root, "-c", "core.quotePath=false", "-c", "diff.relative=false", *args, binmode: true, **)
+      out, err, status = Open3.capture3("git", "-C", root, "-c", "core.quotePath=false", "-c", "diff.relative=false",
+                                        "-c", "diff.context=0", *args, binmode: true, **)
       return out if status.success?
 
       shallow = args.first != "rev-parse" && git(root, "rev-parse", "--is-shallow-repository").strip == "true"
