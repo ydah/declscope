@@ -529,6 +529,13 @@ class CLITest < Minitest::Test
     assert_equal ["b.rb:1:24"], data["uses"].map { |u| u["location"] }
     assert_includes cli(0, "contract", "a.rb"), "A#work  private, used from b, crossing"
     assert_includes cli(0, "contract", "b.rb"), "of other files used here\n  A#work  a.rb, private, crossing\n"
+    Dir.mkdir(File.join(@dir, "v2"))
+    write("v2/a.rb", "class C < A\n  def run = work\nend\n")
+    assert_includes cli(0, "contract", "a.rb"), "A#work  private, used from b, v2/a, crossing"
+    write("v2/a.rb", "class P\n  def get = @x ||= 1\nend\n")
+    write("c.rb", "class Q < P\n  def get = @x ||= 2\nend\n")
+    assert_includes cli(0, "contract", "c.rb"), "of other files used here\n  (none)\n"
+    %w[c.rb v2/a.rb].each { |path| File.delete(File.join(@dir, path)) }
     map = cli(0, "map", "A")
     assert_includes map, 'f1 -- "work: descendants" --> f0'
     write("m.rb", "class A\n  private def one = 1\n  private def two = 2\nend\n")

@@ -64,7 +64,7 @@ module Declscope
 
     # Uses in path that reach a declaration of another namespace.
     def borrowed(path)
-      uses_in(path).values.flatten(1).reject { |use, site| use.file.identity == site.file.identity }
+      uses_in(path).values.flatten(1).reject { |use, site| site.home?(use) }
     end
 
     def explain_use(use, site)
@@ -120,7 +120,7 @@ module Declscope
 
       kept = ->(site) { site.decl.visibility == :private || site.origin }
       own = sites_in(path).select(&kept).map do |site|
-        users = site.outside.map { |use| namespace(use.file) }.uniq.sort
+        users = site.outside.map { |use| site.namespace_of(use) }.uniq.sort
         { declaration: site.key, scope: site.scope.to_s, usedBy: users,
           crossing: site.crossing.any? }
       end
