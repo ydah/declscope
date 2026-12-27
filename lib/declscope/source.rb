@@ -9,7 +9,9 @@ module Declscope
   class Source
     LIBRARY = %r{(?:\A|/)(?:lib|app|config)/}
     TESTS = %r{(?:\A|/)(?:tests?|spec)/}
-    private_constant :LIBRARY, :TESTS
+    # What generators such as Racc and protoc write at the top of a file.
+    GENERATED = /DO NOT (?:EDIT|MODIFY)|auto(?:matically |-)generated/i
+    private_constant :LIBRARY, :TESTS, :GENERATED
     # The byte order mark that some editors put at the start of a file.
     BOM = "\xEF\xBB\xBF".b.freeze
     # What reading one file yields. It holds plain data, so a worker process can send it back.
@@ -140,7 +142,7 @@ module Declscope
       encoding = @content.encoding
       first = result.value.statements.body.first&.start_line || Float::INFINITY
       generated = result.comments.any? do |comment|
-        comment.location.start_line < first && comment.location.slice.match?(/DO NOT EDIT|auto-generated/i)
+        comment.location.start_line < first && comment.location.slice.match?(GENERATED)
       end
       return Reading.new(generated: true, encoding:) if generated
 

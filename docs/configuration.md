@@ -9,7 +9,8 @@ Filter patterns are relative to their configuration file. `db/` names a director
 Without a filter, these files are checked: `.rb`, `.rake`, `.ru`, `.gemspec`, `.jbuilder`, `.thor`,
 `Gemfile`, `Rakefile` and executables without an extension whose first line names Ruby.
 Hidden directories, `tmp`, `node_modules`, symbolic links and files whose header says
-`DO NOT EDIT` or `auto-generated` are left out, and so is `vendor` except below `app`.
+`DO NOT EDIT`, `DO NOT MODIFY` or `automatically generated` are left out, and so is
+`vendor` except below `app`.
 
 ```yaml
 defaults:
