@@ -74,7 +74,7 @@ module Declscope
       return Set.new if changed.empty? && possible.empty?
 
       @identities = @files.transform_values(&:identity)
-      @blocked = @tying = @reserved = @variables = @strays = @lost = @scattered = @declarations = nil
+      @blocked = @ties = @reserved = @variables = @strays = @lost = @scattered = @declarations = nil
       @loose = {}
       dirty = changed.to_set
       relink = changed.to_set
@@ -304,7 +304,7 @@ module Declscope
 
       owners = related.to_set(&:first)
       files = [decl, *uses(decl)].to_set(&:file).merge(visibility_sites(decl).map(&:first))
-      return "an attribute or assignment ties it to #{partner(decl) || "another name"}" if files.any? { |file| file.facts.blocked.include?(old) }
+      return "an attribute or assignment ties it to #{partner(decl) || "another name"}" if tied?(decl, old)
 
       holder = (related + related.map { |owner, _| [owner, :constant] }).find { |other| @definitions.dig(other, new_name) }
       holder ||= @holders[new_name]&.first if decl.kind == :constant
@@ -354,14 +354,12 @@ module Declscope
     def adrift?(name) = strays && @adrift.include?(name)
 
     # Whether a macro in a related module takes the variable's name, as pattr_initialize :user does.
-    def tied?(decl)
-      @tying ||= @files.each_value.with_object({}) do |file, ties|
-        file.facts.blocked.each { |name| (ties[name] ||= []) << file.facts }
+    def tied?(decl, name = "@#{decl.name.delete("@")}")
+      @ties ||= @files.each_value.with_object({}) do |file, ties|
+        file.facts.blocked.each { |owner, tied| (ties[tied] ||= Set.new) << owner }
       end
-      return false unless (ties = @tying["@#{decl.name.delete("@")}"])
-
-      owners = @resolver.related(decl).to_set(&:first)
-      ties.any? { |facts| facts.modules.any? { |owner, _| owners.include?(owner) } }
+      owners = @ties[name]
+      !owners.nil? && @resolver.related(decl).any? { |owner, _| owners.include?(owner) }
     end
 
     # The names of stray uses. @lost has those of uses without a declaration that may mean one in a mixin
@@ -504,7 +502,7 @@ module Declscope
       @evidence = evidence
       @files = sources.to_h { |file| [file.path, file] }
       @identities = @files.transform_values(&:identity)
-      @blocked = @tying = @reserved = @variables = @strays = @lost = @scattered = @declarations = @constant_names = nil
+      @blocked = @ties = @reserved = @variables = @strays = @lost = @scattered = @declarations = @constant_names = nil
       @loose = {}
       @definitions = {}
       # The [owner, level] of every declaration with a name.
@@ -771,7 +769,7 @@ module Declscope
     # Names whose declarations are defined twice, reached through super or resolved ambiguously.
     def blocked
       @blocked ||= @files.each_value.with_object(Set.new) do |file, names|
-        names.merge(file.facts.blocked)
+        file.facts.blocked.each { |_, name| names << name }
         file.facts.members.each do |key, events|
           next unless %i[method constant].include?(@definitions.dig(key.first(2), key.last)&.kind)
 

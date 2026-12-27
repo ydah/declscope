@@ -169,8 +169,8 @@ module Declscope
 
       def visit_call_operator_write_node(node)
         if node.receiver.is_a?(Prism::SelfNode)
-          @facts.block_rename(node.read_name.to_s)
-          @facts.block_rename(node.write_name.to_s)
+          @facts.block_rename(@owner, node.read_name.to_s)
+          @facts.block_rename(@owner, node.write_name.to_s)
           use(:method, node.read_name, node.message_loc)
           use(:method, node.write_name, node.message_loc)
         else
@@ -458,7 +458,7 @@ module Declscope
         use(:method, node.name, node.message_loc || node.location, @level, via)
         @packs.derived(node.name).each { |name| @facts.possible_use(name) }
         # A macro of the project or a gem may tie a variable to a name, as in option :user.
-        symbols(args) { |name| @facts.block_rename("@#{name.delete("!?")}") } unless @method || @block
+        symbols(args) { |name| @facts.block_rename(@owner, "@#{name.delete("!?")}") } unless @method || @block
         # attr_reader name in a block that receives each name, for one.
         @facts.dynamic_use(@owner, :ivar) if node.name == :instance_variables || ATTRS.include?(node.name)
         reflective_use(node, args)
@@ -656,7 +656,7 @@ module Declscope
         method = name.unescaped
         return if @packs.hook?(method.to_sym) || @facts.members[[@owner, @def_level, method]]&.any? { |event, _| event == :declare }
 
-        @facts.block_rename(method)
+        @facts.block_rename(@owner, method)
         declare(:method, method, @def_level, visibility, literal_location(name), node.location)
       end
 
@@ -668,14 +668,14 @@ module Declscope
             next
           end
           name = arg.unescaped
-          @facts.block_rename("@#{name}")
+          @facts.block_rename(@owner, "@#{name}")
           use(:ivar, "@#{name}", literal_location(arg), @def_level)
           names = []
           names << name unless node.name == :attr_writer
           names << "#{name}=" unless %i[attr attr_reader].include?(node.name)
           names.each do |method|
             declare(:method, method, @def_level, visibility, literal_location(arg), start)
-            @facts.block_rename(method)
+            @facts.block_rename(@owner, method)
           end
         end
       end
@@ -776,7 +776,7 @@ module Declscope
           next unless arg.is_a?(Prism::SymbolNode)
 
           name = "#{prefix}#{arg.unescaped}"
-          @facts.block_rename(name)
+          @facts.block_rename(@owner, name)
           declare(:method, name, @def_level, visibility, literal_location(arg), node.location)
           @facts.generated(@owner, @def_level, name, visibility, node.name)
         end

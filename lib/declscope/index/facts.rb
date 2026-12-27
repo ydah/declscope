@@ -26,6 +26,7 @@ module Declscope
       # [:declare, declaration, initializer] or [:visibility, value, location, call]. call is the
       # location of a private_constant and its like.
       # called: how often each name is called on some object.
+      # blocked: names, each with its module, that an attribute, a macro or self.name += 1 ties to another.
       attr_reader :modules, :edges, :members, :references, :possible, :called, :reserved, :dynamic, :blocked, :claims,
                   :names, :owners, :prefixes, :compact, :scattered
 
@@ -109,7 +110,7 @@ module Declscope
       # A call on some object, which reaches no private method.
       def call_on_object(name) = @called[-name] += 1
       def dynamic_use(owner, kind) = @dynamic << [owner, kind]
-      def block_rename(name) = @blocked << -name
+      def block_rename(owner, name) = @blocked << [owner, -name]
 
       # A pack macro claims to generate a method with this visibility.
       def generated(*claim) = @claims << claim
