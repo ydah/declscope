@@ -388,6 +388,21 @@ class CLITest < Minitest::Test
     assert_empty cli(0, "--since", "@{-1}")
   end
 
+  def test_since_reads_no_source_if_none_changed
+    git = ->(*args) { system("git", "-C", @dir, *args, out: File::NULL, err: File::NULL) || flunk("git #{args}") }
+    write("broken.rb", "class (\n")
+    write("old.rb", "")
+    git.call("init", "-q")
+    git.call("add", ".")
+    git.call("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "init")
+    assert_empty cli(0, "--since", "HEAD")
+    write("notes.md", "Notes\n")
+    assert_empty JSON.parse(cli(0, "--since", "HEAD", "--format", "json"))["findings"]
+    assert_includes cli(2, "--since", "HEAD", "no_such_dir"), "no such command, file or directory"
+    File.delete(File.join(@dir, "old.rb"))
+    assert_includes cli(1, "--since", "HEAD"), "broken.rb:1"
+  end
+
   def test_formats_for_reviews_point_at_changed_lines
     write("Gemfile", "")
     write("b.rb", "class B < A; end\n")

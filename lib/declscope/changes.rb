@@ -42,6 +42,12 @@ module Declscope
       end
     end
 
+    # Whether a file of a kind that the analysis reads changed, with those that were deleted.
+    def relevant?
+      names = git(@root, "diff", "--name-only", "-z", "--no-ext-diff", "--no-renames", @from, "--", ".").split("\0")
+      (names + @lines.keys).any? { |name| ["", ".yaml", ".yml", *SOURCES].include?(File.extname(name)) }
+    end
+
     def touched?(path, line)
       lines = @lines.fetch(path, nil)
       lines == ALL || lines&.include?(line) || false

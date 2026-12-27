@@ -47,6 +47,7 @@ module Declscope
     def run(argv)
       parse!(argv)
       return 0 if @done
+      return unchanged(argv) if @since && !(@changes = Changes.new(Project.root, @since)).relevant?
 
       workspace = @workspaces&.call(File.realpath(Project.root), @config && File.realpath(@config), @tests)
       files = workspace || Workspace.new(config: @config, tests: @tests)
@@ -133,14 +134,20 @@ module Declscope
     def select_paths(argv)
       return [@project.root] if QUESTIONS.include?(@command)
 
-      paths = (argv.empty? ? ["."] : argv).map do |path|
+      (argv.empty? ? ["."] : argv).map do |path|
         File.realpath(path)
       rescue Errno::ENOENT
         near = DidYouMean::SpellChecker.new(dictionary: COMMANDS).correct(path).first if defined?(DidYouMean)
         raise ArgumentError, "no such command, file or directory: #{path}#{"\nDid you mean?  #{near}" if near}"
       end
-      @changes = Changes.new(@project.root, @since) if @since
-      paths
+    end
+
+    # The report without an analysis, which could find nothing.
+    def unchanged(argv)
+      select_paths(argv)
+      output = Report.render(@format, [])
+      puts output unless output.empty?
+      0
     end
 
     # The findings at changed lines, and those that the changes brought about elsewhere.
