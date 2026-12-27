@@ -302,6 +302,10 @@ Of 400 private declarations drawn from each code base, with the project in memor
 | Rails | 99 | 175 ms | 1.3 s |
 | Discourse | 237 | 312 ms | 0.9 s |
 
+On 2026-12-27, 853 edits of real files in eleven code bases, such as a removed line, another
+superclass or an unfinished definition, gave the same findings as a full analysis each time. The
+slowest edits rename a class: 86 ms at the median in Decidim, and 301 ms at most.
+
 ## Methods to make private
 
 Checked on 2026-12-24. Every method of `lib/` that `shrink` lists was made private on a

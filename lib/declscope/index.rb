@@ -708,7 +708,7 @@ module Declscope
       before.each do |decl, uses|
         after = @uses[decl]
         if after && after.each_cons(2).any? { |a, b| a.file.path > b.file.path }
-          after = @uses[decl] = after.sort_by.with_index { |use, i| [use.file.path, i] }
+          after = @uses[decl] = after.group_by { |use| use.file.path }.sort_by(&:first).flat_map(&:last)
         end
         if all || uses != after
           dirty << decl.file.path
