@@ -125,11 +125,11 @@ module Declscope
           before, found, after = "/#{directory}/".partition("/#{from}/")
           next [] if found.empty?
 
-          targets.map { |target| Pathname.new(before.delete_prefix("/")).join(target, after).cleanpath.to_s }
+          targets.map { |target| File.expand_path(File.join("/", before, target, after)).delete_prefix("/") }
         end
         # A name such as pr-upload differs from its namespace.
         names = [Namespace.stem(path, true), reading.identity.last].uniq
-        [*dirs, directory].product(names).map { |dir, name| File.join(dir, "#{name}.rb").delete_prefix("./") }
+        [*dirs, directory].product(names).map { |dir, name| File.join(dir, "#{name}.rb").sub(%r{\A\.?/}, "") }
       end
     end
 

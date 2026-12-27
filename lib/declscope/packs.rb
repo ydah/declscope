@@ -90,6 +90,7 @@ module Declscope
       @evaluators = @packs.flat_map(&:evaluators).to_set
       @reflections = @packs.map(&:reflections).reduce({}, :merge)
       @blocks = @packs.flat_map(&:blocks)
+      @block_cache = {}
       @ancestry = @packs.map(&:ancestry).reduce({}, :merge)
       @macros = @packs.flat_map(&:macros)
       @macro_cache = {}
@@ -106,7 +107,8 @@ module Declscope
 
     # How self behaves inside the block passed to name, called on receiver (a constant path or nil).
     def block(name, receiver)
-      @blocks.find { |b| b.name === name && (b.receivers.nil? || b.receivers.include?(receiver)) }&.self_is
+      named = @block_cache[name] ||= @blocks.select { |b| b.name === name }
+      named.find { |b| b.receivers.nil? || b.receivers.include?(receiver) }&.self_is
     end
 
     # The methods of other names that a call of name reaches.

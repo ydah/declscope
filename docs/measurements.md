@@ -141,6 +141,10 @@ instead of 1.0 s on Mastodon and 2.1 s instead of 3.4 s on Discourse.
 On 2026-12-23, reading and parsing Discourse took 5.3 s with one process, 3.7 s with two, 2.6 s
 with four and 1.9 s with eight.
 
+On 2026-12-28 a run with text output on GitLab, then 60,830 files, took 57 s of CPU time in all
+processes together. It had grown from 54 s to 61 s in three days, mostly by searching every block of
+the packs for each call and by building the paths where the file of a test may be.
+
 The server is the only cache. On GitLab, a file with everything read from the
 sources would be 144 MB and take 6.5 s to load, against 11 s to read them again
 with four processes. With the index and the rules, which need the whole project,
