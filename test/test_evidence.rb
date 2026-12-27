@@ -191,6 +191,20 @@ class EvidenceTest < Minitest::Test
     end
   end
 
+  def test_a_trace_started_in_a_subdirectory_covers_the_project
+    Dir.mktmpdir do |dir|
+      @root = File.realpath(dir)
+      FileUtils.mkdir_p(File.join(@root, "test"))
+      write("Gemfile", "")
+      write("worker.rb", "class Worker\n  private def secret = 1\nend\n")
+      write("caller.rb", "class Caller\n  def call(name) = Worker.new.send(name)\nend\n")
+      script = 'require "declscope/trace"; Declscope::Trace.start; require "../worker"; require "../caller"; Caller.new.call(:secret)'
+      _, err, status = Open3.capture3(RbConfig.ruby, "-I", LIB, "-e", script, chdir: File.join(@root, "test"))
+      assert status.success?, err
+      assert_match(/\ARecorded 1 call /, cli(0, "trace", "merge"))
+    end
+  end
+
   def test_a_trace_tells_the_copies_of_a_module_function_apart
     [%w[a b], %w[b a]].each do |order|
       Dir.mktmpdir do |dir|

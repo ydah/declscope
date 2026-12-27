@@ -4,6 +4,7 @@ require "digest"
 require "fileutils"
 require "json"
 require "set"
+require_relative "client"
 
 module Declscope
   # Records cross-file calls of private methods while tests run (T2). Load it from the test helper
@@ -23,7 +24,7 @@ module Declscope
 
     def ask(mod, name, *args) = OWN.fetch(name).bind_call(mod, *args)
 
-    def start(output: "tmp/declscope/trace", root: Dir.pwd)
+    def start(output: "tmp/declscope/trace", root: Client.root)
       return if @hooks
 
       @root = File.join(File.realpath(root), "")
@@ -111,7 +112,7 @@ module Declscope
     # only the calls recorded against its latest contents.
     def merge(dir, output)
       paths = Dir[File.join(dir, "trace-*.json")].sort_by { |path| [File.mtime(path), path] }
-      raise Error, "no records of a trace in #{dir}" if paths.empty?
+      raise Error, "no records of a trace in #{dir}: call Declscope::Trace.start in the test helper and run the tests" if paths.empty?
 
       records = paths.map { |path| Evidence.read(path, "calls" => Array) }
       files = records.each_with_object({}) { |record, all| all.merge!(record.fetch("files")) }
