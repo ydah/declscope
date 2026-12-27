@@ -241,7 +241,8 @@ module Declscope
       @revision = @revision.to_i + 1
       @findings = @diagnostics = nil
       alike = alike?(sources)
-      @project, @sources = project, sources
+      left_out = @project&.excluded&.keys
+      @project, @sources, @outside = project, sources, nil
       gems = gems(project)
       @unreferenced = nil
       # These checks read more than the parts that the index reports as changed.
@@ -254,7 +255,7 @@ module Declscope
         @multiple = { true => several(nonempty), false => several(nonempty.reject(&:test?)) }
       end
       @records = sources.map { |file| file.config["baseline"] }.uniq.to_h { |path| [path, records_in(path)] }
-      renamed = identities != @identities
+      renamed = identities != @identities || left_out != project.excluded.keys
       stale = sources.select do |file|
         path = file.config["baseline"]
         dir = file.directory
@@ -514,13 +515,21 @@ module Declscope
     end
 
     def check_names(file, directive, groups)
-      missing = directive.scope.names.reject { |name| @identities.include?(Subject.identity(file, name)) }
+      missing = directive.scope.names.reject { |name| namespace?(Subject.identity(file, name)) }
       return if missing.empty?
 
       target = file.bindings[directive.location.start_line]
       issue(file, directive.location.start_line, directive.location.start_column + 1, DIRECTIVE,
             "namespace #{missing.first.inspect} in # declscope:#{directive.name} does not exist",
             groups[nil] + groups[target])
+    end
+
+    # Files that are left out, such as those with a syntax error, have the namespaces that their paths give.
+    def namespace?(identity)
+      @outside ||= @project.excluded.keys.flat_map do |path|
+        [true, false].map { |test| [File.dirname(path), Namespace.from_path(path, test)] }
+      end.to_set
+      @identities.include?(identity) || @outside.include?(identity)
     end
 
     def unused(file, d, reason, edits = [])

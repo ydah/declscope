@@ -126,6 +126,25 @@ class WorkspaceTest < Minitest::Test
     assert_operator replaced, :>, 30
   end
 
+  def test_a_directive_may_name_the_namespace_of_a_file_that_is_left_out
+    Dir.mktmpdir do |dir|
+      root = File.realpath(dir)
+      File.write(File.join(root, "a.rb"), "class A\n  # declscope:shared(b)\n  private def one = 1\nend\n")
+      workspace = Declscope::Workspace.new(root:)
+      use = "class B < A\n  def run = one\nend\n"
+      states = [use, "#{use}def (", nil, "# DO NOT EDIT\n#{use}", nil, "#{use}def (", use]
+      found = states.map do |text|
+        text ? File.write(File.join(root, "b.rb"), text) : File.delete(File.join(root, "b.rb"))
+        workspace.analysis(allow_errors: :file).diagnostics.map(&:message)
+      end
+      missing = 'namespace "b" in # declscope:shared(b) does not exist'
+      assert_equal(states.map { |text| text ? [] : [missing] }, found.map { |messages| messages.grep(/exist/) })
+      File.write(File.join(root, "b.rb"), use)
+      File.write(File.join(root, ".declscope.yaml"), "filter: {omit: [b.rb]}")
+      assert_empty workspace.analysis.diagnostics
+    end
+  end
+
   def test_files_that_are_not_saved_yet_are_analyzed
     Dir.mktmpdir do |dir|
       root = File.realpath(dir)
