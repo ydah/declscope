@@ -104,6 +104,10 @@ class CLITest < Minitest::Test
     assert_includes cli(2), ".declscope.yaml: rules: expected a mapping with keys boundary"
     write(".declscope.yaml", "packs: {enable: [rial]}")
     assert_match(/packs: unknown pack "rial" .* Did you mean rails\?/, cli(2))
+    write(".declscope.yaml", "rules: {boundary: off}\nfilter:\n  omit: []\nrules: {unused: off}\n")
+    assert_includes cli(2), ".declscope.yaml: the key rules is on line 1 and again on line 4"
+    write(".declscope.yaml", "tests:\n  roots:\n    spec: [app]\n    spec: [lib]\n")
+    assert_includes cli(2), "the key spec is on line 3 and again on line 4"
     refute_includes cli(3, "--config", File::NULL), "nothing was checked"
     write(".declscope.yaml", "filter: {only: [nowhere/**]}")
     assert_includes cli(0), "nothing was checked"

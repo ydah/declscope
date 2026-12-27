@@ -37,7 +37,9 @@ module Declscope
     def load(file)
       # Loading it takes half of a run without configuration.
       require "yaml"
-      layer = YAML.safe_load(File.read(file, encoding: Encoding::UTF_8), fallback: {})
+      text = File.read(file, encoding: Encoding::UTF_8)
+      layer = YAML.safe_load(text, fallback: {})
+      distinct(YAML.parse(text) || [])
       dir = File.dirname(file)
       validate(layer, DEFAULTS, "")
       layer["baseline"] = File.expand_path(layer["baseline"], dir) if layer["baseline"]
@@ -58,6 +60,16 @@ module Declscope
     def merge_sections(parent, layer)
       parent.merge(layer) do |key, old, value|
         value.is_a?(Hash) && key != "roots" ? merge_sections(old, value) : value
+      end
+    end
+
+    # YAML would take the last of equal keys and drop the others.
+    def distinct(nodes)
+      nodes.grep(Psych::Nodes::Mapping).each do |mapping|
+        keys = mapping.children.each_slice(2).map(&:first).grep(Psych::Nodes::Scalar)
+        keys.group_by(&:value).each_value do |first, again|
+          raise ArgumentError, "the key #{first.value} is on line #{first.start_line + 1} and again on line #{again.start_line + 1}" if again
+        end
       end
     end
 
