@@ -12,6 +12,7 @@ class AnalysisTest < Minitest::Test
       files.each do |file, text|
         FileUtils.mkdir_p(File.dirname(File.join(root, file)))
         File.write(File.join(root, file), text)
+        File.chmod(0o755, File.join(root, file)) if text.start_with?("#!")
       end
       analysis = Declscope::Analysis.new(Declscope::Project.new(root:))
       analysis.verify
@@ -245,8 +246,8 @@ class AnalysisTest < Minitest::Test
   end
 
   def test_a_rename_that_uncovers_a_class_of_another_script_leaves_the_others
-    loader = "class Loader\n  def initialize = @iter = 1\n  def go = @iter\nend\n"
-    files = { ".declscope.yaml" => "rules: {naming: {qualify: always, fix: true}}", "one/run.rb" => loader, "two/walk.rb" => loader,
+    loader = "#!/usr/bin/env ruby\nclass Loader\n  def initialize = @iter = 1\n  def go = @iter\nend\n"
+    files = { ".declscope.yaml" => "rules: {naming: {qualify: always, fix: true}}", "bin/one" => loader, "bin/two" => loader,
               "base.rb" => "class Base\n  private def base_work = 1\nend\n", "child.rb" => "class Child < Base\n  def go = base_work\nend\n" }
     fixable = analyze(files).select { |d| d.edits.any? }
     assert_includes fixable.map { |d| [d.rule, d.path] }, ["boundary", "base.rb"]
