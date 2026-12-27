@@ -140,7 +140,7 @@ module Declscope
 
           mixins_into(node, args)
           visit(node.receiver)
-          @facts.possible_use(node.name.to_s)
+          @facts.call_on_object(node.name.to_s)
           @facts.dynamic_use(@owner, :all) if @packs.rebind?(node.name) && !args.empty?
         end
         accessor_variables(node, args)
@@ -172,8 +172,8 @@ module Declscope
           use(:method, node.read_name, node.message_loc)
           use(:method, node.write_name, node.message_loc)
         else
-          @facts.possible_use(node.read_name.to_s)
-          @facts.possible_use(node.write_name.to_s)
+          @facts.call_on_object(node.read_name.to_s)
+          @facts.call_on_object(node.write_name.to_s)
           visit(node.receiver)
         end
         visit(node.value)
@@ -186,7 +186,7 @@ module Declscope
         if node.receiver.is_a?(Prism::SelfNode)
           use(:method, node.name, node.message_loc)
         else
-          @facts.possible_use(node.name.to_s)
+          @facts.call_on_object(node.name.to_s)
           visit(node.receiver)
         end
       end

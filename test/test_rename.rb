@@ -293,6 +293,13 @@ class RenameTest < Minitest::Test
     refute_match(/cannot|declaration/, rename("check", "tidy", "a.rb" => command, "b.rb" => job).to_s)
   end
 
+  def test_calls_on_other_objects_reach_no_private_method
+    source = "class A\n  def run(arg) = work(arg)\n  private def work(x) = x\nend\n"
+    other = "job.work\njob&.work(1)\njob.work += 1\njob.work, rest = 1, 2\n"
+    result = rename("work", "tidy", "a.rb" => source, "b.rb" => other)
+    assert_equal({ "a.rb" => source.gsub("work", "tidy"), "b.rb" => other }, result)
+  end
+
   def test_a_requested_rename_is_refused_when_it_could_miss_or_catch_something
     base = "class A\n  def run(arg) = work(arg)\n  private def work(x) = x\nend\n"
     refused = lambda do |reason, code = "", new = "tidy", source: base, **files|

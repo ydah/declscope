@@ -44,7 +44,7 @@ module Declscope
       @uses = @uses.each_with_object({}.compare_by_identity) { |(decl, uses), copy| copy[copies[decl]] = uses.dup }
       @targets = @targets.transform_values { |decls| decls.map { |decl| copies[decl] } }
       @holders = @holders.transform_values(&:dup)
-      @member_paths, @possible, @dynamic = [@member_paths, @possible, @dynamic].map(&:dup)
+      @member_paths, @possible, @called, @dynamic = [@member_paths, @possible, @called, @dynamic].map(&:dup)
       @declarations = nil
       @resolver = @resolver.copy(@definitions, @holders)
     end
@@ -158,7 +158,7 @@ module Declscope
     def dynamic?(owner) = %i[all method public_method ivar cvar constant].any? { |kind| @dynamic.key?([owner, kind]) }
 
     def uncertain?(decl)
-      return true if @possible.key?(decl.name)
+      return true if @possible.key?(decl.name) || (decl.visibility != :private && @called.key?(decl.name))
       return false if @dynamic.empty?
 
       kinds = [:all, decl.kind]
@@ -166,6 +166,9 @@ module Declscope
       kinds << :public_method if decl.kind == :method && decl.visibility == :public
       @resolver.related(decl).any? { |owner, _| kinds.any? { |kind| @dynamic.key?([owner, kind]) } }
     end
+
+    # How often the project calls the name on some object, which reaches no private method.
+    def calls_on_objects(name) = @called.fetch(name, 0)
 
     def unknown_ancestors(decl)
       ancestors = chain(decl.owner, decl.level).map(&:first).take_while { |owner| owner != "Object" }
@@ -214,7 +217,7 @@ module Declscope
     end
 
     def renamable?(decl, new_name)
-      return false if uncertain?(decl) || @possible.key?(new_name) || blocked.include?(decl.name)
+      return false if uncertain?(decl) || @possible.key?(new_name) || @called.key?(new_name) || blocked.include?(decl.name)
       return false if reserved.include?(new_name) || @resolver.unknown(decl).any? || builtin?(decl)
       return false if @evidence&.defined_names(decl.owner)&.include?(new_name)
       return false if two_sided?(decl) || twin(decl) || restated(decl) || strays.include?(decl.name)
@@ -448,7 +451,7 @@ module Declscope
       @member_paths = {}
       @files.each { |path, file| file.facts.members.each_key { |key| (@member_paths[key] ||= []) << path } }
       @member_paths.each_key { |key| replay(key) }
-      @possible, @dynamic, @excluded = {}, {}, {}
+      @possible, @called, @dynamic, @excluded = {}, {}, {}, {}
       recount({}, @files.keys, excluded)
       @modules, edges = structure
       @runtime = evidence ? evidence.fresh_modules(module_files) : {}
@@ -483,15 +486,16 @@ module Declscope
       end
     end
 
-    # Count the names and owners that possible or dynamic uses mention. Returns the names that
+    # Count the names and owners that possible uses, calls on objects or dynamic uses mention. Returns the names that
     # appeared or vanished, and whether any dynamic owner did.
     def recount(previous, changed, excluded)
-      names, owners = Hash.new(0), Hash.new(0)
+      names, called, owners = Array.new(3) { Hash.new(0) }
       changed.each do |path|
         [[previous[path], -1], [@files[path], 1]].each do |file, step|
           next unless file
 
           file.facts.possible.each { |name| names[name] += step }
+          file.facts.called.each { |name, count| called[name] += step * count }
           file.facts.dynamic.each { |owner| owners[owner] += step }
         end
       end
@@ -503,7 +507,7 @@ module Declscope
       end
       @excluded = excluded
       @native = nil
-      [flips(@possible, names), !flips(@dynamic, owners).empty?]
+      [flips(@possible, names) | flips(@called, called), !flips(@dynamic, owners).empty?]
     end
 
     def flips(counts, steps)

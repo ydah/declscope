@@ -65,6 +65,15 @@ class DeadTest < Minitest::Test
     end
   end
 
+  def test_calls_of_a_method_of_the_same_name_on_other_objects
+    card = "class Card\n  private def title = 1\nend\n"
+    post = "class Post\n  def title = 2\n  def show(other) = other.title\nend\n"
+    { "" => 1, "Card.new.send(:title)" => 0, "class Gold < Card; def show = title; end" => 0 }.each do |code, count|
+      found, = dead("card.rb" => card, "post.rb" => post + code)
+      assert_equal count, found.size, code
+    end
+  end
+
   def test_a_multiple_assignment_calls_a_writer
     found, = dead("widget.rb" => <<~CODE)
       class Widget
@@ -75,7 +84,8 @@ class DeadTest < Minitest::Test
         def width=(value); end
       end
     CODE
-    assert_equal ["method Widget#width="], found
+    # Ruby refuses other.depth = 2 for a private writer.
+    assert_equal ["method Widget#depth=", "method Widget#width="], found
   end
 
   def test_a_method_that_overrides_or_is_reachable_by_eval

@@ -191,7 +191,10 @@ module Declscope
     # Leave out names that the text of the project has more often than the index can account for.
     def unmentioned(sites, sources)
       words = Unreferenced.mentioned(sources, sites.to_set { |site| site.decl.name })
-      sites.reject { |site| words.built?(site.decl.name) || words.count(site.decl.name) > @index.mentions(site.decl.name).size }
+      sites.reject do |site|
+        name = site.decl.name
+        words.built?(name) || words.count(name) > @index.mentions(name).size + @index.calls_on_objects(name)
+      end
     end
 
     # Leave out names that a gem or the standard library has, if the declaring module may meet its code.

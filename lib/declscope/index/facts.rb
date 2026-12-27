@@ -24,7 +24,8 @@ module Declscope
       # members: events by [owner, level, name], where constants have the level :constant. An event is
       # [:declare, declaration, initializer] or [:visibility, value, location, call]. call is the
       # location of a private_constant and its like.
-      attr_reader :modules, :edges, :members, :references, :possible, :reserved, :dynamic, :blocked, :claims,
+      # called: how often each name is called on some object.
+      attr_reader :modules, :edges, :members, :references, :possible, :called, :reserved, :dynamic, :blocked, :claims,
                   :names, :owners, :prefixes, :compact, :scattered
 
       # Most files leave some of these empty.
@@ -47,6 +48,7 @@ module Declscope
         @members = {}
         @references = {}
         @possible, @reserved, @dynamic, @blocked = Set.new, Set.new, Set.new, Set.new
+        @called = Hash.new(0)
       end
 
       def finish
@@ -103,6 +105,8 @@ module Declscope
 
       def reserve(name) = @reserved << -name.to_s
       def possible_use(name) = @possible << -name
+      # A call on some object, which reaches no private method.
+      def call_on_object(name) = @called[-name] += 1
       def dynamic_use(owner, kind) = @dynamic << [owner, kind]
       def block_rename(name) = @blocked << -name
 
