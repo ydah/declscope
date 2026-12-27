@@ -198,6 +198,18 @@ class AnalysisTest < Minitest::Test
     assert_equal ["c.rb"], analyze(files.merge("c.rb" => "class B < A\n  def get = @x\nend")).flat_map { |d| d.related.map { |use| use[:path] } }
   end
 
+  def test_variables_of_overridden_methods
+    base = "class A\n  def get\n    @x ||= 1\n  end\n%s\nend"
+    sub = "class B < A\n  def get\n    @x ||= %s\n  end\n%s\nend"
+    count = ->(more, value, rest) { analyze("a.rb" => format(base, more), "b.rb" => format(sub, value, rest)).size }
+    assert_equal 0, count.("", "2", "")
+    assert_equal 1, count.("", "super", "")
+    assert_equal 1, count.("  def reset = @x = nil", "2", "")
+    assert_equal 1, count.("", "2", "  def reset = @x = nil")
+    assert_equal 1, analyze("a.rb" => "class A\n  attr_accessor :x\n  def initialize = @x = 1\nend", "b.rb" => "class B < A\n  def x = @x || 2\nend").size
+    assert_equal 1, analyze("a.rb" => format(base, ""), "b.rb" => "class B < A\n  def other = @x\nend").size
+  end
+
   def test_executables_without_an_extension
     Dir.mktmpdir do |root|
       add = lambda do |path, text, mode = 0o755|

@@ -33,6 +33,7 @@ module Declscope
     # has a part in that, and so has a file that defines the same method, or sets the same variable at
     # the top level, such as another script, or in a test class that only shares its name. Of two files
     # with a constructor that sets the variable, each has a class of its own or another version of it.
+    # A method that overrides another without super has the variables that only these two use to itself.
     def home?(use)
       identity = use.file.identity
       use.file.equal?(file) || identity == file.identity || defined_at?(use) ||
@@ -41,6 +42,7 @@ module Declscope
 
     def defined_at?(use)
       return true if decl.kind == :ivar && [file, use.file].all? { |source| @index.constructed_in?(source, decl) }
+      return true if decl.kind == :ivar && @index.overridden_apart?(file, use.file, decl)
 
       (decl.kind == :method || (decl.kind == :ivar && (decl.owner == "Object" || (file.test? && use.file.test?)))) &&
         use.via != :super && @index.defined_in?(use.file, decl)

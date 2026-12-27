@@ -105,6 +105,13 @@ module Declscope
       file.facts.members[[decl.owner, decl.level, decl.name]]&.any? { |event, _, initializer| event == :declare && initializer } || false
     end
 
+    # Whether two files use the variable only in a method that both define, and neither calls super.
+    # One definition overrides the other, so no object runs both.
+    def overridden_apart?(file, other, decl)
+      method = file.facts.only_method(decl.name)
+      !method.nil? && method == other.facts.only_method(decl.name)
+    end
+
     # Modules whose structure came from a fresh snapshot.
     def runtime?(owner) = @runtime.key?(owner)
 
