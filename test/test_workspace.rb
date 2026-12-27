@@ -153,11 +153,11 @@ class WorkspaceTest < Minitest::Test
       workspace = Declscope::Workspace.new(root:)
       users = -> { workspace.analysis.diagnostics.flat_map(&:related).map { |use| use[:path] }.sort }
       text = "class User < Base\n  def call = token\nend\n"
-      %w[user.rb lib/user.rb lib/vendor/user.rb user.txt ../user.rb].each { |path| workspace.open(path, text) }
-      assert_equal %w[lib/user.rb user.rb], users.call
+      %w[user.rb lib/user.rb lib/vendor/user.rb vendor/app/user.rb app/vendor/user.rb user.txt ../user.rb].each { |path| workspace.open(path, text) }
+      assert_equal %w[app/vendor/user.rb lib/user.rb user.rb], users.call
       File.write(File.join(root, "user.rb"), text)
-      assert_equal %w[lib/user.rb user.rb], users.call
-      %w[user.rb lib/user.rb].each { |path| workspace.close(path) }
+      assert_equal %w[app/vendor/user.rb lib/user.rb user.rb], users.call
+      %w[user.rb lib/user.rb app/vendor/user.rb].each { |path| workspace.close(path) }
       assert_equal %w[user.rb], users.call
     end
   end

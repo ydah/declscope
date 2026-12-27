@@ -61,8 +61,8 @@ class TestProject < Minitest::Test
   end
 
   def test_root_and_file_selection
-    %w[vendor tmp node_modules .git].each { |dir| write "lib/#{dir}/a.rb", "bad syntax(" }
-    paths = %w[Gemfile Rakefile app/a.rb app/b.rake app/c.ru app/d.gemspec app/e.jbuilder]
+    %w[lib/vendor lib/tmp lib/node_modules lib/.git vendor/app app/node_modules].each { |dir| write "#{dir}/a.rb", "bad syntax(" }
+    paths = %w[Gemfile Rakefile app/a.rb app/b.rake app/c.ru app/d.gemspec app/e.jbuilder app/i.thor app/models/vendor/a.rb]
     paths.each { |path| write path }
     write "app/f.rb", "# DO NOT EDIT\ndef old_secret; end"
     write "app/g.rb", "# auto-generated\nputs @cache"

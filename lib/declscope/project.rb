@@ -10,7 +10,7 @@ require_relative "scope"
 
 module Declscope
   class Project
-    RUBY_FILES = %w[.rb .rake .ru .gemspec .jbuilder].freeze
+    RUBY_FILES = %w[.rb .rake .ru .gemspec .jbuilder .thor].freeze
     # Extensions, which name methods and variables of Ruby in strings, as in rb_iv_get(self, "@name").
     NATIVE = %w[.c .cc .cpp .cxx .h .hpp .java .rs].freeze
     # Files that may name any declaration but are not analyzed.
@@ -244,7 +244,7 @@ module Declscope
       reread(listing, stat) do
         listing.names = Dir.children(dir, encoding: Encoding::UTF_8).sort.select do |name|
           next true if source?(name) || name.start_with?(".declscope")
-          next if name.start_with?(".") || SKIPPED.include?(name)
+          next if skipped?(name, within)
           # A directory or perhaps a script.
           next true unless name.include?(".")
 
@@ -255,6 +255,11 @@ module Declscope
         end
       end
       listing
+    end
+
+    # Rails loads app/models/vendor as the project's own code.
+    def skipped?(name, within)
+      name.start_with?(".") || (SKIPPED.include?(name) && !(name == "vendor" && within.split("/").include?("app")))
     end
 
     def template?(name) = TEMPLATES.include?(File.extname(name))
@@ -332,7 +337,7 @@ module Declscope
         name, path, relative = child.name, child.path, child.relative
         stat = File.lstat(path)
         if stat.directory?
-          next if name.start_with?(".") || SKIPPED.include?(name)
+          next if skipped?(name, within)
           # Such as the data of a database in a container, which belongs to another user.
           next skipped[relative] = "#{relative}: no permission to read the directory" unless stat.readable? && stat.executable?
 
@@ -348,7 +353,7 @@ module Declscope
         name = File.basename(relative)
         path = File.join(@root, relative)
         inner = path.delete_prefix(File.join(dir, "")).split("/")[..-2]
-        next if (inner.empty? && listing.names.include?(name)) || !source?(name) || inner.any? { |part| part.start_with?(".") || SKIPPED.include?(part) }
+        next if (inner.empty? && listing.names.include?(name)) || !source?(name) || inner.each_index.any? { |i| skipped?(inner[i], File.join(within, *inner[...i])) }
 
         yield path, relative, template?(name), nil
       end
