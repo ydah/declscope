@@ -11,7 +11,9 @@ Declscope::Pack.define("ruby", version: 1) do
   evaluate :eval, :class_eval, :instance_eval, :module_eval
 
   reflect :send, :__send__, :public_send, :method, :respond_to?, kind: :method
-  reflect :instance_variable_get, :instance_variable_set, kind: :ivar
+  reflect :instance_variable_get, :instance_variable_set, :instance_variable_defined?, :remove_instance_variable, kind: :ivar
+
+  %i[def_delegator def_delegators def_instance_delegator def_instance_delegators].each { |name| macro name, uses: { positional: :first } }
 
   block :define_method, self_is: :instance
   %i[each each_with_index each_with_object each_pair each_key each_value each_slice each_cons reverse_each

@@ -750,7 +750,7 @@ module Declscope
                 visit(entry)
               end
             end
-          elsif macro.positional
+          elsif macro.positional == :first ? arg.equal?(args.first) : macro.positional
             symbol_use(arg, :instance)
           else
             visit(arg)

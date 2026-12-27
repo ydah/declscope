@@ -71,8 +71,8 @@ module Declscope
       @blocks << Block.new(name, receivers&.map(&:to_s), self_is)
     end
 
-    # A macro whose symbol arguments name methods. defines: names: :positional declares the
-    # named methods, private when the keyword in private_if is true.
+    # A macro whose symbol arguments name methods or variables. positional: :first takes only the first
+    # one. defines: names: :positional declares the named methods, private when the keyword in private_if is true.
     def macro(pattern, uses: {}, defines: nil)
       unknown = uses.keys - %i[positional keywords]
       raise ArgumentError, "unknown macro uses key #{unknown.first.inspect}" unless unknown.empty?

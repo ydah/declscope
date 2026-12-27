@@ -97,6 +97,18 @@ class RenameTest < Minitest::Test
     assert_equal [code.gsub("@value", "@cache_value")], changes(code)
   end
 
+  def test_rename_of_a_variable_that_calls_name
+    code = <<~CODE
+      class Client
+        def_delegators :@value, :size, :first
+        def initialize = @value = []
+        def set? = instance_variable_defined?(:@value)
+        def clear = remove_instance_variable(:@value)
+      end
+    CODE
+    assert_equal [code.gsub("@value", "@cache_value")], changes(code)
+  end
+
   def test_constant_rename
     code = <<~CODE
       class Client
