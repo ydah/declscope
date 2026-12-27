@@ -192,6 +192,10 @@ class AnalysisTest < Minitest::Test
     assert_equal ["b.rb"], analyze(files).flat_map { |d| d.related.map { |use| use[:path] } }
     # A variable has one declaration, whichever files assign it.
     assert_equal 1, analyze("a.rb" => "class A\n  def initialize = @x = 1\nend", "b.rb" => "class A\n  def set = @x = 2\nend").size
+    # Constructors of two files that set it belong to two classes or versions, which their other methods read.
+    files = { "a.rb" => "class A\n  def initialize = @x = 1\nend", "b.rb" => "class A\n  def initialize = @x = 2\n  def get = @x\nend" }
+    assert_empty analyze(files)
+    assert_equal ["c.rb"], analyze(files.merge("c.rb" => "class B < A\n  def get = @x\nend")).flat_map { |d| d.related.map { |use| use[:path] } }
   end
 
   def test_executables_without_an_extension

@@ -100,6 +100,11 @@ module Declscope
       file.facts.members[[decl.owner, decl.level, decl.name]]&.any? { |event, _| event == :declare } || false
     end
 
+    # Whether the constructor of the class in a file sets the variable.
+    def constructed_in?(file, decl)
+      file.facts.members[[decl.owner, decl.level, decl.name]]&.any? { |event, _, initializer| event == :declare && initializer } || false
+    end
+
     # Modules whose structure came from a fresh snapshot.
     def runtime?(owner) = @runtime.key?(owner)
 
