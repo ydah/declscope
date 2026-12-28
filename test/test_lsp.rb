@@ -476,6 +476,11 @@ class LSPAnswersTest < Minitest::Test
     assert_equal [[], shares, []], [0, 1, 2].map { |line| titles.call("a.rb", line) }
     assert_equal [shares, []], [titles.call("b.rb", 0), titles.call("c.rb", 0)]
     assert_equal [[], [], shares], [titles.call("a.rb", 2, 3), titles.call("a.rb", 0, 0), titles.call("a.rb", 0, 2)]
+    # Someone chose the scope of a declaration with a directive.
+    write("e.rb", "class E\n  # declscope:shared(d)\n  private def far = 1\nend\nclass A; def on(e) = 1; end\n")
+    write("f.rb", "class F < E; def go = far; end\n")
+    start
+    assert_equal [[], []], [titles.call("e.rb", 2), titles.call("f.rb", 0)]
     assert_equal [["Remove the unused directive", true]], actions("d.rb", 3).map { |action| action.values_at("title", "isPreferred") }
   end
 

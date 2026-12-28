@@ -87,7 +87,7 @@ class EvidenceTest < Minitest::Test
       write("mixin.rb", "module Mixin; end\n")
       write("odd.rb", "class Odd\n  def shown = 1\n  delegate :hidden, :open, to: :shown, private: true\n  def self.made = 1\nend\n")
       write("even.rb", "class Even; end\n")
-      write("status.rb", "class Process::Status; end\n")
+      write("status.rb", "class Process::Status; end\nclass File::Stat; end\n")
       write("shop.rb", "class Shop; include Inner; end\nclass String; end\n")
       assert_equal "declscope: no snapshot: run declscope snapshot first\n", cli(2, "doctor")
       write("outer.rb", <<~CODE)
@@ -122,14 +122,14 @@ class EvidenceTest < Minitest::Test
                                                            "instance a b": ["public", "odd.rb", 6], "instance copied": ["public", "odd.rb", 2],
                                                            "instance method_missing": ["private", "odd.rb", 5]),
                        "Shop" => chain.call("Shop"), "String" => chain.call("String", "Comparable"),
-                       "Process::Status" => chain.call("Process::Status"),
+                       "Process::Status" => chain.call("Process::Status"), "File::Stat" => chain.call("File::Stat", "Comparable"),
                        "Outer" => chain.call("Outer", "Plain").merge("singleton" => [%w[ActiveSupport::Concern instance]]),
                        "Inner" => chain.call("Inner", "Part").merge("singleton" => [%w[ActiveSupport::Concern instance]]),
                        "Partial" => chain.call("Partial").merge("singleton" => [%w[ActiveSupport::Concern instance]]),
                        **%w[Plain Part Late].to_h { |name| [name, chain.call(name)] } }
       ))
       assert_equal <<~TEXT, cli(0, "doctor", "--packs")
-        ancestor chains: 8 of 11 fresh project modules agree (72.7%), 0 stale
+        ancestor chains: 9 of 12 fresh project modules agree (75.0%), 0 stale
           Odd
             syntax:  Odd
             runtime: Odd, Mixin
@@ -148,7 +148,7 @@ class EvidenceTest < Minitest::Test
           Odd#open: delegate claims private, runtime has public
       TEXT
       write("even.rb", "class Even; end # changed\n")
-      assert_includes cli(0, "doctor"), "10 fresh project modules agree (70.0%), 1 stale\n"
+      assert_includes cli(0, "doctor"), "11 fresh project modules agree (72.7%), 1 stale\n"
     end
   end
 
@@ -209,6 +209,23 @@ class EvidenceTest < Minitest::Test
       analysis = Declscope::Analysis.new(project, evidence: Declscope::Evidence.new(nil, { "files" => {}, "calls" => [] }).bind(project.sources))
       analysis.verify
       assert_equal ["  # declscope:shared(descendants)\n"], analysis.diagnostics.flat_map(&:edits).map(&:text)
+    end
+  end
+
+  # Either directive may go, but not both, as only the trace knows.
+  def test_a_fix_that_the_evidence_refuses
+    Dir.mktmpdir do |dir|
+      @root = File.realpath(dir)
+      { "Gemfile" => "", "a.rb" => "# declscope:shared\nclass A\n  # declscope:shared\n  private def work = 1\nend\n",
+        "b.rb" => "class B < A\n  def go(name) = send(name)\nend\n" }.each { |path, text| write(path, text) }
+      project = Declscope::Project.new(root: @root)
+      edits = [[], [["b.rb", 2, "A", "work", "instance"]]].map do |calls|
+        files = %w[a.rb b.rb].to_h { |path| [path, Digest::SHA256.file(File.join(@root, path)).hexdigest] }
+        analysis = Declscope::Analysis.new(project, evidence: Declscope::Evidence.new(nil, { "files" => files, "calls" => calls }).bind(project.sources))
+        analysis.verify
+        analysis.diagnostics.flat_map(&:edits).size
+      end
+      assert_equal [2, 0], edits
     end
   end
 

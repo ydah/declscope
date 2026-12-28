@@ -255,11 +255,10 @@ module Declscope
       alike = alike?(sources)
       left_out = @project&.excluded&.keys
       @project, @sources, @outside = project, sources, nil
-      gems = gems(project)
       @unreferenced = nil
       # These checks read more than the parts that the index reports as changed.
-      @checked.clear if gems != @gems || @shrink || @dead
-      @gems = gems
+      @checked.clear if @shrink || @dead
+      @gems = gems(project)
       identities, multiple, records = @identities, @multiple, @records
       unless alike
         @identities = sources.to_set(&:identity)

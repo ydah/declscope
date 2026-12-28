@@ -675,10 +675,8 @@ module Declscope
       shapes = [previous, @files].map { |files| changed.map { |path| files[path]&.facts&.structure || [[], []] } }
       return [Set.new, Set.new] if shapes.first == shapes.last
 
-      modules = @modules
       @modules, edges = structure
-      moved = (modules.keys | @modules.keys).reject { |name| modules[name] == @modules[name] }.to_set
-      reached = Set.new
+      moved, reached = Set.new, Set.new
       @resolver.restructure(@modules, edges).each do |owner, chain, front|
         moved << owner
         next reached.merge(chain) if front.nil? || front.any? { |name| dynamic?(name) }

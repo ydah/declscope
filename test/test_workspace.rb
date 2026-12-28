@@ -260,6 +260,31 @@ class WorkspaceTest < Minitest::Test
     "a method appears in a class that keeps its shape" => [
       { "a.rb" => "class A; end", "b.rb" => "class B < A; def x = m; end" }, { "a.rb" => "class A; private def m = 1; end" }
     ],
+    "a method appears that another class has too" => [
+      { "a.rb" => "class A; end", "b.rb" => "class B < A; def x = m; end", "z.rb" => "class Z; private def m = 1; end" },
+      { "a.rb" => "class A; private def m = 1; end" }
+    ],
+    "a subclass gets a dynamic call" => [
+      { "a.rb" => "class A; end", "a1.rb" => "class A\n  # declscope:shared\n  private def m = 1\nend", "a2.rb" => "class A; end",
+        "b.rb" => "class B < A; def call(x) = 1; end" },
+      { "b.rb" => "class B < A; def call(x) = send(x); end" }
+    ],
+    "a class with dynamic calls appears below one of several files" => [
+      { "a.rb" => "class A; end", "a1.rb" => "class A\n  # declscope:shared\n  private def m = 1\nend", "a2.rb" => "class A; end",
+        "b.rb" => "B.class_eval { define_method(:x) { |y| send(y) } }" },
+      { "z.rb" => "class B < A; end" }
+    ],
+    "a class appears that joins a mixin to its superclass" => [
+      { "a.rb" => "class A; def go = k; end", "m.rb" => "module M; private def k = 1; end" }, { "z.rb" => "class B < A; include M; end" }
+    ],
+    "a class appears that takes only one of two mixins" => [
+      { "a.rb" => "class A; end", "m.rb" => "module M; def go = k; end", "n.rb" => "module N; private def k = 1; end", "c.rb" => "class C; include M; include N; end" },
+      { "z.rb" => "class B < A; include M; end" }
+    ],
+    "a gem becomes an application" => [
+      { "x.gemspec" => "", "a.rb" => "class A\n  def seen = 1\n  def show = seen\nend\n", "b.rb" => "class B; def go(a) = a.show; end\n" },
+      { "x.gemspec" => nil, "b.rb" => "class B; def go(a) = a.show; def on(a) = a.show; end\n" }
+    ],
     "a directory gets a second namespace" => [
       { ".declscope.yaml" => "rules: {naming: {qualify: ondemand}}", "a.rb" => "class Other; private def m = 1; end" },
       { "b.rb" => "class B; end" }
@@ -311,6 +336,8 @@ class WorkspaceTest < Minitest::Test
             text ? File.write(full, text) : File.delete(full)
           end
         end
+        # Of two namespaces a third is no news, which alone would have all files checked again.
+        write.call("pad.rb" => "1\n", "wad.rb" => "1\n", "spec/pad_spec.rb" => "1\n", "spec/wad_spec.rb" => "1\n") unless name.include?("second namespace")
         write.call(files)
         workspace = Declscope::Workspace.new(root:)
         before = outcome(workspace.analysis)
@@ -418,6 +445,18 @@ class WorkspaceTest < Minitest::Test
       write.call("c.rb", "class A\n  def run = 1\nend\n")
       analysis = analysis.update(workspace.project)
       assert_equal %w[a.rb b.rb], dead.call
+    end
+  end
+
+  def test_what_cannot_be_read_does_not_change_the_sources
+    skip if Process.uid.zero?
+    Dir.mktmpdir do |dir|
+      root = File.realpath(dir)
+      File.write(File.join(root, "a.rb"), "class A; end\n")
+      workspace = Declscope::Workspace.new(root:)
+      assert_empty workspace.analysis.project.skipped
+      Dir.mkdir(File.join(root, "data"), 0)
+      assert_equal ["data"], workspace.analysis.project.skipped.keys
     end
   end
 
