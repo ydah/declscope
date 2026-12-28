@@ -124,8 +124,6 @@ module Declscope
       @plain.fetch(name) { @plain[name] = yield && !(rebind?(name) || evaluates?(name) || reflection(name) || derived(name).any?) }
     end
 
-    def digest = Digest::SHA256.hexdigest(@packs.map(&:digest).join)
-
     # How self behaves inside the block passed to name, called on receiver (a constant path or nil).
     def block(name, receiver)
       named = @block_cache[name] ||= @blocks.select { |b| b.name === name }

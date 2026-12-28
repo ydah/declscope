@@ -1,11 +1,7 @@
 # frozen_string_literal: true
 
-require "digest"
-require "json"
-
 module Declscope
   # A knowledge pack tells the index what a framework does that syntax alone cannot show.
-  # Packs hold declarations only, so their content can key a cache.
   class Pack
     Macro = Data.define(:pattern, :positional, :keywords, :defines, :private_if)
     Block = Data.define(:name, :receivers, :self_is)
@@ -79,23 +75,6 @@ module Declscope
 
       @macros << Macro.new(pattern, uses.fetch(:positional, false), uses.fetch(:keywords, []).map(&:to_s),
                            defines && defines[:names] == :positional, defines&.dig(:private_if)&.to_s)
-    end
-
-    def to_h
-      { name:, version:, gem:, requirement: requirement&.to_s, hooks: hooks.map(&:to_s).sort,
-        rebinds: rebinds.map(&:to_s).sort, evaluators: evaluators.map(&:to_s).sort,
-        reflections: reflections.to_a.map { |n, k| [n.to_s, k.to_s] }.sort,
-        ancestry: ancestry.sort.map { |name, edges| [name, edges.map { |edge| edge.map(&:to_s) }] },
-        derivations: derivations.map { |pattern, to| [pattern.source, to] },
-        blocks: blocks.map { |b| [b.name.to_s, b.receivers, b.self_is.to_s] },
-        macros: macros.map { |m| [m.pattern.is_a?(Regexp) ? m.pattern.source : m.pattern.to_s, m.positional, m.keywords, m.defines, m.private_if] } }
-    end
-
-    def digest = @digest ||= Digest::SHA256.hexdigest(JSON.generate(to_h))
-
-    def freeze
-      digest
-      super
     end
   end
 end

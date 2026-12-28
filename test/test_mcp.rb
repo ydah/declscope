@@ -14,6 +14,16 @@ end
 class MCPTest < Minitest::Test
   EXE = File.expand_path("../exe/declscope", __dir__)
 
+  def test_what_a_client_learns_of_the_tools
+    require "declscope/mcp_server"
+    tools = Declscope::MCPServer.tools(Declscope::Workspace.new(root: __dir__)).map { |tool| JSON.parse(JSON.generate(tool.to_h)) }
+    hints = { "readOnlyHint" => true, "destructiveHint" => false, "idempotentHint" => true }
+    assert_equal [hints], tools.map { |tool| tool["annotations"].slice(*hints.keys) }.uniq
+    schemas = tools.to_h { |tool| [tool["name"], tool["inputSchema"]] }
+    assert_equal [%w[from], %w[files], %w[path]], schemas.values_at("can_use", "check", "contract").map { |schema| schema["required"] }
+    assert_equal 1, schemas.dig("check", "properties", "files", "minItems")
+  end
+
   def test_tools_through_the_sdk_client
     Dir.mktmpdir do |dir|
       root = File.realpath(dir)

@@ -87,11 +87,13 @@ class QueryTest < Minitest::Test
       assert_includes explain.call("core.rb", 4), 'private does not admit namespace "(core)"'
     end
     files = { "one.rb" => "class Two\n  private def again = 1\n  def go = again\nend\n", "two.rb" => "class Two\n  private def again = 2\n  def go = again\nend\n",
-              "a.rb" => "class A\n  class X; end\n  private_constant :X\n  # declscope:shared(two)\n  private def work = 1\nend\n", "b.rb" => "class B < A\n  def x = X\n  def go = work\nend\n" }
+              "a.rb" => "class A\n  class X; end\n  private_constant :X\n  # declscope:shared(two)\n  private def work = 1\n  # declscope:shared(descendants)\n  Y = 1\nend\n", "b.rb" => "class B < A\n  def x = X\n  def go = work\n  def y = Y\nend\n",
+              "c.rb" => "class A\n  private_constant :Y\nend\n" }
     query(files) do |q|
       line = ->(path, line, key) { q.uses_at(path, line).map { |use, site| q.explain_text(q.explain_use(use, site))[/#{key}: (.*)/, 1] } }
       assert_equal ["add # declscope:shared(b) to the private_constant, or move X to b.rb"], line.call("b.rb", 2, "resolve")
       assert_equal ["replace # declscope:shared(two) with # declscope:shared(descendants)"], line.call("b.rb", 3, "resolve")
+      assert_equal ["admitted by shared(descendants)"], line.call("b.rb", 4, "verdict")
       assert_equal ["admitted by the definition in one.rb", "admitted by private"], line.call("one.rb", 3, "verdict") + line.call("two.rb", 3, "verdict")
     end
   end
@@ -157,7 +159,9 @@ class QueryTest < Minitest::Test
 
   def test_whether_a_file_may_use_a_declaration
     files = FILES.merge("low.rb" => "class Low; end\nclass High < Base; end\n", "wide.rb" => "class Wide\n  # declscope:shared(descendants)\n  private def own = 1\nend\n",
-                        "sub.rb" => "class Other; end\nclass Sub < Wide; end\n")
+                        "sub.rb" => "class Other; end\nclass Sub < Wide; end\n",
+                        "mid.rb" => "class Mid < Top\n  # declscope:shared(ancestors)\n  private def up = 1\n  private def own = 1\nend\n",
+                        "both.rb" => "class Leaf < Mid; end\nclass Top; end\n", "top.rb" => "class Alien; end\nclass Top; end\n")
     query(files) do |q|
       can = ->(name, path) { q.can_use(q.named(name), path).values_at(:allowed, :relation, :directive) }
       { "child.rb" => "descendants", "low.rb" => "descendants", "plain.rb" => nil, "core.rb" => nil, "a_spec.rb" => "test" }.each do |path, relation|
@@ -166,6 +170,9 @@ class QueryTest < Minitest::Test
       assert_equal [true, "descendants", nil], can.call("Wide#own", "sub.rb")
       assert_equal [false, nil, "# declscope:shared(low)"], can.call("Wide#own", "low.rb")
       assert_equal [true, nil, nil], can.call("Base#rest", "base.rb")
+      # Of the classes in a file, one that may use it counts most, then one that is related.
+      assert_equal [true, "ancestors", nil], can.call("Mid#up", "both.rb")
+      assert_equal "ancestors", can.call("Mid#own", "top.rb")[1]
       assert_equal "no.rb is not a source of this project", assert_raises(ArgumentError) { can.call("Base#rest", "no.rb") }.message
     end
   end

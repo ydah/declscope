@@ -51,6 +51,46 @@ class TestProject < Minitest::Test
     assert(files.project.sources.each_with_index.all? { |file, i| file.equal?(kept[i]) })
   end
 
+  def test_a_module_that_only_a_file_with_such_a_name_defines
+    write "lib/core.rb", "class Bag; end"
+    write "lib/cart.rb", "module Shop; class Cart::Item; end; module Bag; end; end"
+    write "lib/low.rb", "module Shop; class Bag::Low; end; end"
+    assert_equal %w[Shop Shop::Bag::Low], project.sources.find { |file| file.path == "lib/low.rb" }.facts.modules.map(&:first)
+  end
+
+  def test_packages_that_are_left_out
+    write "app/a.rb", "class A; def go = helper; end"
+    write "app/b.rb", "class ("
+    write "lib/c.rb"
+    files = project(allow_errors: :package)
+    assert_equal ["Gemfile", "lib/c.rb"], files.sources.map(&:path)
+    assert_equal ["app"], files.failures.keys
+    assert_includes files.excluded.fetch("app/a.rb"), "helper"
+    assert_nil files.edited("lib/c.rb", "class C; end")
+    assert_equal "class C; end", project(allow_errors: :stale).edited("lib/c.rb", "class C; end").sources.last.content
+  end
+
+  def test_a_file_written_twice_within_the_precision_of_times
+    files = Workspace.new(root: @root)
+    now = Time.now
+    contents = %w[A B].map do |name|
+      File.utime(now, now, write("a.rb", "class #{name}; end"))
+      files.project.sources.last.content
+    end
+    assert_equal ["class A; end", "class B; end"], contents
+  end
+
+  def test_unsaved_files_in_new_directories
+    files = Workspace.new(root: @root)
+    %w[new/deep/a.rb new/vendor/b.rb tmp/c.rb new/app/vendor/d.rb].each { |path| files.open(path, "class A; end") }
+    assert_equal %w[Gemfile new/app/vendor/d.rb new/deep/a.rb], files.project.sources.map(&:path)
+  end
+
+  def test_a_directory_named_as_the_configuration
+    write ".declscope.yaml/a.txt"
+    assert_equal ["Gemfile"], project.sources.map(&:path)
+  end
+
   def test_files_that_go_away_during_the_search
     write "a.rb"
     gone = [write("gone.rb"), File.dirname(write("gone/b.rb"))]
@@ -115,7 +155,9 @@ class TestProject < Minitest::Test
         naming:
           vocabulary: {mouse: [], Bag: [object]}
     YAML
+    write "current.yml"
     config = source("app/x.rb", "def x; end").config
+    assert_includes project.paths, File.join(@root, "current.yml")
     assert_equal "shared", config.dig("defaults", "private_methods")
     assert_equal "private", config.dig("defaults", "private_constants")
     assert_equal "on", config.dig("rules", "boundary")
