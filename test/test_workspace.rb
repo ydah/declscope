@@ -512,6 +512,19 @@ class WorkspaceTest < Minitest::Test
     end
   end
 
+  def test_how_many_processes_read
+    many = [Etc.nprocessors, 4].min
+    assert_equal [1, 1], Process.stub(:respond_to?, false) { [Declscope::Readers.count, Declscope::Readers.count(1)] }
+    skip "needs fork" unless Process.respond_to?(:fork)
+    assert_equal [1, many], [3_999_999, 4_000_000].map { |bytes| Declscope::Readers.count(bytes) }
+    ENV["DECLSCOPE_WORKERS"] = "3"
+    assert_equal 3, Declscope::Readers.count(1)
+    ENV["DECLSCOPE_WORKERS"] = "many"
+    assert_match(/must be a number of processes/, assert_raises(ArgumentError) { Declscope::Readers.count(1) }.message)
+  ensure
+    ENV.delete("DECLSCOPE_WORKERS")
+  end
+
   def test_the_number_of_reader_processes_does_not_change_the_result
     skip "needs fork" unless Process.respond_to?(:fork)
     Dir.mktmpdir do |dir|

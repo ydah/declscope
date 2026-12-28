@@ -30,7 +30,6 @@ module Declscope
     # The path as sources name it. root is a real path, which an absolute path may reach through a symbolic link.
     def self.relative(path, root, from = root)
       full, inside = File.expand_path(path, from), File.join(root, "")
-      return "." if full == root
       return full.delete_prefix(inside) if full.start_with?(inside)
 
       real = File.exist?(full) ? File.realpath(full) : File.join(File.realpath(File.dirname(full)), File.basename(full))

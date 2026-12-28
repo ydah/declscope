@@ -80,6 +80,16 @@ class TestProject < Minitest::Test
     assert_equal ["class A; end", "class B; end"], contents
   end
 
+  def test_a_file_of_another_size_with_the_times_of_before
+    files = Workspace.new(root: @root)
+    long_ago = Time.now - 100
+    contents = ["class A; end", "class Longer; end"].map do |text|
+      File.utime(long_ago, long_ago, write("a.rb", text))
+      files.project.sources.last.content
+    end
+    assert_equal ["class A; end", "class Longer; end"], contents
+  end
+
   def test_unsaved_files_in_new_directories
     files = Workspace.new(root: @root)
     %w[new/deep/a.rb new/vendor/b.rb tmp/c.rb new/app/vendor/d.rb].each { |path| files.open(path, "class A; end") }
@@ -88,6 +98,7 @@ class TestProject < Minitest::Test
 
   def test_a_directory_named_as_the_configuration
     write ".declscope.yaml/a.txt"
+    write ".declscope/a.rb"
     assert_equal ["Gemfile"], project.sources.map(&:path)
   end
 
@@ -235,6 +246,16 @@ class TestProject < Minitest::Test
     write "lib/sub/extra.rb", "not ruby ("
     write "lib/sub/read.rb"
     assert_equal ["lib/sub/read.rb"], project.errors.map(&:first)
+  end
+
+  def test_a_package_of_which_a_filter_above_leaves_something
+    write ".declscope.yaml", 'filter: {only: ["lib/a.rb"]}'
+    write "lib/.declscope.yaml", 'filter: {only: ["*.rb"]}'
+    write "lib/a.rb"
+    write "lib/b.rb", "class B; def size=(n); end; def go = @x.size = help?; end"
+    files = project
+    assert_equal [["lib/a.rb"], []], [files.sources.map(&:path), files.errors]
+    assert_equal %w[@x B class def end go help? n size size=], files.excluded.fetch("lib/b.rb").sort
   end
 
   def test_with_content
