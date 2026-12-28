@@ -375,6 +375,17 @@ class RenameTest < Minitest::Test
     %w[end self Tidy tidy= @tidy a\ b].each { |name| refused.call(/not a name/, "", name) }
   end
 
+  def test_a_requested_rename_of_a_constant_or_a_shared_variable_is_refused
+    source = "class A\n  LOW = 1\n  private_constant :LOW\n  def run = LOW\nend\n"
+    ["MAX = 9\n", "class C\n  MAX = 2\nend\n"].each { |other| assert_match(/already has MAX/, rename("LOW", "MAX", "a.rb" => source, "b.rb" => other), other) }
+    nested = "class A\n  class Low; end\n  private_constant :Low\n  def run = Low\nend\n"
+    assert_match(/it is a class or module/, rename("Low", "High", "a.rb" => nested))
+    mixin = "module M\n  def go = @seen = 1\n  def self.go = @seen = 2\nend\n"
+    user = "class A\n  include M\n  def run = @seen\nend\n"
+    assert_match(/they may be the same variable/, rename("@seen", "@count", "a.rb" => mixin, "b.rb" => user))
+    assert_kind_of Hash, rename("@seen", "@count", "a.rb" => mixin.sub(/  def self.*\n/, ""), "b.rb" => user)
+  end
+
   def test_a_variable_that_a_macro_names_keeps_its_name
     [":work", "[:other, :work!]", ":other, [work: 1]"].each do |args|
       source = "class A\n  option #{args}\n  def initialize = @work = 1\nend\n"

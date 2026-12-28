@@ -51,7 +51,7 @@ class EvidenceTest < Minitest::Test
       RUBY
       write("child.rb", "class Child < Base\n  def run = [gen_a, help]\nend\n")
       write("worker.rb", "class Worker\n  private def secret = 1\nend\n")
-      write("caller.rb", "class Caller\n  def call(name) = Worker.new.send(name)\nend\n")
+      write("caller.rb", "class Caller\n  def ready = 1\n\n  def call(name)\n    Worker.new.send(name)\n  end\nend\n")
       assert_empty cli(0)
 
       assert_match(/Recorded \d+ modules?/, cli(0, "snapshot"))
@@ -71,7 +71,7 @@ class EvidenceTest < Minitest::Test
       assert status.success?, err
       assert_match(/Recorded 1 call in/, cli(0, "trace", "merge"))
       assert_includes findings, ["method Worker#secret", ["observed"]]
-      assert_includes cli(0, "explain", "caller.rb:2"), "evidence: observed"
+      assert_match(/^caller.rb:5:5: method secret\n  owner: Caller \(instance\)\n(?:  .*\n)*  evidence: observed$/, cli(0, "explain", "caller.rb:5"))
 
       write("base.rb", File.read(File.join(@root, "base.rb")) + "# changed\n")
       assert_equal [["method Worker#secret", ["observed"]]], findings
