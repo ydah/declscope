@@ -69,7 +69,7 @@ module Declscope
 
         caller = caller_locations(2, 1).first
         from = caller&.absolute_path || caller&.path
-        @calls << [from.delete_prefix(@root), caller.lineno, *info.first(3)] if from&.start_with?(@root) && from != path
+        @calls << [from.delete_prefix(@root), caller.lineno, *info] if from&.start_with?(@root) && from != path
       end
       trace.enable(target: method)
       @hooks << trace
@@ -77,12 +77,9 @@ module Declscope
       nil
     end
 
-    # [owner, name, level, defining path] for a private method defined in the project, or nil.
+    # [owner, name, level] of a private method, or nil.
     def describe(klass, method)
       return unless ask(klass, :private_method_defined?, method, false)
-
-      location = ask(klass, :instance_method, method).source_location
-      return unless location && location[0].start_with?(@root)
 
       if ask(klass, :singleton_class?)
         attached = klass.respond_to?(:attached_object) ? klass.attached_object : nil
@@ -92,7 +89,7 @@ module Declscope
         owner = ask(klass, :name)
         level = "instance"
       end
-      owner && [owner, method.to_s, level, location[0]]
+      owner && [owner, method.to_s, level]
     end
 
     def stop

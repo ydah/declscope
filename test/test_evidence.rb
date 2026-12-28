@@ -494,6 +494,9 @@ class EvidenceTest < Minitest::Test
         def Odd.alone = 1
         Odd.singleton_class.send(:private, :alone)
         Unnamed = [Class.new { private def lost = 1 }.new]
+        class Behind
+          private def hid = 1
+        end
       CODE
       write("caller.rb", <<~CODE)
         worker = Worker.new
@@ -506,15 +509,25 @@ class EvidenceTest < Minitest::Test
         Odd.send(:alone)
         Unnamed.first.send(:lost)
         outside(worker)
+        module Front; def hid = super; end
+        Behind.prepend(Front)
+        Behind.new.hid
+        Early.new.send(:soon)
       CODE
-      script = 'require "declscope/trace"; Declscope::Trace.start(output: "log/trace"); %w[../far ./worker ./caller].each { |path| require path }; ' \
-               'Declscope::Trace.stop; Declscope::Trace.stop; Worker.new.send(:secret); puts Process.pid'
+      write("early.rb", "class Early\n  private def soon = 1\nend\n")
+      script = 'require "declscope/trace"; require "./early"; start = -> { Declscope::Trace.start(output: "log/trace") }; start.call; ' \
+               'require "../far"; require "./worker"; load "./caller.rb"; start.call; Declscope::Trace.stop; Declscope::Trace.stop; load "./later.rb"; ' \
+               'Declscope::Trace.start(output: "log/again"); load "./later.rb"; Declscope::Trace.stop; puts Process.pid'
+      write("later.rb", "Worker.new.send(:secret)\n")
       out, err, status = Open3.capture3(RbConfig.ruby, "-I", LIB, "-e", script, chdir: @root)
       assert status.success? && err.empty?, err
       assert_equal ["trace-#{out.strip}.json"], Dir.children(File.join(@root, "log/trace"))
       record = JSON.parse(File.read(File.join(@root, "log/trace/trace-#{out.strip}.json")))
       assert_equal({ "version" => 1, "files" => { "caller.rb" => Digest::SHA256.file(File.join(@root, "caller.rb")).hexdigest },
-                     "calls" => [["caller.rb", 3, "Worker", "secret", "instance"], ["caller.rb", 6, "Worker", "make", "singleton"], ["caller.rb", 7, "Worker", "build", "singleton"]] }, record)
+                     "calls" => [["caller.rb", 3, "Worker", "secret", "instance"], ["caller.rb", 6, "Worker", "make", "singleton"], ["caller.rb", 7, "Worker", "build", "singleton"],
+                                 ["caller.rb", 11, "Behind", "hid", "instance"], ["caller.rb", 14, "Early", "soon", "instance"]] }, record)
+      again = JSON.parse(File.read(File.join(@root, "log/again/trace-#{out.strip}.json")))
+      assert_equal [["later.rb", 1, "Worker", "secret", "instance"]], again["calls"]
     end
   end
 
@@ -568,8 +581,8 @@ class EvidenceTest < Minitest::Test
 
       FileUtils.mkdir_p(File.join(@root, "other"))
       FileUtils.cp(File.join(records, "trace-9.json"), File.join(@root, "other"))
-      cli(0, "trace", "merge", "other", "-o", "one.json")
-      assert_equal [1], JSON.parse(File.read(File.join(@root, "one.json")))["calls"].map { |call| call[1] }
+      cli(0, "trace", "merge", "other", "-o", "new/one.json")
+      assert_equal [1], JSON.parse(File.read(File.join(@root, "new/one.json")))["calls"].map { |call| call[1] }
       assert_match(/\Adeclscope: usage: declscope trace merge \[DIR\]/, cli(2, "trace", "other"))
 
       File.write(File.join(records, "trace-11.json"), '{"files":')

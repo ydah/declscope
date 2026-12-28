@@ -522,6 +522,23 @@ class AnalysisTest < Minitest::Test
     assert_empty analyze(files)
   end
 
+  # A method that overrides another without super keeps the variable that only these two name.
+  def test_a_variable_of_a_method_that_overrides_another
+    { "def memo = @memo ||= 2" => 0, "def memo = @memo && @memo" => 0, "def memo = @memo ||= (memo; 2)" => 0, "def memo = @memo ||= 2\n  def other = super" => 0,
+      "def memo = (super; @memo ||= 2)" => 1, "def memo = @memo ||= 2\n  def other = [@memo, @memo]" => 1, "def other = @memo ||= 2" => 1,
+      "def memo\n    def other = @memo ||= 2\n  end" => 1 }.each do |code, count|
+      found = analyze(".declscope.yaml" => "defaults: {instance_variables: private}",
+                      "base.rb" => "class Base\n  def memo = @memo ||= 1\nend\n", "child.rb" => "class Child < Base\n  #{code}\nend\n")
+      assert_equal count, found.size, code
+    end
+  end
+
+  def test_empty_files_do_not_ask_for_names
+    files = { ".declscope.yaml" => "rules: {naming: {qualify: ondemand}}", "a.rb" => "class Other; private def m = 1; def go = m; end" }
+    assert_empty analyze(files.merge("b.rb" => "# nothing yet\n"))
+    assert_equal ["qualify"], analyze(files.merge("b.rb" => "1\n")).map(&:rule)
+  end
+
   def test_mistakes_in_a_pack
     assert_equal 'pack name "Work flow" must be lowercase', assert_raises(ArgumentError) { Declscope::Pack.new("Work flow", 1) }.message
     pack = Declscope::Pack.new("workflow", 1)

@@ -357,6 +357,7 @@ class UnreferencedTest < Minitest::Test
     "go? if go! || go" => { "go?" => 1, "go!" => 1, "go" => 1 },
     "x.size = 1; x.size=2; x.size" => { "size" => 2, "size=" => 1 },
     "y.size = 1; y.size=2; y.size" => { "size" => 3 },
+    "with(depth: 1)" => { "depth=" => Float::INFINITY },
     "def size=(n); end" => { "size=" => 1, "size" => 0 },
     "with(size: 1, name: 2)" => { "size" => 1, "size=" => Float::INFINITY, "depth=" => 0 },
     "size::Name; :size; @size:" => { "size=" => 0, "size" => 2 },
@@ -386,6 +387,7 @@ class UnreferencedTest < Minitest::Test
     # Two characters say nothing, and digits start no name.
     assert_equal [false, true, true], built.call('"a_#{x}" "ab_#{x}" "12cd_#{x}"', "a_leaf", "ab_leaf", "cd_leaf")
     assert_equal [false], built.call("", "work")
+    assert_equal [true, false], built.call('visit_#{x}', "visit_leaf", "isit_leaf")
   end
 
   def test_the_words_and_modules_of_installed_code
