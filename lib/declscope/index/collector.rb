@@ -340,7 +340,7 @@ module Declscope
 
       def variable_write(node, kind, level)
         location = node.respond_to?(:name_loc) ? node.name_loc : node.location
-        declare(kind, node.name, level, :private, location, node.location) unless @unknown || (@bound && kind == :constant) || includers?(kind, level)
+        declare(kind, node.name, level, :private, location, node.location) unless @unknown || includers?(kind, level)
         use(kind, node.name, location, level, WRITES.include?(node.type) ? :write : nil)
         visit(node.value) if node.respond_to?(:value)
       end

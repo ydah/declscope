@@ -25,6 +25,62 @@ class IndexTest < Minitest::Test
     @index = Declscope::Index.new(sources, excluded: { "view.erb" => possible_names })
   end
 
+  # What one file says, as text: names for the kinds of facts that hold only those.
+  def facts(code)
+    build(code)
+    facts = @index.file("0.rb").facts
+    declared = facts.members.flat_map do |(owner, _, name), events|
+      events.filter_map { |event, decl| "#{decl.visibility} #{owner}#{decl.level == :singleton ? "." : "#"}#{name}" if event == :declare }
+    end
+    uses = facts.references.map { |ref| "#{ref.owner}#{ref.level == :singleton ? "." : "#"}#{ref.name}#{" #{ref.via}" if ref.via}" }
+    { declared:, uses:, possible: facts.possible.to_a, called: facts.called, dynamic: facts.dynamic.to_a, blocked: facts.blocked.map(&:last),
+      reserved: facts.reserved.to_a, modules: facts.modules.map(&:first), scattered: facts.scattered.map(&:first), prefixes: facts.prefixes.to_a }
+  end
+
+  # Each code with facts that it must have, and after :no those that it must not have. Under :declared are all.
+  FACTS = {
+    "class << helper(1); end" => { uses: ["Object#helper"] },
+    "class A; before_save { class << self; def go = work; end }; end" => { possible: %w[work], no: { uses: ["A.work", "A#work"] } },
+    "class A; def self.go; class << self; private; def run = 1; end; end; end" => { declared: ["public .A", "public A.go", "private A.run"] },
+    "class A; def go; def self.run = 1; end; end" => { possible: %w[run], no: { declared: ["public A.run"] } },
+    "class A; def method_missing(...) = 1; end" => { dynamic: [["A", :all]] },
+    "def self.run = 1" => { declared: ["public Object.run"], no: { possible: %w[run] } },
+    "class A; def go(x = work) = 1; end" => { uses: ["A#work"], reserved: %w[x] },
+    "class A; def go; alias a b; end; end" => { uses: ["A#b symbol"], no: { declared: ["public A#a"] } },
+    "class A; tap { alias a b }; end" => { no: { declared: ["public A#a"] } },
+    "class A; def go(other) = other.size += 1; end" => { called: [["size", 1], ["size=", 1]] },
+    "class A; run { |one| two = one }; end" => { reserved: %w[one two] },
+    "class A; [B, C].each { |mod| work }; end" => { uses: ["A.work"], no: { possible: %w[work] } },
+    "module M; private; included do; def go = 1; end; end" => { declared: ["public .M", "public M#go"] },
+    "run('work', 'at rest', 'Item.new')" => { possible: %w[work new], no: { possible: %w[rest] } },
+    "class A; def go = B::C::D; end" => { uses: %w[A.B::C::D A.B::C A.B], prefixes: %w[B C] },
+    "A::B = 1" => { uses: %w[Object.A] },
+    "class run::Part < Base; def go = work; end" => { uses: ["Object.Base"], possible: %w[work], modules: [] },
+    "describe { X = Class.new { def go = 1 } }" => { modules: [] },
+    "class A; X = Class.new(Base) { def go = 1 }; end" => { modules: %w[A A::X], uses: %w[A.Class A::X.Base], possible: %w[new], declared: ["public .A", "public A.X", "public A::X#go"] },
+    "class A; alias_method :one; end" => { uses: [] },
+    "class A; include Tools.with(Extra); end" => { scattered: %w[Tools Extra] },
+    "class A; def go = 1; define_method(:go) {}; private :run; define_method(:run) {}; end" => { declared: ["public .A", "public A#go", "public A#run"], blocked: %w[run] },
+    "class A; B.define_method(:x) { work }; define_method(:y) { rest }; end" => { possible: %w[work], uses: ["A.B", "A#rest block"] },
+    "class A; def go = define_method(:x) { work }; end" => { possible: %w[work] },
+    "class A; def go = send(:work, :rest); end" => { uses: ["A#work reflection"], possible: %w[rest] },
+    "class A; delegate :size, to: 'a.b', prefix: true; end" => { declared: ["public .A"] },
+    "class A; delegate :size, 'to' => :list, **{}; end" => { declared: ["public .A", "public A#size"] }
+  }.freeze
+
+  def test_what_a_file_says
+    FACTS.each do |code, expected|
+      found = facts(code)
+      expected.fetch(:no, {}).each { |kind, names| assert_empty found[kind].to_a & names, "#{kind} of #{code}" }
+      assert_equal expected[:declared].sort, found[:declared].sort, code if expected[:declared]
+      expected.except(:no, :declared).each do |kind, names|
+        names.empty? ? assert_empty(found[kind], "#{kind} of #{code}") : assert_empty(names - found[kind].to_a, "#{kind} of #{code}: #{found[kind]}")
+      end
+    end
+    build("class A\n  X = Struct.new(:a) do\n    def b = 1\n  end\nend")
+    assert_equal [["A::X", 2], ["A", 1]], declaration("A::X", "b").parents
+  end
+
   def test_macros_called_on_the_singleton_class
     build(<<~CODE)
       module Shared; def helper = 1; end

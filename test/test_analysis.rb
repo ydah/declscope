@@ -300,6 +300,12 @@ class AnalysisTest < Minitest::Test
     assert_equal ["A::Low\#@go"], inside.map { |d| d.subject.key }
   end
 
+  def test_a_fix_in_a_class_named_through_another
+    files = { "a.rb" => "module A; class B; end; end", "b.rb" => "module A\n  class B::C\n    private def work = 1\n  end\nend",
+              "c.rb" => "class D < A::B::C; def go = work; end" }
+    assert_equal ["    # declscope:shared(descendants)\n"], analyze(files).flat_map(&:edits).map(&:text)
+  end
+
   def test_a_constant_hidden_and_shown_and_hidden_again
     files = { "a.rb" => "class A\n  class Low; end\n  private_constant :Low\n  public_constant :Low\nend",
               "b.rb" => "class A; private_constant :Low; end", "c.rb" => "class A; X = Low; end" }
