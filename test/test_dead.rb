@@ -2,6 +2,9 @@ require "minitest/autorun"
 require "tmpdir"
 require "open3"
 require "json"
+require "minitest/mock"
+require "declscope"
+require "declscope/unreferenced"
 
 class DeadTest < Minitest::Test
   parallelize_me!
@@ -344,5 +347,88 @@ class DeadTest < Minitest::Test
       end
     CODE
     assert_equal [nil], found
+  end
+end
+
+class UnreferencedTest < Minitest::Test
+  # The text, the names to look for and what it has of them. A label sets an attribute.
+  WORDS = {
+    "work; self.work = 1; @work; @@work; $work; workshop; rework; work2" => { "work" => 2, "@work" => 1, "@@work" => 1, "work=" => 0 },
+    "go? if go! || go" => { "go?" => 1, "go!" => 1, "go" => 1 },
+    "x.size = 1; x.size=2; x.size" => { "size" => 2, "size=" => 1 },
+    "y.size = 1; y.size=2; y.size" => { "size" => 3 },
+    "def size=(n); end" => { "size=" => 1, "size" => 0 },
+    "with(size: 1, name: 2)" => { "size" => 1, "size=" => Float::INFINITY, "depth=" => 0 },
+    "size::Name; :size; @size:" => { "size=" => 0, "size" => 2 },
+    "\u5408\u8A08; \u5408\u8A08\u984D" => { "\u5408\u8A08" => 1 }
+  }.freeze
+
+  def words(text, names)
+    Declscope::Unreferenced::Words.new(names.to_set(&:b)).tap { |words| words.read(text) }
+  end
+
+  def test_the_words_of_a_text
+    WORDS.each do |text, counts|
+      many = (1..90).map { |i| "other_name_#{i}" }
+      [[], many].each do |more|
+        found = words(text, counts.keys + more)
+        assert_equal counts, counts.to_h { |name, _| [name, found.count(name.b)] }, text
+      end
+    end
+  end
+
+  def test_names_built_from_parts
+    built = ->(text, *names) { words(text, names).then { |found| names.map { |name| found.built?(name) } } }
+    assert_equal [true, true, false, false], built.call('"visit_#{x}"', "visit_leaf", "@visit_leaf", "visit", "revisit_leaf")
+    assert_equal [true, false], built.call("'visit_' + x", "visit_leaf", "visitor")
+    assert_equal [true, false], built.call('"#{x}_leaf"', "visit_leaf", "visit_leafs")
+    assert_equal [true, true, false], built.call('x + "_leaf?"', "a_leaf?", "@a_leaf?", "a_leaf")
+    # Two characters say nothing, and digits start no name.
+    assert_equal [false, true, true], built.call('"a_#{x}" "ab_#{x}" "12cd_#{x}"', "a_leaf", "ab_leaf", "cd_leaf")
+    assert_equal [false], built.call("", "work")
+  end
+
+  def test_the_words_and_modules_of_installed_code
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "a.rb")
+      File.write(path, <<~CODE)
+        module Outer
+          class Inner::Deep < Base
+            attr_reader :seen,
+                        :found
+          end
+
+          class ::Top
+          end
+          x = class_name; "in class Quoted"
+        end
+        class Last; end
+        attr_accessor :kept
+        attr_writer :lost
+      CODE
+      ask = ->(*names) { Declscope::Unreferenced.installed([dir], names.to_set(&:b)) }
+      Declscope::Packs.stub(:installed, [path]) do
+        found, modules = ask.call("@seen", "@found", "@kept", "@lost", "class_name")
+        assert_equal [1, 1, 1, 0, 1], ["@seen", "@found", "@kept", "@lost", "class_name"].map { |name| found.count(name) }
+        assert_equal %w[Deep Inner::Deep Last Outer Outer::Inner::Deep Outer::Top Top], modules.sort
+        # The code is not read again, except for a name that was not asked for.
+        File.write(path, "class_name; class_name; other_name")
+        assert_equal [1, 2], [ask.call("class_name").first.count("class_name"), ask.call("class_name", "other_name").first.count("class_name")]
+      end
+    end
+  end
+
+  def test_only_changed_files_are_read_again
+    file = ->(text) { Struct.new(:content).new(text) }
+    a, b, c = file.call("work; rest"), file.call("work"), file.call("work; rest; last")
+    count = lambda do |sources, *names|
+      found = Declscope::Unreferenced.mentioned(sources, names.to_set)
+      names.map { |name| found.count(name) }
+    end
+    assert_equal [2, 1], count.call([a, b], "work", "rest")
+    assert_equal [2, 2], count.call([a, c], "work", "rest")
+    assert_equal [2, 1], count.call([a, c], "work", "last")
+    assert_equal [2, 2, 1], count.call([a, c], "work", "rest", "last")
+    assert_equal [0], count.call([b], "other")
   end
 end
