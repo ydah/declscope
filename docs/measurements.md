@@ -297,6 +297,13 @@ refused, and 36,676 examples ran, those of the servers included. A first run bro
 class of a gem, and `inherited` prepended one that called a private method. Both are now
 refused. `--fix` with `naming.fix` on RuboCop, Active Model and Active Support broke none.
 
+On 2026-12-28 both were renamed again where possible without a warning. In RuboCop 5,204 of the 6,941
+private declarations of `lib/` got another name and 38,846 examples ran. In Active Model, Active
+Record, Active Support, Active Job and Active Storage 1,794 did, and 27,679 tests of these, of Action
+Pack and of Action View ran, on SQLite and without those of Active Storage. None failed that passes
+without a rename. In Discourse, whose tests did not run, 436 private methods and constants without a
+visible use need `--force`: a service calls most of them by a name that it builds.
+
 On 2026-12-27 `rename --force` was tried on `lib/` in RuboCop, with the 104 methods that it
 renames without a warning about code outside the project. The tests showed that 37 of these
 needed a change elsewhere, most often in `send`, a symbol in a table or a stub in a spec. The
