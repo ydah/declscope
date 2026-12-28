@@ -399,7 +399,9 @@ class RenameTest < Minitest::Test
 
   def test_a_requested_rename_of_a_constant_or_a_shared_variable_is_refused
     source = "class A\n  LOW = 1\n  private_constant :LOW\n  def run = LOW\nend\n"
-    ["MAX = 9\n", "class C\n  MAX = 2\nend\n"].each { |other| assert_match(/already has MAX/, rename("LOW", "MAX", "a.rb" => source, "b.rb" => other), other) }
+    { "MAX = 9\n" => "the top level", "class C\n  MAX = 2\nend\n" => "C" }.each do |other, owner|
+      assert_equal("#{owner} already has MAX", rename("LOW", "MAX", "a.rb" => source, "b.rb" => other), other)
+    end
     nested = "class A\n  class Low; end\n  private_constant :Low\n  def run = Low\nend\n"
     assert_match(/it is a class or module/, rename("Low", "High", "a.rb" => nested))
     mixin = "module M\n  def go = @seen = 1\n  def self.go = @seen = 2\nend\n"

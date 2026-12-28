@@ -317,7 +317,7 @@ module Declscope
 
       holder = (related + related.map { |owner, _| [owner, :constant] }).find { |other| @definitions.dig(other, new_name) }
       holder ||= @holders[new_name]&.first if decl.kind == :constant
-      return "#{holder.first} already has #{new_name}" if holder
+      return "#{holder.first.empty? ? "the top level" : holder.first} already has #{new_name}" if holder
 
       @files.each_value do |file|
         return "#{file.path} already uses #{new_name}" if files.include?(file) && file.facts.reserved.include?(new_name)
