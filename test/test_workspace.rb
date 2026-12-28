@@ -64,7 +64,14 @@ class WorkspaceTest < Minitest::Test
     analysis.verify
     [analysis.diagnostics.map { |d| [d.as_json, d.edits.map { |e| [e.start, e.finish, e.text] }] },
      analysis.findings.map { |d| [d.signature, d.state] },
-     analysis.sites.map { |s| [s.label, s.decl.visibility, s.uses.map { |u| [u.file.path, u.location.to_a, u.via] }] }]
+     analysis.sites.map { |s| [s.label, s.decl.visibility, s.uses.map { |u| [u.file.path, u.location.to_a, u.via] }] },
+     analysis.sites.map { |s| [s.label, *renames(analysis.index, s.decl)] }]
+  end
+
+  # Of several reasons, which comes first depends on the order in which the files were read.
+  def renames(index, decl)
+    name = "new_#{decl.name}"
+    [index.renamable?(decl, name), index.rename_doubt(decl).nil?, index.rename_obstacle(decl, name).nil?, index.calls_on_objects(decl.name)]
   end
 
   # DECLSCOPE_SEEDS=1..200 runs more sequences than the default.

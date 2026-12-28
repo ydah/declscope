@@ -167,8 +167,8 @@ class TestProject < Minitest::Test
   end
 
   def test_filters_with_alternatives
-    write ".declscope.yaml", 'filter: {only: ["{app,lib/**}/*.rb"], omit: ["{b,x_{c,d}}.rb"]}'
-    %w[app/a.rb app/b.rb app/x_c.rb app/in/a.rb lib/in/a.rb lib/in/x_d.rb db/a.rb].each { |path| write path }
+    write ".declscope.yaml", 'filter: {only: ["{app,lib/**}/*.rb"], omit: ["{b,x_{c,d}}.rb", "e{_x,}.rb"]}'
+    %w[app/a.rb app/e.rb app/b.rb app/x_c.rb app/in/a.rb lib/in/a.rb lib/in/x_d.rb db/a.rb].each { |path| write path }
     assert_equal %w[app/a.rb lib/in/a.rb], project.sources.map(&:path)
   end
 

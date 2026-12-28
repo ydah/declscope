@@ -4,7 +4,7 @@ require "minitest/autorun"
 require "open3"
 require "json"
 require "prism"
-require_relative "../lib/declscope/index"
+require_relative "../lib/declscope"
 
 class IndexTest < Minitest::Test
   Source = Struct.new(:path, :content, :result, :config) do
@@ -148,6 +148,12 @@ class IndexTest < Minitest::Test
     assert_equal ["User"], callers("Tracing", "trace")
     refute_includes @index.modules, "Vendor::Record"
     assert_equal ["Vendor::Record"], @index.unknown_ancestors(declaration("Auditing", "audit"))
+  end
+
+  def test_mixins_added_to_a_class_by_a_single_name
+    # A single name inside another module may belong to it, and core classes are known.
+    build("module Auditing; private def audit = 1; end\nObject.include Auditing\nmodule Vendor\n  Record.include Auditing\n  ::Plain.include Auditing\nend\nModel.include Auditing\n")
+    assert_equal %w[Auditing Model Plain], %w[Auditing Model Object Plain Record Vendor::Record].select { |name| @index.children("Auditing", :instance).include?([name, :instance]) || name == "Auditing" }
   end
 
   def test_classes_built_by_calls
@@ -658,6 +664,27 @@ class IndexTest < Minitest::Test
     assert_equal :private, foo.visibility
     refute @index.renamable?(declaration("A", "run"), "prefix_foo")
     refute @index.renamable?(declaration("A", "run"), "unknown_call")
+  end
+
+  def test_what_allows_a_rename_and_what_does_not
+    code = "class A\n  %s\n  def go = [foo, @x]\nend\n"
+    renamable = lambda do |name, new_name, *files|
+      build(*files)
+      @index.renamable?(declaration("A", name), new_name)
+    end
+    foo = format(code, "private def foo = 1")
+    assert renamable.call("foo", "new_foo", foo)
+    refute renamable.call("foo", "fresh", foo, "class B\n  def go\n    fresh = 1\n  end\nend\n")
+    # Defined twice, in one file or two, or reached through super or from a mixin along with others.
+    refute renamable.call("foo", "new_foo", format(code, "private def foo = 1\n  private def foo = 2"))
+    refute renamable.call("foo", "new_foo", foo, "class A\n  private def foo = 2\nend\n")
+    refute renamable.call("foo", "new_foo", format(code, "private def foo = super"))
+    mixin = "module M\n  def run = foo\nend\nclass B\n  include M\n  private def foo = 2\nend\n"
+    assert renamable.call("foo", "new_foo", foo, mixin)
+    refute renamable.call("foo", "new_foo", "class A; include M; end\n#{foo}", mixin)
+    # Only its visibility stands twice, or a variable is assigned twice.
+    assert renamable.call("foo", "new_foo", format(code, "def foo = 1"), "class A\n  private :foo\nend\n")
+    assert renamable.call("@x", "@new_x", format(code, "def initialize = @x = 1\n  def set = @x = 2"))
   end
 
   def test_nested_lookup_and_cycle

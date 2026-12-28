@@ -114,6 +114,39 @@ class EvidenceTest < Minitest::Test
     end
   end
 
+  def test_where_a_trace_puts_the_calls_that_it_saw
+    Dir.mktmpdir do |dir|
+      @root = File.realpath(dir)
+      write("Gemfile", "")
+      write("base.rb", "class Base\n  private\n\n  def work = 1\n  def rest = 2\nend\n")
+      write("child.rb", <<~CODE)
+        class Child < Base
+          def go(name) = work + send(name)
+
+          def far(name)
+            2.times do
+              send(name)
+            end
+          end
+          def one(name) = send(name)
+        end
+        \tChild.new.send(:initialize)
+      CODE
+      require "digest"
+      FileUtils.mkdir_p(File.join(@root, "tmp/declscope"))
+      calls = [[2, "work"], [6, "rest"], [9, "rest"], [11, "rest"], [2, "gone"]].map { |line, name| ["child.rb", line, "Base", name, "instance"] }
+      write("tmp/declscope/trace.json", JSON.generate(
+        "version" => 1, "files" => %w[base.rb child.rb].to_h { |f| [f, Digest::SHA256.file(File.join(@root, f)).hexdigest] },
+        "calls" => [*calls, ["base.rb", 4, "Base", "rest", "instance"], ["lost.rb", 1, "Base", "rest", "instance"]]
+      ))
+      uses = ->(name) { JSON.parse(cli(0, "explain", name, "--format", "json"))["uses"].map { |use| use.values_at("location", "evidence") } }
+      assert_equal [["child.rb:2:18", %w[static observed]]], uses.call("Base#work")
+      assert_equal [["child.rb:6:7", ["observed"]], ["child.rb:9:3", ["observed"]], ["child.rb:11:2", ["observed"]]], uses.call("Base#rest")
+      owners = %w[6:7 9:3 11:2].map { |place| cli(0, "explain", "child.rb:#{place}")[/owner: (.*)/, 1] }
+      assert_equal ["Child (instance)", "Child (instance)", "Object (instance)"], owners
+    end
+  end
+
   # Editing child.rb outdates the record that hides the crossing into base.rb. That is no fault of the edit.
   def test_fixes_survive_the_records_they_outdate
     Dir.mktmpdir do |dir|

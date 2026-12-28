@@ -59,6 +59,21 @@ class ScopeTest < Minitest::Test
     end
   end
 
+  # Of two principals that explain the same use: test drops first, then names, then relations.
+  def test_which_principal_is_dropped
+    use = ->(name, **relations) { Access.new(name, false, false, false, false).with(**relations) }
+    { "shared(test, admin)" => ["shared(admin)", { from_test: true }],
+      "shared(ancestors, admin)" => ["shared(ancestors)", { ancestor: true }],
+      "shared(descendants, admin)" => ["shared(descendants)", { descendant: true }],
+      "shared(descendants, ancestors)" => ["shared(descendants)", { descendant: true, ancestor: true }] }.each do |written, (kept, relations)|
+      %w[admin zone].each do |name|
+        assert_equal kept.sub("admin", name), Scope.parse(written.sub("admin", name)).trim([use.call(name, **relations)]).to_s
+      end
+    end
+    assert_equal "shared(a, b, c)", Scope.narrowest(%w[c a b].map(&use)).to_s
+    assert_equal "shared(a)", Scope.narrowest([Access.local, use.call("a")]).to_s
+  end
+
   def test_relations_survive_over_names
     use = Access.new("admin", false, false, true, false)
     assert_equal "shared(descendants)", Scope.narrowest([use]).to_s

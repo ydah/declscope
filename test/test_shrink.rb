@@ -134,7 +134,7 @@ class ShrinkTest < Minitest::Test
     Dir.mktmpdir do |dir|
       { "public_send(:step)" => 0, "step" => 3 }.each do |call, status|
         above = "module Steps\n  def step = 0\n  def run = #{call}\nend\n"
-        File.write(File.join(dir, "item.rb"), "#{above}class Item\n  include Steps\n  def step = 1\n  def go = step\nend\nItem.new.run\nItem.new.go\n")
+        File.write(File.join(dir, "item.rb"), "#{above}class Item\n  include Steps\n  def step = super + 1\n  def go = step\nend\nItem.new.run\nItem.new.go\n")
         out, _, result = Open3.capture3(RbConfig.ruby, EXE, "shrink", chdir: dir)
         assert_equal status, result.exitstatus, out
       end

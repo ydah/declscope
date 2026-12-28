@@ -164,6 +164,32 @@ class RenameTest < Minitest::Test
     end
   end
 
+  # The places to check before a rename leave out what is known to refer to the declaration.
+  def test_which_places_may_refer_to_a_declaration
+    places = lambda do |name, code|
+      Dir.mktmpdir do |root|
+        File.write(File.join(root, "a.rb"), code)
+        index = Declscope::Workspace.new(root:).analysis.index
+        index.suspects(index.declarations.find { |decl| decl.name == name }).to_a
+      end
+    end
+    code = "class A\n  def go = [work, %s]\n  private\n  def work = @seen = 1\n  def read = @seen\nend\n"
+    assert_empty places.call("work", format(code, "1"))
+    assert_equal ["a.rb:7", "a.rb:9"], places.call("work", "#{format(code, "1")}x = 'work'\ny = 'at work'\nz = :work\n")
+    assert_equal ["a.rb:8"], places.call("work", "#{format(code, "1")}y = 'rest'\nrun('do; work; end; x.work')\n")
+    assert_equal ["a.rb:7", "a.rb:8", "a.rb:9"], places.call("@seen", "#{format(code, "1")}x = :@seen\nB = Class.new { def a = @seen }\nClass.new { def a = @seen = 1 }\nC = Class.new { def a = @seen = 1 }\n")
+    # Two letters before the underscore are enough to know what a name was built from.
+    built = ->(name) { places.call(name, "class A\n  private def #{name} = 1\nend\nB.send(\"\#{x}_#{name[/_.*/]}\")\nB.send(\"#{name[/.*_/]}\#{x}\")\n") }
+    assert_equal [["a.rb:5"], []], [built.call("go_far"), built.call("x_far")]
+  end
+
+  def test_a_method_reached_through_super_or_named_as_those_of_a_class
+    source = "class A < Gone\n  def go = work\n  private def work = super\n  def self.run = make\n  private_class_method def self.make = 1\nend\n"
+    assert_match(/it is defined|super|out of sight|may also/, rename("work", "tidy", "a.rb" => source))
+    assert_equal "Ruby defines allocate for every object", rename("make", "allocate", "a.rb" => source)
+    assert_kind_of Hash, rename("make", "tidy", "a.rb" => source)
+  end
+
   def test_a_requested_rename_changes_every_reference
     files = {
       "a.rb" => <<~CODE,
