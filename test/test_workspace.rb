@@ -347,15 +347,15 @@ class WorkspaceTest < Minitest::Test
         write.call(files)
         workspace = Declscope::Workspace.new(root:)
         before = outcome(workspace.analysis)
-        modes = [{ shrink: :only }, { dead: true }]
-        earlier = modes.map { |mode| Declscope::Analysis.new(Declscope::Project.new(root:), **mode).tap(&:diagnostics) }
+        modes = [{ shrink: :only }, { dead: true }, {}]
+        earlier = modes.map { |mode| Declscope::Analysis.new(workspace.project, **mode).tap(&:diagnostics) }
         write.call(edit)
         full = outcome(Declscope::Analysis.new(Declscope::Project.new(root:), fixes: :directives))
         refute_equal before, full, "#{name}: the edit changes nothing"
         assert_equal full, outcome(workspace.analysis), name
         modes.zip(earlier) do |mode, analysis|
-          project = Declscope::Project.new(root:)
-          assert_equal(*[Declscope::Analysis.new(project, **mode), analysis.before(project)].map { |found| found.diagnostics.map(&:as_json) }, "#{name} #{mode}")
+          project = workspace.project
+          assert_equal(*[Declscope::Analysis.new(project, **mode, fixes: false), analysis.before(project)].map { |found| found.diagnostics.map(&:as_json) }, "#{name} #{mode}")
         end
         # And back.
         edit.each_key { |path| write.call(path => files[path]) }
@@ -434,6 +434,23 @@ class WorkspaceTest < Minitest::Test
         outcome(workspace.analyze(workspace.project, **options)).tap { |own| assert_equal outcome(Declscope::Analysis.new(workspace.project, fixes: :directives, **options)), own, options.to_s }
       end
       assert_equal kinds.size, found.uniq.size
+    end
+  end
+
+  # These read what no part of the index tells.
+  def test_earlier_findings_that_depend_on_other_files_as_a_whole
+    code = "class A\n  private def odd_spare = 1\n  def odd_open = 1\n  def go = odd_open\nend\n"
+    { { dead: true } => { "b.rb" => "# odd_spare\n" }, { shrink: :only } => { "x.gemspec" => "1\n" } }.each do |mode, edit|
+      Dir.mktmpdir do |dir|
+        root = File.realpath(dir)
+        { "a.rb" => code, "b.rb" => "# none\n", "Gemfile" => "" }.each { |path, text| File.write(File.join(root, path), text) }
+        workspace = Declscope::Workspace.new(root:)
+        analysis = Declscope::Analysis.new(workspace.project, **mode)
+        refute_empty analysis.diagnostics, mode
+        edit.each { |path, text| File.write(File.join(root, path), text) }
+        project = workspace.project
+        assert_equal [[], []], [Declscope::Analysis.new(project, **mode), analysis.before(project)].map { |now| now.diagnostics.map(&:message) }, mode
+      end
     end
   end
 

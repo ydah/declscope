@@ -232,7 +232,6 @@ module Declscope
       @evidence = evidence&.bind(sources)
       @index = Index.new(sources, excluded: project.excluded, evidence: @evidence)
       @checked, @sites = {}, {}
-      @records = {}
       refresh(project, sources)
       @broken = false
       self
