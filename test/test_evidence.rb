@@ -341,6 +341,8 @@ class EvidenceTest < Minitest::Test
         write("app.rb", "#{code}\n")
         assert_match(/\Adeclscope: snapshot failed: .*#{reason}/m, cli(1, "snapshot"))
       end
+      write("app.rb", "def odd(n) = n.zero? ? raise('deep') : odd(n - 1)\nodd(9)\n")
+      assert_equal ["deep (RuntimeError)", *["from app.rb:1"] * 4], cli(1, "snapshot").lines.map { |line| line[/deep.*|from .*?:1/].sub(/ \S*app/, " app") }
     end
   end
 
@@ -348,7 +350,7 @@ class EvidenceTest < Minitest::Test
     Dir.mktmpdir do |dir|
       @root = File.join(File.realpath(dir), "app")
       FileUtils.mkdir_p(File.join(@root, "lib"))
-      write("../odd_vendor.rb", "module OddVendor; def far = 1; private def near = 1; end\nmodule OddLoose; def self.below(base) = const_set(:Child, Class.new(base)); end\nmodule OddFront; def odd = super; def even = super; end\nclass OddOutside; def out = 1; end\n")
+      write("../odd_vendor.rb", "module OddBelow; def deep = 1; end\nmodule OddVendor; include OddBelow; def far = 1; private def near = 1; end\nmodule OddLoose; def self.below(base) = const_set(:Child, Class.new(base)); end\nmodule OddFront; def odd = super; def even = super; end\nclass OddOutside; def out = 1; end\n")
       write("Gemfile", "")
       write(".declscope.yaml", "snapshot: {require: [odd_shop], eager_load: true}")
       write("lib/odd_shop.rb", <<~CODE)
@@ -375,7 +377,7 @@ class EvidenceTest < Minitest::Test
           def self.eager_load! = require("odd_late")
         end
       CODE
-      write("lib/odd_late.rb", "class OddLate < OddShop; end\n")
+      write("lib/odd_late.rb", "class OddLate < Class.new(OddShop); end\n")
       assert_match(/\ARecorded \d+ modules/, cli(0, "snapshot"))
       record = JSON.parse(File.read(File.join(@root, "tmp/declscope/snapshot.json")))
       assert_equal %w[OddLate OddOutside OddShop Rails], record["modules"].keys.sort
@@ -387,8 +389,8 @@ class EvidenceTest < Minitest::Test
       # Whatever a prepended module has of the same name.
       assert_equal %w[private protected], shop["methods"].values_at("instance odd", "instance even").map(&:first)
       assert_equal({}, late["methods"])
-      assert_equal %w[OddLate OddFront OddShop OddVendor Object], late["ancestors"].first(5)
-      assert_equal [%w[OddLate singleton], %w[OddShop singleton], %w[OddVendor instance], %w[Object singleton], %w[BasicObject singleton], %w[Class instance]], late["singleton"].first(6)
+      assert_equal %w[OddLate OddFront OddShop OddVendor OddBelow Object], late["ancestors"].first(6)
+      assert_equal [%w[OddLate singleton], %w[OddShop singleton], %w[OddVendor instance], %w[OddBelow instance], %w[Object singleton], %w[BasicObject singleton], %w[Class instance]], late["singleton"].first(7)
       assert_equal ["public", nil, nil], record["modules"]["OddOutside"]["methods"]["instance out"]
       assert_equal %w[far near], record["others"]["OddVendor"]
       assert_includes record["others"]["Kernel"], "puts"
