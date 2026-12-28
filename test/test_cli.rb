@@ -119,6 +119,8 @@ class CLITest < Minitest::Test
     cli(2, "--format", "xml")
     assert_includes cli(2, "missing.rb"), "no such command, file or directory: missing.rb"
     assert_includes cli(2, "chek", "a.rb"), "no such command, file or directory: chek\nDid you mean?  check\n"
+    assert_includes cli(2, "explain"), "explain expects one argument"
+    %w[explain contract map snapshot doctor trace baseline survey].each { |command| assert_includes cli(2, command, "--since", "HEAD"), "invalid option: --since" }
     write("bad.rb", "class (")
     write("worse.rb", "def (")
     out = cli(1, "a.rb")
@@ -335,6 +337,12 @@ class CLITest < Minitest::Test
     assert_includes File.read(File.join(@dir, "sub/.declscope-baseline.yaml")), "C#foo"
     _, err, status = Open3.capture3(RbConfig.ruby, EXE, "baseline", "..", chdir: File.join(@dir, "sub"))
     assert_equal [2, "declscope: baseline outside the working directory requires -o\n"], [status.exitstatus, err]
+    # A name of its own is what the configuration means, wherever the command runs.
+    write(".declscope.yaml", "baseline: debt.yaml\n")
+    write("debt.yaml", "packages: {}\n")
+    _, err, status = Open3.capture3(RbConfig.ruby, EXE, "baseline", chdir: File.join(@dir, "sub"))
+    assert status.success?, err
+    assert_includes File.read(File.join(@dir, "debt.yaml")), "C#foo"
   end
 
   def test_files_that_cannot_be_read_as_usual

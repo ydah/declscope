@@ -33,7 +33,7 @@ module Declscope
       before = file.content.byteslice(first...start)
       if before.strip.empty?
         start = first
-        finish += file.content.byteslice(finish, 2)[/\A\r?\n/].to_s.bytesize
+        finish += 1 if file.content.byteslice(finish) == "\n"
       else
         start -= before[/[ \t]*\z/].bytesize
         # The comment includes the first half of a CRLF.
