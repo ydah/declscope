@@ -14,7 +14,8 @@ class ShrinkTest < Minitest::Test
       text = <<~CODE
         class Item
           def candidate = 1
-          def run = candidate + ignored + (matched? ? in_an_example : 0)
+          private def hidden = @seen ||= 1
+          def run = candidate + ignored + hidden + (matched? ? in_an_example : 0)
           def called_by_a_framework(n) = n.zero? ? 0 : called_by_a_framework(n - 1)
           def reflected = 2
           def rendered = 3

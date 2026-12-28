@@ -36,6 +36,23 @@ class AnalysisTest < Minitest::Test
     assert_empty results
   end
 
+  def test_the_modes_of_unused
+    code = "class Item\n  # declscope:private\n  private def rest = 1\n  # declscope:shared\n  def open = rest\n  # declscope:ignore boundary\n  private def last = open\nend\n"
+    { "strict" => [[2, 1], [4, 1], [6, 0]], "loose" => [[4, 0], [6, 0]], "off" => [] }.each do |mode, expected|
+      results = analyze(".declscope.yaml" => "rules: {unused: #{mode}}", "item.rb" => code)
+      assert_equal expected, results.select { |d| d.rule == "unused" }.map { |d| [d.line, d.edits.size] }, mode
+    end
+  end
+
+  def test_a_mistake_in_a_directive_can_be_ignored
+    code = "%sclass Item\n  # declscope:shraed\n%s  private def rest = 1\n\n  # declscope:shraed\n  private def last = rest\nend\n"
+    ignore = "# declscope:ignore directive\n"
+    { ["", ""] => [2, 5], ["", "  #{ignore}"] => [6], ["#{ignore}\n", ""] => [] }.each do |places, lines|
+      results = analyze("item.rb" => format(code, *places))
+      assert_equal lines.map { |line| ["directive", line, 1] }, results.map { |d| [d.rule, d.line, d.column] }, places
+    end
+  end
+
   def test_inherited_ignore_and_own_directive
     results = analyze("a.rb" => <<~CODE)
       # declscope:ignore unused
@@ -316,6 +333,18 @@ class AnalysisTest < Minitest::Test
               "d.rb" => "class D < C; def run = go; end", "e.rb" => "class A; X = Low; end" }
     fixed = analyze(files).to_h { |d| [d.path, d.edits.any?] }
     assert_equal({ "a.rb" => false, "c.rb" => true }, fixed)
+  end
+
+  def test_the_modes_of_surplus
+    files = { "sub.rb" => "class Sub < Item; def go = [rest, open]; end\n" }
+    wide = "class Item\n  # declscope:shared\n  private def rest = 1\nend\n"
+    mixed = "# declscope:shared\n\nclass Item\n  private def rest = 1\n  private def last = 1\n  def run = last\nend\nclass Free\n  def go(item) = item.instance_eval { rest }\nend\n"
+    { "strict" => [[2], [5]], "loose" => [[2], []], "off" => [[], []] }.each do |mode, expected|
+      lines = [wide, mixed].map do |code|
+        analyze(files.merge(".declscope.yaml" => "rules: {surplus: #{mode}}", "item.rb" => code)).select { |d| d.rule == "surplus" }.map(&:line)
+      end
+      assert_equal expected, lines, mode
+    end
   end
 
   def test_surplus_reports_a_name_without_uses
