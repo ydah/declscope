@@ -60,8 +60,29 @@ class CLITest < Minitest::Test
     write("c.rb", "class C < Vendor::Base; private def work = 1; def go = work; end\nmodule M; private def lift = 1; def up = lift; end\n")
     assert_includes cli(0, "rename", "c.rb:1:37", "job", "--diff"), "Vendor::Base may also define or use work or job"
     assert_includes cli(0, "rename", "c.rb:2:23", "job", "--diff"), "what includes M may also define or use lift or job"
+    write("d.rb", "class D\n  def go = lone\n  private def lone = 1\nend\n")
+    assert_equal "Renamed method D#lone to only at 2 places in 1 file\n", cli(0, "rename", "D#lone", "only")
     cli(2, "rename", "a.rb:2")
     cli(2, "rename", "a.rb:9", "job")
+  end
+
+  def test_a_file_that_changes_during_the_analysis_is_not_overwritten
+    code = <<~CODE
+      Declscope::Fix.singleton_class.prepend(Module.new { def changes(...) = super.tap { File.write("a.rb", "# new\n") } })
+      exit Declscope::CLI.new.run(["--fix"])
+    CODE
+    write("0.rb", "class Zero\n  private def nought = 1\nend\nclass One < Zero; end\n")
+    write("1.rb", "class Two < Zero; def run = nought; end\n")
+    _, err, status = Open3.capture3(RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-r", "declscope", "-r", "declscope/cli", "-e", code, chdir: @dir)
+    assert_equal [1, "declscope: #{File.realpath(@dir)}/a.rb changed during analysis\n"], [status.exitstatus, err]
+    assert_equal "# new\n", File.read(File.join(@dir, "a.rb"))
+    refute_includes File.read(File.join(@dir, "0.rb")), "declscope:"
+  end
+
+  def test_version_and_help
+    assert_equal "#{Declscope::VERSION}\n", cli(0, "--version")
+    assert_match(/\AUsage: declscope \[COMMAND\] \[options\] \[paths\]\n.*^Options:\n.*--fix/m, cli(0, "--help"))
+    ["explain A#work", "doctor", "inspect ."].each { |command| assert_includes cli(2, *command.split, "--format", "sarif"), "invalid argument: --format sarif" }
   end
 
   def test_a_forced_rename_lists_what_to_check
@@ -181,6 +202,8 @@ class CLITest < Minitest::Test
     after = File.read(File.join(@dir, "the odd.rb"))
     hunks = patch.split(/^(?=@@)/).drop(1)
     assert_equal 3, hunks.size
+    assert_equal ["--- a/the odd.rb\t", "+++ b/the odd.rb\t"], patch.lines(chomp: true).first(2)
+    assert_equal ["--- a/a.rb", "+++ b/a.rb", "@@ -1,3 +1,4 @@"], cli(0, "--fix", "--diff", "a.rb").lines(chomp: true).first(3)
     hunks.each do |hunk|
       header, *changes = hunk.lines(chomp: true)
       numbers = header.scan(/\d+/).map(&:to_i)
@@ -264,6 +287,8 @@ class CLITest < Minitest::Test
     assert_equal "Dropped 1 entry from #{path}, 0 left\n", cli(0, "baseline", "--prune")
     write(".declscope-baseline.yaml", "<<<<<<< ours\n")
     assert_equal "Recorded 1 entry in #{path}\n", cli(0, "baseline")
+    write("b.rb", "class B; end")
+    assert_equal "Recorded 0 entries in #{path}\nDropped 1 entry that it had\n", cli(0, "baseline")
   end
 
   def test_a_single_baseline_never_replaces_a_source_or_config
@@ -292,6 +317,8 @@ class CLITest < Minitest::Test
     assert status.success?, err
     assert_equal "packages: {}\n", File.read(File.join(@dir, ".declscope-baseline.yaml"))
     assert_includes File.read(File.join(@dir, "sub/.declscope-baseline.yaml")), "C#foo"
+    _, err, status = Open3.capture3(RbConfig.ruby, EXE, "baseline", "..", chdir: File.join(@dir, "sub"))
+    assert_equal [2, "declscope: baseline outside the working directory requires -o\n"], [status.exitstatus, err]
   end
 
   def test_files_that_cannot_be_read_as_usual
@@ -466,6 +493,27 @@ class CLITest < Minitest::Test
     git.call("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qam", "theirs")
     git.call("checkout", "-q", "other")
     assert_empty cli(0, "--since", "@{-1}")
+  end
+
+  def test_since_in_a_project_below_the_top_of_the_repository
+    git = ->(*args) { system("git", "-C", @dir, *args, out: File::NULL, err: File::NULL) || flunk("git #{args}") }
+    FileUtils.mkdir_p(File.join(@dir, "sub/tmp/declscope"))
+    write("sub/Gemfile", "")
+    write("sub/a.rb", "class A\n  private def work = 1\n\n  private def rest = 1\nend\n")
+    write("sub/b.rb", "class B < A\n  # declscope:shraed\n  def run = 1\nend\n")
+    git.call("init", "-q")
+    git.call("add", ".")
+    git.call("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "init")
+    write("sub/b.rb", "class B < A\n  # declscope:privaet\n  def run = 1\n  def go = 2\n  def use = work\nend\n")
+    found = lambda do
+      out, = Open3.capture3({ "DECLSCOPE_SERVER" => "0" }, RbConfig.ruby, EXE, "--since", "HEAD", "--format", "json", chdir: File.join(@dir, "sub"))
+      JSON.parse(out)["findings"].map { |d| [d["path"], d["line"], d["rule"]] }
+    end
+    assert_equal [["a.rb", 2, "boundary"], ["b.rb", 2, "directive"]], found.call
+    # A record of a run does not keep the earlier state from being analyzed.
+    write("sub/tmp/declscope/trace.json", JSON.generate(version: 1, files: {}, calls: []))
+    write("sub/a.rb", "class A\n  private def work = 1\n\n  def rest = 1\n\n  # declscope:shraed\n  def last = 1\nend\n")
+    assert_equal [["a.rb", 2, "boundary"], ["a.rb", 6, "directive"], ["b.rb", 2, "directive"]], found.call
   end
 
   def test_since_reports_a_declaration_that_lost_its_directive

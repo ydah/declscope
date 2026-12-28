@@ -41,6 +41,7 @@ class AnalysisTest < Minitest::Test
     { "strict" => [[2, 1], [4, 1], [6, 0]], "loose" => [[4, 0], [6, 0]], "off" => [] }.each do |mode, expected|
       results = analyze(".declscope.yaml" => "rules: {unused: #{mode}}", "item.rb" => code)
       assert_equal expected, results.select { |d| d.rule == "unused" }.map { |d| [d.line, d.edits.size] }, mode
+      assert(results.all? { |d| d.column == 3 })
     end
   end
 
@@ -264,6 +265,10 @@ class AnalysisTest < Minitest::Test
       File.write(File.join(root, "bin/one"), "#!/usr/bin/env ruby\nTool.class_eval { helper }\n")
       add.call("bin/shell", "#!/usr/bin/env ruby\nclass Tool\n  def go = helper\nend\n")
       assert_equal 1, Declscope::Analysis.new(Declscope::Project.new(root:)).diagnostics.size
+      add.call("bin/one", "#!/usr/bin/env ruby\n#{loader}")
+      add.call("lib/loader.rb", "class Loader\n  def width = @size\nend\n", 0o644)
+      sizes = Declscope::Analysis.new(Declscope::Project.new(root:)).sites.select { |site| site.decl.name == "@size" }
+      assert_equal [["lib/loader.rb"]], sizes.map { |site| site.uses.map { |use| use.file.path } }
     end
   end
 
@@ -295,6 +300,12 @@ class AnalysisTest < Minitest::Test
     assert_equal ["A::Low\#@go"], inside.map { |d| d.subject.key }
   end
 
+  def test_a_constant_hidden_and_shown_and_hidden_again
+    files = { "a.rb" => "class A\n  class Low; end\n  private_constant :Low\n  public_constant :Low\nend",
+              "b.rb" => "class A; private_constant :Low; end", "c.rb" => "class A; X = Low; end" }
+    assert_equal [files["a.rb"].index("  private_constant")], analyze(files).flat_map(&:edits).map(&:start)
+  end
+
   def test_a_declaration_within_a_line_is_fixed_above_the_line
     files = { "a.rb" => "class A\n  def initialize\n    x, @go = 1, 2\n  end\nend", "b.rb" => "class A; def z = @go; end" }
     fixed = files["a.rb"].sub("    x,", "    # declscope:shared(b)\n    x,")
@@ -304,8 +315,8 @@ class AnalysisTest < Minitest::Test
 
   def test_no_directive_below_a_line_that_a_backslash_continues
     use = "class A; def z = @go; end"
-    ["return", "puts 1,"].each do |head|
-      results = analyze("a.rb" => "class A\n  def initialize\n    #{head} \\\n      @go = 1\n  end\nend", "b.rb" => use)
+    ["return", "puts 1,"].product(["\n", "\r\n"]) do |head, newline|
+      results = analyze("a.rb" => "class A\n  def initialize\n    #{head} \\\n      @go = 1\n  end\nend".gsub("\n", newline), "b.rb" => use)
       assert_equal [[]], results.map(&:edits), head
     end
     after_comment = "class A\n  def initialize\n    # run \\\n    @go = 1\n  end\nend"
@@ -360,6 +371,12 @@ class AnalysisTest < Minitest::Test
                                  "  # declscope:shared(billing)\n  private def b = 1\nend",
                       "sub/billing.rb" => "class Billing; end")
     assert_equal ["descendants?", "sub/billing?"], results.map(&:message).grep(/does not exist/).map { |m| m.split("Did you mean ").last }
+    assert_equal [[2, 3], [4, 3]], results.select { |d| d.rule == "directive" }.map { |d| [d.line, d.column] }
+    # One with a similar name counts only in the same directory.
+    { "biling.rb" => "Did you mean biling?", "sub/biling.rb" => nil }.each do |path, hint|
+      messages = analyze("a.rb" => "class A\n  # declscope:shared(billing)\n  private def a = 1\nend", path => "class Biling; end").map(&:message)
+      assert_equal [hint], messages.grep(/does not exist/).map { |m| m[/Did you mean .*/] }, path
+    end
   end
 
   def test_defaults_may_admit_relations
@@ -384,6 +401,33 @@ class AnalysisTest < Minitest::Test
     assert(messages.any? { |m| m.include?("cannot name the test principal") })
   end
 
+  def test_how_messages_name_declarations_and_namespaces
+    files = { "a.rb" => "# declscope:private\n\nclass A\n  LIMIT = 1\n  private_constant :LIMIT\n  @seen = 1\n  private_class_method def self.make = 1\n  def go = 1\nend",
+              "b.rb" => "class B < A\n  def x = LIMIT\n  def self.y = [make, @seen]\nend",
+              "sub/a.rb" => "class C < A\n  def self.y = make\nend", "core.rb" => "# declscope:core\n\nclass D < A\n  def self.y = make\nend" }
+    results = analyze(files)
+    all, one = 'namespace "(core)", "b", "sub/a"', 'namespace "b"'
+    expected = { "constant A" => all, "constant A::LIMIT" => one, "class ivar A.@seen" => one, "singleton method A.make" => all }.map do |label, users|
+      "#{label} is declared private by the file's # declscope:private, but is used from #{users} (needs shared(descendants))"
+    end
+    assert_equal expected, results.map(&:message)
+    assert_equal ['used here, in namespace "b"', 'used here, in namespace "(core)"', 'used here, in namespace "sub/a"'], results.last.related.map { |use| use[:message] }
+    places = { "# declscope:private\nclass A\n  LIMIT" => "# declscope:private on A", "class A\n  # declscope:private\n  LIMIT" => "# declscope:private" }
+    places.each do |start, by|
+      messages = analyze(files.merge("a.rb" => files["a.rb"].sub(/\A.*?LIMIT/m, start))).map(&:message)
+      assert_includes messages, "constant A::LIMIT is declared private by #{by}, but is used from namespace \"b\" (needs shared(descendants))"
+    end
+    files["a.rb"] = files["a.rb"].delete_prefix("# declscope:private\n\n")
+    edited = analyze(files).flat_map(&:edits).map { |edit| [edit.start, edit.text] }
+    assert_equal [[files["a.rb"].index("  LIMIT"), "  # declscope:shared(descendants)\n"]], edited.first(1)
+  end
+
+  def test_a_directive_for_what_syntax_may_not_see_is_not_unused
+    code = "class A\n  # declscope:ignore boundary\n  private def work = 1\n\n  # declscope:ignore boundary\n  private def rest = 1\nend"
+    assert_equal [[2, 3], [5, 3]], analyze("a.rb" => code).map { |d| [d.line, d.column] }
+    assert_equal [2], analyze("a.rb" => code, "view.erb" => "<%= rest %>").map(&:line)
+  end
+
   def test_compat_keeps_go_scopes
     files = { ".declscope.yaml" => "compat: declscope",
               "base.rb" => "class Base\n  # declscope:shared(descendants)\n  private def work = 1\nend",
@@ -391,6 +435,23 @@ class AnalysisTest < Minitest::Test
     assert_includes analyze(files).map(&:message).join, "not available with compat: declscope"
     files["base.rb"] = "class Base\n  private def work = 1\nend"
     assert_equal ["# declscope:shared"], analyze(files).flat_map(&:edits).map { |e| e.text.strip }
+  end
+
+  def test_how_many_names_a_directive_lists
+    files = { "a.rb" => "class A\n  LIMIT = 1\n  private_constant :LIMIT\nend" }
+    users = %w[b c d e].to_h { |name| ["#{name}.rb", "class A; def #{name} = LIMIT; end"] }
+    needs = ->(count, config = "{}") { analyze(files.merge(users.first(count).to_h, ".declscope.yaml" => config)).first.subject.needed.to_s }
+    assert_equal ["shared(b, c, d)", "shared"], [needs.call(3), needs.call(4)]
+    assert_equal ["shared", "shared(b)"], [0, 1].map { |max| needs.call(1, "rules: {scopes: {max_names: #{max}}}") }
+  end
+
+  def test_what_is_wrong_with_a_directive
+    { "ignore ,boundary" => "empty rule name in declscope:ignore", "namespace" => "declscope:namespace requires a name",
+      "shared(test)" => "malformed # declscope:shared(test) in a test file: write # declscope:shared" }.each do |text, message|
+      assert_equal [message], analyze("a_test.rb" => "# declscope:#{text}\n\nclass ATest; end").map(&:message)
+    end
+    # A namespace belongs to the file, whatever follows it.
+    assert_empty analyze("a.rb" => "# declscope:namespace base\nputs 1\n")
   end
 
   def test_fix_scope_shared

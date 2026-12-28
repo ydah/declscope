@@ -86,23 +86,53 @@ class EvidenceTest < Minitest::Test
       write("mixin.rb", "module Mixin; end\n")
       write("odd.rb", "class Odd\n  def shown = 1\n  delegate :hidden, :open, to: :shown, private: true\n  def self.made = 1\nend\n")
       write("even.rb", "class Even; end\n")
+      write("status.rb", "class Process::Status; end\n")
+      write("outer.rb", <<~CODE)
+        module Outer
+          extend ActiveSupport::Concern
+          include Plain
+          include Inner
+        end
+        module Plain; end
+        module Inner
+          extend ActiveSupport::Concern
+          include Part
+          included { include Late }
+        end
+        module Part; end
+        module Late; end
+        module Partial
+          extend ActiveSupport::Concern
+          include Part
+        end
+      CODE
       require "digest"
       FileUtils.mkdir_p(File.join(@root, "tmp/declscope"))
       chain = ->(*ancestors, **methods) { { "ancestors" => [*ancestors, "Object"], "singleton" => [], "methods" => methods.transform_keys(&:to_s) } }
       write("tmp/declscope/snapshot.json", JSON.generate(
         "version" => 1, "others" => {},
-        "files" => %w[mixin.rb odd.rb even.rb].to_h { |f| [f, Digest::SHA256.file(File.join(@root, f)).hexdigest] },
+        "files" => %w[mixin.rb odd.rb even.rb outer.rb status.rb].to_h { |f| [f, Digest::SHA256.file(File.join(@root, f)).hexdigest] },
         "modules" => { "Mixin" => chain.call("Mixin"), "Even" => chain.call("Even"),
                        "Odd" => chain.call("Odd", "Mixin", "instance shown": ["private", "odd.rb", 2], "instance hidden": ["private", nil, nil],
                                                            "instance open": ["public", nil, nil], "singleton made": ["public", "odd.rb", 4],
-                                                           "singleton extra": ["public", "odd.rb", 5]) }
+                                                           "singleton extra": ["public", "odd.rb", 5],
+                                                           "instance a b": ["public", "odd.rb", 6]),
+                       "Process::Status" => chain.call("Process::Status"),
+                       "Outer" => chain.call("Outer", "Plain").merge("singleton" => [%w[ActiveSupport::Concern instance]]),
+                       "Inner" => chain.call("Inner", "Part").merge("singleton" => [%w[ActiveSupport::Concern instance]]),
+                       "Partial" => chain.call("Partial").merge("singleton" => [%w[ActiveSupport::Concern instance]]),
+                       **%w[Plain Part Late].to_h { |name| [name, chain.call(name)] } }
       ))
       assert_equal <<~TEXT, cli(0, "doctor", "--packs")
-        ancestor chains: 2 of 3 fresh project modules agree (66.7%), 0 stale
+        ancestor chains: 8 of 10 fresh project modules agree (80.0%), 0 stale
           Odd
             syntax:  Odd
             runtime: Odd, Mixin
-        methods: 2 disagreements
+          Partial
+            syntax:  Partial, Part
+            runtime: Partial
+        methods: 3 disagreements
+          Odd#a b: runtime only (odd.rb:6)
           Odd#shown: public in syntax, private at runtime (odd.rb:2)
           Odd.extra: runtime only (odd.rb:5)
         not loaded: 0 modules
@@ -110,7 +140,7 @@ class EvidenceTest < Minitest::Test
           Odd#open: delegate claims private, runtime has public
       TEXT
       write("even.rb", "class Even; end # changed\n")
-      assert_includes cli(0, "doctor"), "2 fresh project modules agree (50.0%), 1 stale\n"
+      assert_includes cli(0, "doctor"), "9 fresh project modules agree (77.8%), 1 stale\n"
     end
   end
 
@@ -135,13 +165,25 @@ class EvidenceTest < Minitest::Test
       require "digest"
       FileUtils.mkdir_p(File.join(@root, "tmp/declscope"))
       calls = [[2, "work"], [6, "rest"], [9, "rest"], [11, "rest"], [2, "gone"]].map { |line, name| ["child.rb", line, "Base", name, "instance"] }
-      write("tmp/declscope/trace.json", JSON.generate(
-        "version" => 1, "files" => %w[base.rb child.rb].to_h { |f| [f, Digest::SHA256.file(File.join(@root, f)).hexdigest] },
-        "calls" => [*calls, ["base.rb", 4, "Base", "rest", "instance"], ["lost.rb", 1, "Base", "rest", "instance"]]
-      ))
+      record = lambda do |calls|
+        files = %w[base.rb child.rb page.rb].select { |f| File.exist?(File.join(@root, f)) }
+        write("tmp/declscope/trace.json", JSON.generate(
+          "version" => 1, "files" => files.to_h { |f| [f, Digest::SHA256.file(File.join(@root, f)).hexdigest] },
+          "calls" => [*calls, ["base.rb", 4, "Base", "rest", "instance"], ["lost.rb", 1, "Base", "rest", "instance"]]
+        ))
+      end
+      record.call(calls)
       uses = ->(name) { JSON.parse(cli(0, "explain", name, "--format", "json"))["uses"].map { |use| use.values_at("location", "evidence") } }
       assert_equal [["child.rb:2:18", %w[static observed]]], uses.call("Base#work")
       assert_equal [["child.rb:6:7", ["observed"]], ["child.rb:9:3", ["observed"]], ["child.rb:11:2", ["observed"]]], uses.call("Base#rest")
+      assert_match(/tests used it where syntax shows no use/, cli(2, "rename", "Base#rest", "last", "--force"))
+      # The library does not load a Rakefile, but it was seen to call its method.
+      write("Rakefile", "def lone = 1\n")
+      write("page.rb", "class Page\n  def go = lone\nend\n")
+      assert_empty uses.call("Object#lone")
+      record.call([["page.rb", 2, "Object", "lone", "instance"]])
+      assert_equal [["page.rb:2:12", %w[static observed]]], uses.call("Object#lone")
+      record.call(calls)
       owners = %w[6:7 9:3 11:2].map { |place| cli(0, "explain", "child.rb:#{place}")[/owner: (.*)/, 1] }
       assert_equal ["Child (instance)", "Child (instance)", "Object (instance)"], owners
     end
@@ -155,6 +197,8 @@ class EvidenceTest < Minitest::Test
       write("base.rb", "class Base\n  private def work = 1\nend\n")
       write("child.rb", "class Child < Base\n  def run = work\n  private def own = 1\nend\n")
       write("grand.rb", "class Grand < Child; def go = own; end\n")
+      write("lone.rb", "class Lone\n  private def far = 1\nend\n")
+      write("near.rb", "class Near < Lone; def go = far; end\n")
       require "digest"
       FileUtils.mkdir_p(File.join(@root, "tmp/declscope"))
       write("tmp/declscope/snapshot.json", JSON.generate(
@@ -164,7 +208,11 @@ class EvidenceTest < Minitest::Test
           .transform_values { |chain| { "ancestors" => chain, "singleton" => [], "methods" => {} } }
       ))
       found = JSON.parse(cli(3, "--format", "json"))["findings"].map { |d| [d["declaration"], d["fix"]] }
-      assert_equal [["method Child#own", true]], found
+      assert_equal [["method Child#own", true], ["method Lone#far", true]], found
+      # An edit elsewhere leaves the record as it is, and what it hides stays hidden.
+      write("grand.rb", "class Grand < Child; end\n")
+      found = JSON.parse(cli(3, "--format", "json"))["findings"].map { |d| [d["declaration"], d["fix"]] }
+      assert_equal [["method Lone#far", true]], found
     end
   end
 

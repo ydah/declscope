@@ -36,7 +36,7 @@ module Declscope
     # Move to a later state of the project, checking again only what the difference reaches.
     # The outcome equals that of a new analysis. Findings handed out before stay as they were.
     def update(project, sources: project.sources, evidence: Evidence.load(project.root))
-      return analyze(project, sources, evidence) if @broken || evidence || @evidence || renames?(sources)
+      return analyze(project, sources, evidence) if @broken || evidence || @evidence
 
       if @index.current?(sources, project.excluded) && gems(project) == @gems && @records.all? { |path, records| records_in(path).equal?(records) }
         # Callers may have changed the findings they got.
@@ -297,11 +297,6 @@ module Declscope
       end
     end
 
-    # Names a rename fix picks depend on every rename before it.
-    def renames?(sources)
-      @fixes == :preview || (@fixes == true && sources.any? { |file| file.config.dig("rules", "naming", "fix") })
-    end
-
     # The analysis after changes, a hash of new contents by source. It is kept, so that checking
     # the fixes again after an edit is as cheap as the edit.
     def applied(changes)
@@ -322,15 +317,8 @@ module Declscope
       elsif @after
         @after.update(project, sources: updated, evidence: nil)
       else
-        @after = without_fixes.update(project, sources: updated, evidence: nil)
+        @after = dup.detach.update(project, sources: updated, evidence: nil)
       end
-    end
-
-    # A copy that shares what it has checked and moves on by itself.
-    def without_fixes
-      return Analysis.new(project, sources:, fixes: false, evidence: nil) if @shrink || @dead || !@baseline || @fixes == :preview
-
-      dup.detach
     end
 
     def ordered(findings)
@@ -463,7 +451,7 @@ module Declscope
               end
       related = uses.map do |u|
         { path: u.file.path, line: u.line, column: u.column + 1, evidence: u.evidence,
-          message: "used here, in namespace #{u.file.core? ? u.file.namespace.inspect : site.namespace_of(u).inspect}" }
+          message: "used here, in namespace #{site.namespace_of(u).inspect}" }
       end
       @found << Finding.new(file.path, location.start_line, location.start_column + 1, rule, message,
                               related, key, state, edits, site)

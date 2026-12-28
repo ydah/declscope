@@ -21,7 +21,6 @@ module Declscope
   UseSite = Struct.new(:kind, :owner, :name, :level, :file, :location, :via, :evidence) do
     include Site
     def static? = evidence.include?("static")
-    def certain = true
     def from_test = file.test?
   end
 
@@ -59,11 +58,6 @@ module Declscope
     # Bring the index to a later set of sources, redoing only what the difference reaches.
     # Returns the paths whose declarations, uses or relations may have changed, or :all.
     def update(sources, excluded)
-      if @evidence
-        build(sources, excluded, @evidence)
-        return :all
-      end
-
       previous, @files = @files, sources.to_h { |file| [file.path, file] }
       changed = (previous.keys | @files.keys).select do |path|
         old, new = previous[path], @files[path]
@@ -104,9 +98,6 @@ module Declscope
     def constructed_in?(file, decl)
       file.facts.members[[decl.owner, decl.level, decl.name]]&.any? { |event, _, initializer| event == :declare && initializer } || false
     end
-
-    # Modules whose structure came from a fresh snapshot.
-    def runtime?(owner) = @runtime.key?(owner)
 
     def file(path) = @files[path]
 

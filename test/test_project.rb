@@ -139,7 +139,7 @@ class TestProject < Minitest::Test
      "filter: {only: app/}", "tests: {roots: [test]}", "defaults: {private_methods: maybe}",
      "defaults: {private_methods: shared(user)}", "defaults: {private_methods: shared()}",
      "{compat: declscope, defaults: {private_methods: shared(descendants)}}",
-     "filter: {only: [../app]}", "bad: bad"].each do |invalid|
+     "filter: {only: [../app]}", "tests: {roots: {1: [app]}}", "rules: {scopes: {max_names: 1.5}}", "bad: bad"].each do |invalid|
       write ".declscope.yaml", invalid
       error = assert_raises(ArgumentError, invalid) { project.sources }
       assert_includes error.message, ".declscope.yaml"

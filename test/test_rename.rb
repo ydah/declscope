@@ -1,4 +1,5 @@
 require "minitest/autorun"
+require "minitest/mock"
 require "tmpdir"
 require "declscope"
 require "declscope/workspace"
@@ -21,13 +22,41 @@ class RenameTest < Minitest::Test
   end
 
   # Each kind of declaration is renamed alone, and stays where other code has one of these.
+  def test_a_public_method_is_not_renamed_automatically
+    code = "class Client\n  def go = read\n  %s def read = 1\nend\n"
+    { "private" => 1, "public" => 0 }.each do |visibility, count|
+      found = lambda do |root|
+        File.write(File.join(root, ".declscope.yaml"), "rules: {naming: {qualify: always, fix: true, public: true}}")
+        File.write(File.join(root, "cache.rb"), format(code, visibility))
+        Declscope::Analysis.new(Declscope::Project.new(root:)).diagnostics.find { |d| d.message.include?("Client#read") }
+      end
+      assert_equal count, Dir.mktmpdir(&found).edits.size.clamp(0, 1), visibility
+    end
+  end
+
+  def test_a_writer_is_written_in_two_ways
+    code = "class Client\n  def go = send(:value=, 1)\n  private def value=(number)\n    number\n  end\nend\n"
+    assert_empty changes(code)
+    assert_kind_of Hash, rename("value=", "size", "client.rb" => code)
+    assert_equal "it is written in another form somewhere", rename("value=", "size", "client.rb" => code.sub("send(:value=, 1)", "self.value = 1"))
+  end
+
+  def test_edits_that_touch_and_edits_that_overlap
+    file = Struct.new(:path, :content).new("a.rb", "abc")
+    merge = ->(*edits) { Declscope::Fix.merge(edits.map { |edit| Declscope::Edit.new(file, *edit) })[file] }
+    assert_equal "xyc", merge.call([0, 1, "x"], [1, 2, "y"])
+    assert_equal "abz", merge.call([2, 3, "z"])
+    assert_match(/overlapping edits in a.rb/, assert_raises(Declscope::Error) { merge.call([0, 2, "x"], [1, 3, "y"]) }.message)
+  end
+
   def test_what_prevents_an_automatic_rename
     method = "class Client\n  def go = read\n\n  private\n\n  def read = 1\nend\n"
     limit = "class Client\n  LIMIT = 1\n  private_constant :LIMIT\n  def go = LIMIT\nend\n"
     mixin = method.sub("class", "module")
     seen = "module Client\n  def go = @seen = 1\nend\nclass User\n  include Client\n  def run = @seen\nend\n"
     {
-      [method, "read", "cache_read"] => ["def run(other) = other.cache_read\n", "class Other\n  def run = cache_read\nend\n", "class Other < Client\n  public :read\nend\n"],
+      [method, "read", "cache_read"] => ["def run(other) = other.cache_read\n", "class Other\n  def run = cache_read\nend\n", "class Other < Client\n  public :read\nend\n",
+                                         "class Other\n  before_save { read }\nend\n"],
       [limit, "LIMIT", "CACHE_LIMIT"] => ["CACHE_LIMIT = 2\n", "class Other\n  LIMIT = 2\nend\n"],
       [mixin, "read", "cache_read"] => ["class Other\n  def run = read\nend\n", "class Other\n  def run = read\n  private def read = 2\nend\n"]
     }.each do |(code, old, new), others|
@@ -181,6 +210,19 @@ class RenameTest < Minitest::Test
     # Two letters before the underscore are enough to know what a name was built from.
     built = ->(name) { places.call(name, "class A\n  private def #{name} = 1\nend\nB.send(\"\#{x}_#{name[/_.*/]}\")\nB.send(\"#{name[/.*_/]}\#{x}\")\n") }
     assert_equal [["a.rb:5"], []], [built.call("go_far"), built.call("x_far")]
+  end
+
+  # The last check, for what no rule foresaw.
+  def test_a_rename_that_changes_what_other_code_refers_to_is_refused
+    Dir.mktmpdir do |root|
+      File.write(File.join(root, "a.rb"), "class A\n  def go = [work, rest]\n  private def work = 1\n  private def rest = 2\nend\n")
+      analysis = Declscope::Workspace.new(root:).analysis
+      site = analysis.sites.find { |s| s.decl.name == "work" }
+      analysis.index.stub(:rename_obstacle, nil) do
+        assert_match(/other code would refer to something else/, assert_raises(ArgumentError) { analysis.rename(site, "rest") }.message)
+        assert_equal 2, analysis.rename(site, "task").size
+      end
+    end
   end
 
   def test_a_method_reached_through_super_or_named_as_those_of_a_class

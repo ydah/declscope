@@ -7,6 +7,7 @@ require "fileutils"
 require "declscope/workspace"
 require "declscope/server"
 require "json"
+require "digest"
 require "open3"
 
 class WorkspaceTest < Minitest::Test
@@ -215,8 +216,38 @@ class WorkspaceTest < Minitest::Test
       { "z.rb" => "class A; extend K; end\nclass B; include M; end" }
     ],
     "a named namespace disappears" => [
-      { "a.rb" => "class A\n  # declscope:shared(child)\n  private def m = 1\nend", "child.rb" => "class Child; end" },
+      { "a.rb" => "class A\n  # declscope:shared(child)\n  private def m = 1\nend", "child.rb" => "class Child; end", "other.rb" => "class Other; end" },
       { "child.rb" => nil }
+    ],
+    "a test that a file calls gains a subject" => [
+      { "part.rb" => "# declscope:namespace base\n\nclass Part < BaseSpec; def go = own; end", "spec/base_spec.rb" => "class BaseSpec; private def own = 1; end" },
+      { "base.rb" => "puts 1" }
+    ],
+    "a class appears that a block runs on" => [
+      { "a.rb" => "class A; private def m = 1; end", "b.rb" => "B.class_eval { define_method(:x) { m } }" }, { "z.rb" => "class B < A; end" }
+    ],
+    "a class appears that has dynamic calls" => [
+      { "a.rb" => "class A\n  # declscope:shared\n  private def m = 1\nend", "b.rb" => "B.class_eval { define_method(:x) { |y| send(y) } }" }, { "z.rb" => "class B < A; end" }
+    ],
+    "an extension names two classes" => [
+      { "a.rb" => "class A; private def m = 1; def go = m; end", "b.rb" => "class B; private def m = 1; def go = m; end" },
+      { "ext.c" => %(rb_define_class("A", rb_cObject); rb_define_class("B", cA);) }
+    ],
+    "a method appears in a class that keeps its shape" => [
+      { "a.rb" => "class A; end", "b.rb" => "class B < A; def x = m; end" }, { "a.rb" => "class A; private def m = 1; end" }
+    ],
+    "a directory gets a second namespace" => [
+      { ".declscope.yaml" => "rules: {naming: {qualify: ondemand}}", "a.rb" => "class Other; private def m = 1; end" },
+      { "b.rb" => "class B; end" }
+    ],
+    "a test whose text is to change gains a subject" => [
+      { "part.rb" => "# declscope:namespace base\n\nclass Part; private def m = 1; end",
+        "spec/base_spec.rb" => "class BaseSpec < Part\n  def x = m\n  private def own = 1\nend", "spec/other_spec.rb" => "class OtherSpec < BaseSpec; def go = own; end" },
+      { "base.rb" => "puts 1" }
+    ],
+    "a file takes another namespace" => [
+      { "a.rb" => "class A\n  # declscope:shared(child)\n  private def m = 1\nend", "child.rb" => "class Child; end", "other.rb" => "class Other; end" },
+      { "child.rb" => "# declscope:namespace part\n\nclass Child; end" }
     ],
     "a module becomes a class" => [
       { ".declscope.yaml" => "rules: {naming: {qualify: always, mixins: true}}", "m.rb" => "module M; private def x = 1; end",
@@ -264,6 +295,62 @@ class WorkspaceTest < Minitest::Test
         refute_equal before, full, "#{name}: the edit changes nothing"
         assert_equal full, outcome(workspace.analysis), name
       end
+    end
+  end
+
+  def test_records_of_a_run_that_come_and_go
+    Dir.mktmpdir do |dir|
+      root = File.realpath(dir)
+      write = ->(path, text) { File.write(File.join(root, path), text) }
+      write.call("a.rb", "class A\n  private def one = 1\n  private def two = 2\nend\n")
+      write.call("b.rb", "class B\n  def go(name) = A.new.send(name)\nend\n")
+      FileUtils.mkdir_p(File.join(root, "tmp/declscope"))
+      trace = lambda do |name|
+        files = %w[a.rb b.rb].to_h { |path| [path, Digest::SHA256.file(File.join(root, path)).hexdigest] }
+        write.call("tmp/declscope/trace.json", JSON.generate(version: 1, files:, calls: [["b.rb", 2, "A", name, "instance"]]))
+      end
+      workspace = Declscope::Workspace.new(root:)
+      states = [
+        [-> {}, []], [-> { trace.call("one") }, ["method A#one"]], [-> { trace.call("two") }, ["method A#two"]],
+        [-> { write.call("b.rb", "class B\n  def go(name) = A.new.send(name) # changed\nend\n") }, []],
+        [-> { trace.call("one") }, ["method A#one"]], [-> { File.delete(File.join(root, "tmp/declscope/trace.json")) }, []]
+      ]
+      states.each do |change, expected|
+        change.call
+        analysis = workspace.analysis
+        assert_equal expected, analysis.diagnostics.map { |d| d.as_json[:declaration] }
+        assert_equal outcome(Declscope::Analysis.new(Declscope::Project.new(root:), fixes: :directives)), outcome(analysis)
+      end
+    end
+  end
+
+  def test_an_analysis_that_was_interrupted_starts_afresh
+    Dir.mktmpdir do |root|
+      File.write(File.join(root, "a.rb"), "class A\n  private def work = 1\nend\n")
+      File.write(File.join(root, "b.rb"), "class B < A\nend\n")
+      workspace = Declscope::Workspace.new(root:)
+      assert_empty workspace.analysis.diagnostics
+      analysis = workspace.analysis
+      trace = File.join(root, "tmp/declscope/trace.json")
+      FileUtils.mkdir_p(File.dirname(trace))
+      [-> { File.write(File.join(root, "b.rb"), "class B < A\n  def run = work\nend\n") },
+       -> { File.write(trace, JSON.generate(version: 1, files: {}, calls: [])) }, -> { File.delete(trace) }].each do |change|
+        change.call
+        analysis.stub(:refresh, ->(*) { raise Interrupt }) { assert_raises(Interrupt) { workspace.analysis } }
+        assert_equal 1, workspace.analysis.diagnostics.size
+      end
+    end
+  end
+
+  def test_a_package_that_a_filter_empties_is_a_finding_in_order
+    Dir.mktmpdir do |root|
+      Dir.mkdir(File.join(root, "a"))
+      { ".declscope.yaml" => "filter: {only: [b.rb, c.rb]}", "a/.declscope.yaml" => 'filter: {only: ["*.rb"]}', "a/a.rb" => "",
+        "b.rb" => "class B\n  private def work = 1\nend\n", "c.rb" => "class C < B; def run = work; end\n" }.each do |path, text|
+        File.write(File.join(root, path), text)
+      end
+      found = Declscope::Workspace.new(root:).analysis.diagnostics
+      assert_equal [["a/a.rb", 1, 1, "filter"], ["b.rb", 2, 15, "boundary"]], found.map { |d| [d.path, d.line, d.column, d.rule] }
     end
   end
 

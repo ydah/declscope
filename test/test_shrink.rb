@@ -25,12 +25,19 @@ class ShrinkTest < Minitest::Test
             nested
           end
           def in_an_example = 6
+          def joined = def inner = 8
+          def outer = [joined, inner]
+          # declscope:ignore boundary
+          # declscope:shraed
           def self.external = 4
           # declscope:ignore overpublic
           def ignored = 5
         end
+        class Sub < Item; def other = hidden; end
         Item.external
         Item.new.run
+        Item.new.outer + Item.new.joined
+        Sub.new.other
         expect(Item.new).to be_matched
         Item.new.send(:reflected)
         run_ruby("puts Item.new.in_an_example")
@@ -132,7 +139,7 @@ class ShrinkTest < Minitest::Test
 
   def test_an_override_that_the_module_above_calls_with_public_send
     Dir.mktmpdir do |dir|
-      { "public_send(:step)" => 0, "step" => 3 }.each do |call, status|
+      { "public_send(:step)" => 0, "[step, public_send(name)]" => 0, "step" => 3 }.each do |call, status|
         above = "module Steps\n  def step = 0\n  def run = #{call}\nend\n"
         File.write(File.join(dir, "item.rb"), "#{above}class Item\n  include Steps\n  def step = super + 1\n  def go = step\nend\nItem.new.run\nItem.new.go\n")
         out, _, result = Open3.capture3(RbConfig.ruby, EXE, "shrink", chdir: dir)

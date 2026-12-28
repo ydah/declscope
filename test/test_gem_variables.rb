@@ -38,5 +38,10 @@ class GemVariablesTest < Minitest::Test
       assert_equal ['nothing reads private ivar Census#@odd_setup'], dead
       assert_nil caution
     end
+    # Naming the module is not defining it, and the place is that of the name.
+    with_gem("Vend.odd_setup\nclass Other\n  attr_reader :odd_setup\nend\n") do |_, caution|
+      refute_match(/vend\.rb/, caution)
+    end
+    with_gem("\n\nmodule Vend\n  attr_reader :odd_setup\nend\n") { |_, caution| assert_match(/vend\.rb:4\)/, caution) }
   end
 end
