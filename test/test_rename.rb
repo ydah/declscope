@@ -388,6 +388,8 @@ class RenameTest < Minitest::Test
       assert_nil caution.call("::OptionParser", "@odd_name")
       assert_equal "Vendor::Base may also define or use @program_name or @other", caution.call("Vendor::Base")
       assert_nil caution.call("StandardError")
+      # Bundler has a module of the name, which is not what the project means.
+      assert_equal "Plugin may also define or use @odd_name or @other", caution.call("Plugin", "@odd_name")
       File.write(File.join(root, "a.rb"), "class Mine < StandardError\n  private def detail = 1\nend\n")
       analysis = Declscope::Analysis.new(Declscope::Project.new(root:))
       own = analysis.sites.find { |site| site.decl.name == "detail" }

@@ -522,6 +522,17 @@ class AnalysisTest < Minitest::Test
     assert_empty analyze(files)
   end
 
+  # The uses reach the variable of the superclass, whose scope alone admits them.
+  def test_a_scope_on_a_variable_that_a_superclass_has
+    Dir.mktmpdir do |root|
+      { "p.rb" => "class P\n  def initialize = @x = 1\nend\n", "c.rb" => "class C < P\n  # declscope:shared\n  def go = @x = 2\nend\n",
+        "u.rb" => "class C; def z = @x; end\n", ".declscope.yaml" => "defaults: {instance_variables: private}\n" }
+        .each { |path, text| File.write(File.join(root, path), text) }
+      found = Declscope::Analysis.new(Declscope::Project.new(root:)).diagnostics
+      assert_equal [["c.rb", "surplus"], ["p.rb", "boundary"]], found.map { |finding| [finding.path, finding.rule] }
+    end
+  end
+
   def test_locked_gems_ship_packs
     Dir.mktmpdir do |home|
       gem_dir = File.join(home, "gems", "dsl-1.0.0")
