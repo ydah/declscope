@@ -201,6 +201,12 @@ class CLITest < Minitest::Test
     assert_equal "\uFEFF# declscope:shared(descendants)\nclass A; private def work = 1; end\n", File.read(File.join(@dir, "a.rb"))
   end
 
+  def test_fix_on_a_later_line_below_a_byte_order_mark
+    write("a.rb", "\uFEFFclass A\n  private def work = 1\nend\n")
+    cli(0, "--fix")
+    assert_equal "\uFEFFclass A\n  # declscope:shared(descendants)\n  private def work = 1\nend\n", File.read(File.join(@dir, "a.rb"))
+  end
+
   def test_a_diff_of_several_places_in_a_file
     lines = Array.new(30) { |i| "  # Line #{i + 2}\n" }
     [1, 7, 14, 29].each { |i| lines[i] = "  private def odd#{i} = 1\n" }

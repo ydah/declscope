@@ -5,6 +5,9 @@ require "tmpdir"
 require "json"
 require "open3"
 require "uri"
+require "minitest/mock"
+require "declscope"
+require "declscope/lsp"
 
 class LSPTest < Minitest::Test
   parallelize_me!
@@ -294,5 +297,194 @@ class LSPTest < Minitest::Test
     ensure
       @stdin&.close
     end
+  end
+end
+
+# Questions to a server in this process.
+class LSPAnswersTest < Minitest::Test
+  WATCHES = { workspace: { didChangeWatchedFiles: { dynamicRegistration: true } } }.freeze
+  A = "class A\n  private def work = 1\nend\n"
+
+  def setup
+    @root = File.realpath(Dir.mktmpdir)
+    write("Gemfile", "")
+    write("a.rb", A)
+    write("b.rb", "class B < A; def run = work; end\n")
+  end
+
+  def teardown = FileUtils.remove_entry(@root)
+
+  def write(path, text) = File.write(File.join(@root, path), text)
+  def uri(path) = "file://#{@root}/#{path}"
+
+  def start(capabilities = {}, params = { rootUri: "file://#{@root}" })
+    @output = StringIO.new
+    @server = Declscope::LSP.new(output: @output)
+    ask("initialize", { **params, capabilities: })
+  end
+
+  # Strings as keys, as a client sends and receives them.
+  def ask(method, params = nil, id: 1)
+    answer = @server.handle(JSON.parse(JSON.generate({ jsonrpc: "2.0", id:, method:, params: }.compact)))
+    answer && JSON.parse(JSON.generate(answer))
+  end
+
+  def tell(method, params = nil) = assert_nil(ask(method, params, id: nil))
+  def at(path, line, character, **more) = { textDocument: { uri: uri(path) }, position: { line:, character: }, **more }
+  def type(path, text, method: "didChange") = tell("textDocument/#{method}", { textDocument: { uri: uri(path), text: }, contentChanges: [{ text: }] })
+
+  # What the server sent since the last look.
+  def sent
+    body = @output.string.b
+    @output.truncate(0)
+    @output.rewind
+    body.split(/Content-Length: \d+\r\n\r\n/n).drop(1).map { |text| JSON.parse(text.force_encoding("UTF-8")) }
+  end
+
+  # The diagnostics sent for each file, as line, column and severity.
+  def published
+    @server.publish
+    sent.select { |message| message["method"] == "textDocument/publishDiagnostics" }.to_h do |message|
+      [File.basename(message.dig("params", "uri")), message.dig("params", "diagnostics").map { |d| [*d.dig("range", "start").values_at("line", "character"), d["severity"]] }]
+    end
+  end
+
+  def actions(path, line, last = line, **context)
+    range = { start: { line:, character: 0 }, end: { line: last, character: 0 } }
+    ask("textDocument/codeAction", { textDocument: { uri: uri(path) }, range:, context: })["result"]
+  end
+
+  def test_what_the_server_offers
+    expected = { "positionEncoding" => "utf-16", "textDocumentSync" => { "openClose" => true, "change" => 1, "save" => true }, "hoverProvider" => true,
+                 "codeActionProvider" => { "codeActionKinds" => ["quickfix", "source.fixAll.declscope"] }, "referencesProvider" => true,
+                 "definitionProvider" => true, "renameProvider" => { "prepareProvider" => true } }
+    assert_equal expected, start.dig("result", "capabilities")
+    tell("initialized", {})
+    assert_empty sent
+    start(WATCHES)
+    tell("initialized", {})
+    patterns = sent.first.dig("params", "registrations", 0, "registerOptions", "watchers").map { |watcher| watcher["globPattern"] }
+    assert_equal [".rb", ".erb", ".gemspec"], [".rb", ".erb", ".gemspec"] & patterns.first[/\{(.*)\}/, 1].split(",")
+  end
+
+  def test_where_the_project_is
+    [{ workspaceFolders: [{ uri: "file://#{@root}", name: "x" }] }, { rootPath: @root }, { rootUri: nil, workspaceFolders: nil, rootPath: @root }].each do |params|
+      start({}, params)
+      assert_equal %w[a.rb b.rb], published.keys.sort, params.inspect
+    end
+    Dir.chdir(@root) { start({}, {}) }
+    assert_equal %w[a.rb b.rb], published.keys.sort
+  end
+
+  def test_what_the_server_cannot_answer
+    start
+    unknown = { "jsonrpc" => "2.0", "id" => 1, "error" => { "code" => -32_601, "message" => "unknown method textDocument/nope" } }
+    assert_equal unknown, ask("textDocument/nope", {})
+    tell("$/setTrace", {})
+    assert_nil actions("../c.rb", 0)
+    assert_nil ask("textDocument/codeAction", { textDocument: { uri: "untitled:Untitled-1" } })["result"]
+    answer = nil
+    _, log = capture_io { answer = ask("textDocument/hover", {}) }
+    assert_equal [-32_603, true], [answer.dig("error", "code"), log.include?("NoMethodError")]
+    refute_includes log, "\e["
+    # What a person did wrong is no failure of the server.
+    _, log = capture_io { answer = ask("textDocument/rename", at("a.rb", 0, 0, newName: "x")) }
+    assert_equal ["", { "code" => -32_603, "message" => "no private declaration here" }], [log, answer["error"]]
+    _, log = capture_io { @server.stub(:send_changes, -> { raise "odd" }) { 2.times { @server.publish } } }
+    assert_equal [1, 2], [sent.size, log.scan("odd (RuntimeError)").size]
+  end
+
+  def test_findings_that_move
+    start
+    assert_equal({ "a.rb" => [[1, 14, 1]], "b.rb" => [[0, 23, 3]] }, published)
+    type("a.rb", "\n#{A}")
+    # The other file says where the declaration is.
+    assert_equal({ "a.rb" => [[2, 14, 1]], "b.rb" => [[0, 23, 3]] }, published)
+    type("b.rb", "\nclass B < A; def run = work; end\n")
+    assert_equal({ "a.rb" => [[2, 14, 1]], "b.rb" => [[1, 23, 3]] }, published)
+    assert_empty published
+    assert_equal 2, ask("textDocument/definition", at("b.rb", 1, 24)).dig("result", 0, "range", "start", "line")
+    type("a.rb", "# \u65E5\n# \u65E5\n#{A}")
+    assert_equal 3, ask("textDocument/definition", at("b.rb", 1, 24)).dig("result", 0, "range", "start", "line")
+  end
+
+  def test_files_that_nobody_watches_are_read_again
+    start(WATCHES)
+    tell("initialized", {})
+    assert_equal 2, published.size
+    @server.handle({ "id" => "watch", "error" => { "code" => 1 } })
+    write("b.rb", "class B; end\n")
+    type("a.rb", "#{A}\n")
+    assert_equal({ "a.rb" => [], "b.rb" => [] }, published)
+  end
+
+  def test_a_closed_file_is_as_on_disk
+    start(WATCHES)
+    tell("initialized", {})
+    @server.handle({ "id" => "watch", "result" => nil })
+    type("b.rb", File.read(File.join(@root, "b.rb")), method: "didOpen")
+    assert_equal %w[a.rb b.rb], published.keys.sort
+    type("b.rb", "class B; end\n")
+    assert_equal({ "a.rb" => [], "b.rb" => [] }, published)
+    tell("textDocument/didClose", { textDocument: { uri: uri("b.rb") } })
+    assert_equal %w[a.rb b.rb], published.keys.sort
+    type("a.rb", "\n#{A}")
+    assert_equal({ "a.rb" => [[2, 14, 1]], "b.rb" => [[0, 23, 3]] }, published)
+  end
+
+  def test_columns_beyond_ascii
+    write("b.rb", "class B < A; def run = [\"\u{1F600}\u65E5\", work]; end\n")
+    text = File.read(File.join(@root, "b.rb"))
+    { {} => text[/.*(?=work)/].encode("UTF-16LE").bytesize / 2, { general: { positionEncodings: %w[utf-16 utf-8] } } => text[/.*(?=work)/].bytesize }.each do |capabilities, column|
+      assert_equal capabilities.empty? ? "utf-16" : "utf-8", start(capabilities).dig("result", "capabilities", "positionEncoding")
+      assert_equal [[0, column, 3]], published["b.rb"]
+      [column, column + 4].each { |character| assert_equal "work", ask("textDocument/prepareRename", at("b.rb", 0, character)).dig("result", "placeholder") }
+      assert_nil ask("textDocument/prepareRename", at("b.rb", 0, column - 2))["result"]
+    end
+  end
+
+  def test_the_place_to_rename
+    write("a.rb", "class A\n  private def work = 1\n  def go = work\n  def on = work\n  def up = [work, work]\nend\n")
+    start
+    [[2, 11], [3, 11], [4, 12], [4, 18]].each do |line, character|
+      place = ask("textDocument/prepareRename", at("a.rb", line, character + 1)).dig("result", "range", "start")
+      assert_equal [line, character], place.values_at("line", "character")
+    end
+    write("c.rb", "module C\n  private def rest = 1\n  def go = rest\nend\n")
+    ask("textDocument/rename", at("c.rb", 1, 15, newName: "last"))
+    shown = sent.first
+    assert_equal ["window/showMessage", 2, "declscope: what includes C may also define or use rest or last"], [shown["method"], *shown["params"].values_at("type", "message")]
+  end
+
+  def test_how_many_places_to_check_are_listed
+    honors = { textDocument: { rename: { honorsChangeAnnotations: true } }, workspace: { workspaceEdit: { documentChanges: true } } }
+    { 20 => "", 21 => ", 1 more", 23 => ", 3 more" }.each do |count, more|
+      write("c.rb", "x.send(:work)\n" * count)
+      start(honors)
+      places = Array.new([count, 20].min) { |i| "c.rb:#{i + 1}" }.join(", ")
+      described = ask("textDocument/rename", at("a.rb", 1, 15, newName: "task")).dig("result", "changeAnnotations", "doubt", "description")
+      assert_equal "Check #{places}#{more}", described
+    end
+  end
+
+  def test_actions_are_for_the_lines_asked_about
+    write("c.rb", "class C\n  def go = 1\nend\n")
+    write("d.rb", "\n\nclass D\n  # declscope:private\n  private def own = 1\n  def go = own\nend\n")
+    start
+    titles = ->(*place) { actions(*place).map { |action| action["title"] } }
+    shares = ["Share A#work with # declscope:shared(descendants)", "Share A#work with # declscope:shared"]
+    assert_equal [[], shares, []], [0, 1, 2].map { |line| titles.call("a.rb", line) }
+    assert_equal [shares, []], [titles.call("b.rb", 0), titles.call("c.rb", 0)]
+    assert_equal [[], [], shares], [titles.call("a.rb", 2, 3), titles.call("a.rb", 0, 0), titles.call("a.rb", 0, 2)]
+    assert_equal [["Remove the unused directive", true]], actions("d.rb", 3).map { |action| action.values_at("title", "isPreferred") }
+  end
+
+  def test_an_action_that_would_cause_another_finding_is_left_out
+    # Either directive may go, but not both.
+    write("a.rb", "# declscope:shared\nclass A\n  # declscope:shared\n  private def work = 1\nend\n")
+    start
+    assert_equal({ "a.rb" => [[0, 0, 1], [2, 2, 1]] }, published)
+    assert_empty actions("a.rb", 0, 4)
+    assert_empty actions("a.rb", 0, 4, only: ["source.fixAll"])
   end
 end

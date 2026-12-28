@@ -34,11 +34,39 @@ class IndexTest < Minitest::Test
     end
     uses = facts.references.map { |ref| "#{ref.owner}#{ref.level == :singleton ? "." : "#"}#{ref.name}#{" #{ref.via}" if ref.via}" }
     { declared:, uses:, possible: facts.possible.to_a, called: facts.called, dynamic: facts.dynamic.to_a, blocked: facts.blocked.map(&:last),
-      reserved: facts.reserved.to_a, modules: facts.modules.map(&:first), scattered: facts.scattered.map(&:first), prefixes: facts.prefixes.to_a }
+      reserved: facts.reserved.to_a, modules: facts.modules.map(&:first), scattered: facts.scattered.map(&:first), edges: facts.edges.map { |owner, kind, raw| [owner, kind, raw] }, prefixes: facts.prefixes.to_a }
   end
 
   # Each code with facts that it must have, and after :no those that it must not have. Under :declared are all.
   FACTS = {
+    "one = 1" => { reserved: %w[one] },
+    "class A; one = 1; end" => { reserved: %w[one] },
+    "X = Class.new { one = 1 }" => { reserved: %w[one] },
+    "A.class_eval { one = 1 }" => { reserved: %w[one] },
+    "module M; def self.included(base) = base.class_eval { one = 1 }; end" => { reserved: %w[base one] },
+    "class A; private; singleton_class.attr_reader :size; end" => { declared: ["public .A", "public A.size"] },
+    "class A; def go = extend(Tools); end" => { scattered: %w[Tools] },
+    "class A; def go = work(Tools); end" => { scattered: [], uses: %w[A.Tools] },
+    "class A; def go = Other.include(Tools); end" => { scattered: %w[Tools], edges: [] },
+    "class A; alias a b; end" => { possible: %w[a], uses: ["A#b symbol"] },
+    "class A; alias_method :a, :b; end" => { possible: %w[a], uses: ["A#b symbol"] },
+    "class A; alias_method name, :b; end" => { uses: ["A.name", "A#b symbol"], declared: ["public .A"] },
+    "class A; define_method(name) { 1 }; end" => { uses: ["A.name"], declared: ["public .A"] },
+    "class A; attr_reader fields; end" => { uses: ["A.fields"], declared: ["public .A"] },
+    "class A; def go = self.size += 1; end" => { uses: ["A#size", "A#size="], blocked: %w[size size=] },
+    "class A; def go = run { |x = work| x }; end" => { uses: ["A#work"], reserved: %w[x] },
+    "p \"\\xFF.work\"" => { possible: [] },
+    "X = Struct.new(:a)" => { edges: [["X", :superclass, "Struct"]] },
+    "A.register(B)" => { edges: [], scattered: [] },
+    "A.send(:include, B)" => { edges: [[["A"], :include, "B"]] },
+    "A.helpers.include(M)" => { edges: [], scattered: %w[M] },
+    "A.singleton_class.include(M)" => { edges: [[["A"], :extend, "M"]] },
+    "class A; def go = send(:work, :size); end" => { possible: %w[size], no: { possible: %w[@size] } },
+    "class A; def go(other) = other.mattr_accessor(:size); end" => { possible: %w[size @size @@size] },
+    "module M; def self.included(base) = base.each { def go = 1 }; end" => { no: { declared: ["public M#go"] } },
+    "module M; def self.included(base) = [base].include(Tools); end" => { scattered: %w[Tools], edges: [] },
+    "[A, B].each { |(a, b)| a }" => { uses: %w[Object.A Object.B] },
+    "class A; delegate :size, to: :list; end" => { blocked: %w[size] },
     "class << helper(1); end" => { uses: ["Object#helper"] },
     "class A; before_save { class << self; def go = work; end }; end" => { possible: %w[work], no: { uses: ["A.work", "A#work"] } },
     "class A; def self.go; class << self; private; def run = 1; end; end; end" => { declared: ["public .A", "public A.go", "private A.run"] },

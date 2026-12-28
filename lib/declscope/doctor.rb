@@ -67,7 +67,7 @@ module Declscope
       missing = static - runtime
       left = missing.select { |mod| concern?(mod) }
       concern?(name) && static - missing == runtime &&
-        (missing - left - left.flat_map { |mod| @index.chain(mod, :instance).map(&:first) + @index.handed_over(mod) }).empty?
+        (missing - left.flat_map { |mod| @index.chain(mod, :instance).map(&:first) + @index.handed_over(mod) }).empty?
     end
 
     def concern?(name)

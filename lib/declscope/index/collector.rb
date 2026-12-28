@@ -28,7 +28,6 @@ module Declscope
 
       def initialize(facts, file)
         @facts = facts
-        @file = file
         @packs = file.packs
         @owner = "Object"
         @parents = []

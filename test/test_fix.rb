@@ -22,6 +22,15 @@ class FixTest < Minitest::Test
     assert_equal "overlapping edits in a.rb", error.message
   end
 
+  def test_a_directive_goes_with_its_line
+    { "# declscope:x\r\n1" => "1", "  # declscope:x\n1" => "1", "1 # declscope:x\r\n2" => "1\r\n2", "# declscope:x" => "" }.each do |text, left|
+      file = FileOf.new("a.rb", text)
+      location = Declscope::Location.from(Prism.parse_comments(text).first.location)
+      edits = Declscope::Fix.remove(file, Declscope::Directive.new("x", "", [], location, nil))
+      assert_equal({ file => left }, Declscope::Fix.merge(edits), text)
+    end
+  end
+
   def test_diffs
     lines = Array.new(12) { |i| "#{i + 1}\n" }
     file = FileOf.new("my file.rb", lines.join)

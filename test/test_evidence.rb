@@ -88,6 +88,8 @@ class EvidenceTest < Minitest::Test
       write("odd.rb", "class Odd\n  def shown = 1\n  delegate :hidden, :open, to: :shown, private: true\n  def self.made = 1\nend\n")
       write("even.rb", "class Even; end\n")
       write("status.rb", "class Process::Status; end\n")
+      write("shop.rb", "class Shop; include Inner; end\nclass String; end\n")
+      assert_equal "declscope: no snapshot: run declscope snapshot first\n", cli(2, "doctor")
       write("outer.rb", <<~CODE)
         module Outer
           extend ActiveSupport::Concern
@@ -112,12 +114,14 @@ class EvidenceTest < Minitest::Test
       chain = ->(*ancestors, **methods) { { "ancestors" => [*ancestors, "Object"], "singleton" => [], "methods" => methods.transform_keys(&:to_s) } }
       write("tmp/declscope/snapshot.json", JSON.generate(
         "version" => 1, "others" => {},
-        "files" => %w[mixin.rb odd.rb even.rb outer.rb status.rb].to_h { |f| [f, Digest::SHA256.file(File.join(@root, f)).hexdigest] },
+        "files" => %w[mixin.rb odd.rb even.rb outer.rb status.rb shop.rb].to_h { |f| [f, Digest::SHA256.file(File.join(@root, f)).hexdigest] },
         "modules" => { "Mixin" => chain.call("Mixin"), "Even" => chain.call("Even"),
                        "Odd" => chain.call("Odd", "Mixin", "instance shown": ["private", "odd.rb", 2], "instance hidden": ["private", nil, nil],
                                                            "instance open": ["public", nil, nil], "singleton made": ["public", "odd.rb", 4],
                                                            "singleton extra": ["public", "odd.rb", 5],
-                                                           "instance a b": ["public", "odd.rb", 6]),
+                                                           "instance a b": ["public", "odd.rb", 6], "instance copied": ["public", "odd.rb", 2],
+                                                           "instance method_missing": ["private", "odd.rb", 5]),
+                       "Shop" => chain.call("Shop"), "String" => chain.call("String", "Comparable"),
                        "Process::Status" => chain.call("Process::Status"),
                        "Outer" => chain.call("Outer", "Plain").merge("singleton" => [%w[ActiveSupport::Concern instance]]),
                        "Inner" => chain.call("Inner", "Part").merge("singleton" => [%w[ActiveSupport::Concern instance]]),
@@ -125,13 +129,16 @@ class EvidenceTest < Minitest::Test
                        **%w[Plain Part Late].to_h { |name| [name, chain.call(name)] } }
       ))
       assert_equal <<~TEXT, cli(0, "doctor", "--packs")
-        ancestor chains: 8 of 10 fresh project modules agree (80.0%), 0 stale
+        ancestor chains: 8 of 11 fresh project modules agree (72.7%), 0 stale
           Odd
             syntax:  Odd
             runtime: Odd, Mixin
           Partial
             syntax:  Partial, Part
             runtime: Partial
+          Shop
+            syntax:  Shop, Late, Inner, Part
+            runtime: Shop
         methods: 3 disagreements
           Odd#a b: runtime only (odd.rb:6)
           Odd#shown: public in syntax, private at runtime (odd.rb:2)
@@ -141,7 +148,7 @@ class EvidenceTest < Minitest::Test
           Odd#open: delegate claims private, runtime has public
       TEXT
       write("even.rb", "class Even; end # changed\n")
-      assert_includes cli(0, "doctor"), "9 fresh project modules agree (77.8%), 1 stale\n"
+      assert_includes cli(0, "doctor"), "10 fresh project modules agree (70.0%), 1 stale\n"
     end
   end
 

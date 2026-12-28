@@ -36,6 +36,8 @@ module Declscope
         finish += file.content.byteslice(finish, 2)[/\A\r?\n/].to_s.bytesize
       else
         start -= before[/[ \t]*\z/].bytesize
+        # The comment includes the first half of a CRLF.
+        finish -= 1 if loc.slice(file.content).end_with?("\r")
       end
       [Edit.new(file, start, finish, "")]
     end
