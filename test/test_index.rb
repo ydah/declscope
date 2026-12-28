@@ -92,6 +92,7 @@ class IndexTest < Minitest::Test
   def test_constants_that_ancestors_define
     source = <<~'RUBY'
       module Drag; end
+      module Grip; HOLD = 0; end
       module Shop
         class Node
           module Drag; private def drag = 1; end
@@ -99,6 +100,7 @@ class IndexTest < Minitest::Test
           LIMIT = 1
         end
         module Holder; module Grip; HOLD = 1; private def grip = 1; end; end
+        module Front; module Grip; HOLD = 2; private def grip = 2; end; end
       end
       class Shop::Chrome < Shop::Node
         include Drag
@@ -111,12 +113,23 @@ class IndexTest < Minitest::Test
         def run = grip
         def limit = Grip::HOLD
       end
+      class Shop::Brim < Shop::Node
+        include Shop::Holder
+        prepend Shop::Front
+      end
+      class Shop::Rim < Shop::Brim
+        include Grip
+        def run = grip
+        def limit = Grip::HOLD
+      end
     RUBY
     build(source)
-    names = %w[Shop::Node Shop::Node::Drag Shop::Node::Part Shop::Holder Shop::Holder::Grip Shop::Chrome Shop::Chrome::Wheel Shop::Edge]
-    compare_with_ruby(source, names, "Shop::Chrome" => %w[drag], "Shop::Chrome::Wheel" => %w[assemble], "Shop::Edge" => %w[grip])
+    names = %w[Shop::Node Shop::Node::Drag Shop::Node::Part Shop::Holder Shop::Holder::Grip Shop::Chrome Shop::Chrome::Wheel Shop::Edge
+               Shop::Front Shop::Front::Grip Shop::Brim Shop::Rim]
+    compare_with_ruby(source, names, "Shop::Chrome" => %w[drag], "Shop::Chrome::Wheel" => %w[assemble], "Shop::Edge" => %w[grip], "Shop::Rim" => %w[grip])
     assert_equal ["Shop::Chrome"], callers("Shop::Node::Drag", "drag")
     assert_equal ["Shop::Edge"], callers("Shop::Holder::Grip", "HOLD", :singleton)
+    assert_equal ["Shop::Rim"], callers("Shop::Front::Grip", "HOLD", :singleton)
   end
 
   def test_mixins_added_to_classes_outside_the_project
@@ -386,6 +399,55 @@ class IndexTest < Minitest::Test
     end
     build(*files)
     compare_with_ruby(files.join("\n"), names, methods)
+  end
+
+  # Every constant and method returns its owner, so running the code tells what each name means.
+  def random_program(random, id)
+    verbs = Hash.new { |all, mod| all[mod] = %w[include prepend].sample(random:) }
+    Array.new(2 + random.rand(6)).each_with_index.with_object([]) do |(_, i), made|
+      kind = %w[module class].sample(random:)
+      outer = made.sample(random:) if random.rand(3).zero?
+      name = [outer && outer[:name], "M#{id}x#{i}"].compact.join("::")
+      parent = made.select { |mod| mod[:kind] == "class" }.sample(random:) if kind == "class" && random.rand(2).zero?
+      body = made.select { |mod| mod[:kind] == "module" && mod != outer }.sample(3, random:).map do |mod|
+        "#{random.rand(4).zero? ? "extend" : verbs[mod]} ::#{mod[:name]}"
+      end
+      %w[KA KB].each { |constant| body << "#{constant} = '#{name}'" if random.rand(3).zero? }
+      %w[foo self.foo].each { |method| body << "def #{method} = '#{name}'" if random.rand(4).zero? }
+      %w[KA KB foo].each { |read| body << "def #{read}_#{id}x#{i} = #{read}" << "def self.#{read}_#{id}x#{i} = #{read}" }
+      text = "#{kind} #{name[/\w+\z/]}#{" < ::#{parent[:name]}" if parent}\n#{body.join("\n")}\nend\n"
+      text = "#{outer[:open]}#{text}#{"end\n" * outer[:open].lines.size}" if outer
+      made << { name:, kind:, text:, open: "#{outer && outer[:open]}#{kind} #{name[/\w+\z/]}\n" }
+    end
+  end
+
+  def test_random_programs_against_ruby
+    random = Random.new(28_122)
+    programs = Array.new(300) { |id| random_program(random, id) }
+    build(*programs.map { |mods| mods.map { |mod| mod[:text] }.join })
+    names = programs.flatten.map { |mod| mod[:name] }
+    output, status = Open3.capture2(RbConfig.ruby, "-rjson", "-e", <<~'RUBY', stdin_data: JSON.generate([programs.flatten.map { |mod| mod[:text] }.join, names]))
+      source, names = JSON.parse($stdin.read)
+      eval(source, TOPLEVEL_BINDING)
+      puts JSON.generate(names.map do |name|
+        mod = Object.const_get(name)
+        reads = [mod.is_a?(Class) ? mod.new : Object.new.extend(mod), mod].map do |object|
+          # Ruby raises where only what is below the module has the name.
+          %w[KA KB foo].to_h { |read| [read, object.send("#{read}_#{name[/\d+x\d+\z/]}")] rescue [read, nil] }
+        end
+        [mod.ancestors.map(&:name) & names, *reads]
+      end)
+    RUBY
+    assert status.success?
+    found = @index.declarations.select { |decl| %w[KA KB foo].include?(decl.name) }.each_with_object({}) do |decl, all|
+      @index.uses(decl).each { |use| (all[[use.owner, (use.level if decl.kind == :method), decl.name]] ||= Set.new) << decl.owner }
+    end
+    names.zip(JSON.parse(output)) do |name, (ancestors, *reads)|
+      assert_equal ancestors, @index.ancestors(name), name
+      %i[instance singleton].zip(reads) do |level, owners|
+        owners.compact.each { |read, owner| assert_equal Set[owner], found[[name, (level if read == "foo"), read]], "#{read} in #{name} #{level}" }
+      end
+    end
   end
 
   def test_visibility_and_super
