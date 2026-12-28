@@ -358,6 +358,12 @@ class EvidenceTest < Minitest::Test
       cli(0, "trace", "merge")
       assert_equal [2], JSON.parse(File.read(File.join(@root, "tmp/declscope/trace.json")))["calls"].map { |call| call[1] }
 
+      FileUtils.mkdir_p(File.join(@root, "other"))
+      FileUtils.cp(File.join(records, "trace-9.json"), File.join(@root, "other"))
+      cli(0, "trace", "merge", "other", "-o", "one.json")
+      assert_equal [1], JSON.parse(File.read(File.join(@root, "one.json")))["calls"].map { |call| call[1] }
+      assert_match(/\Adeclscope: usage: declscope trace merge \[DIR\]/, cli(2, "trace", "other"))
+
       File.write(File.join(records, "trace-11.json"), '{"files":')
       assert_match(/\Adeclscope: .*trace-11.json: /, cli(1, "trace", "merge"))
 

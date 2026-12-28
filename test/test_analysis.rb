@@ -456,8 +456,54 @@ class AnalysisTest < Minitest::Test
       "shared(test)" => "malformed # declscope:shared(test) in a test file: write # declscope:shared" }.each do |text, message|
       assert_equal [message], analyze("a_test.rb" => "# declscope:#{text}\n\nclass ATest; end").map(&:message)
     end
+    { "# declscope:core x\n\nclass A; end" => "# declscope:core takes no argument",
+      "# declscope:core()\n\nclass A; end" => "# declscope:core takes no argument",
+      "class A; end # declscope:core" => "declscope:core must appear before the first statement",
+      "# declscope:core\n# declscope:namespace base\n\nclass A; end" => "conflicting namespace directives: a core file's namespace is the core",
+      "class A\n  private def work = 1 # declscope:private work\nend" => "# declscope:private takes no argument",
+      "Other.attr_reader :size # declscope:shared" => "misplaced declscope:shared: no declaration here for it to bind to" }.each do |text, message|
+      assert_equal [message], analyze("a.rb" => text).map(&:message), text
+    end
     # A namespace belongs to the file, whatever follows it.
     assert_empty analyze("a.rb" => "# declscope:namespace base\nputs 1\n")
+  end
+
+  def test_the_modes_of_unused_for_a_scope_below_another
+    code = "# declscope:shared\nclass A\n  # declscope:shared\n  private def work = 1\nend\n"
+    use = { "b.rb" => "class B < A; def run = work; end" }
+    { "strict" => 2, "loose" => 2, "off" => 0 }.each do |mode, count|
+      found = analyze(use.merge("a.rb" => code, ".declscope.yaml" => "rules: {surplus: off, unused: #{mode}}"))
+      assert_equal ["unused # declscope:shared: it already has shared scope"] * count, found.map(&:message), mode
+    end
+    assert_equal ["unused # declscope:shared: it reaches no declaration"], analyze("a.rb" => "items.each do\n  # declscope:shared\n  def work = 1\nend\n").map(&:message)
+  end
+
+  def test_an_ignore_beside_a_name_that_does_not_exist
+    code = "class A\n  # declscope:ignore directive\n  # declscope:shared(nope)\n  private def work = 1\nend\n"
+    assert_empty analyze("a.rb" => code, "b.rb" => "class B < A; def run = work; end").select { |d| d.rule == "directive" }
+  end
+
+  def test_namespaces_of_files_that_are_left_out
+    Dir.mktmpdir do |root|
+      { "a.rb" => "# declscope:shared(b, c, c_spec)\nprivate def work = 1\n", "b.rb" => "class (", "c_spec.rb" => "class (" }.each do |path, text|
+        File.write(File.join(root, path), text)
+      end
+      missing = -> { Declscope::Analysis.new(Declscope::Project.new(root:, allow_errors: :file)).diagnostics.map(&:message).grep(/does not exist/) }
+      # Whether the file is a test is known only from the configuration, so both names count.
+      assert_empty missing.call
+      File.delete(File.join(root, "c_spec.rb"))
+      assert_equal 1, missing.call.size
+    end
+  end
+
+  def test_a_recorded_name_is_not_renamed
+    files = { "lib/base.rb" => "class A\n  private def work = 1\n  def run = work\nend\n",
+              ".declscope.yaml" => "rules: {naming: {qualify: always, fix: true}}\nbaseline: base.yaml\n" }
+    edits = lambda do |package|
+      analyze(files.merge("base.yaml" => "packages: {#{package}: {boundary: {base: ['A#work']}}}\n")).flat_map { |d| d.edits.map(&:text) }
+    end
+    assert_empty edits.call("lib")
+    assert_equal %w[base_work base_work], edits.call("app")
   end
 
   def test_fix_scope_shared

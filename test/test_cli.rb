@@ -3,6 +3,7 @@ require "open3"
 require "tmpdir"
 require "json"
 require "declscope/workspace"
+require "declscope/changes"
 
 class CLITest < Minitest::Test
   parallelize_me!
@@ -83,6 +84,13 @@ class CLITest < Minitest::Test
     assert_equal "#{Declscope::VERSION}\n", cli(0, "--version")
     assert_match(/\AUsage: declscope \[COMMAND\] \[options\] \[paths\]\n.*^Options:\n.*--fix/m, cli(0, "--help"))
     ["explain A#work", "doctor", "inspect ."].each { |command| assert_includes cli(2, *command.split, "--format", "sarif"), "invalid argument: --format sarif" }
+  end
+
+  def test_a_line_with_several_declarations
+    write("a.rb", "class A\n  private def one = 1; private def two = 2\n  def run = one + two\nend\n")
+    assert_includes cli(2, "rename", "a.rb:2", "three"), "a.rb:2 has one, two: add a column"
+    cli(0, "rename", "a.rb:2:36", "three")
+    assert_equal "class A\n  private def one = 1; private def three = 2\n  def run = one + three\nend\n", File.read(File.join(@dir, "a.rb"))
   end
 
   def test_a_forced_rename_lists_what_to_check
@@ -187,7 +195,9 @@ class CLITest < Minitest::Test
 
   def test_fix_below_a_byte_order_mark
     write("a.rb", "\uFEFFclass A; private def work = 1; end\n")
+    File.chmod(0o755, File.join(@dir, "a.rb"))
     cli(0, "--fix")
+    assert_equal 0o755, File.stat(File.join(@dir, "a.rb")).mode & 0o777
     assert_equal "\uFEFF# declscope:shared(descendants)\nclass A; private def work = 1; end\n", File.read(File.join(@dir, "a.rb"))
   end
 
@@ -344,6 +354,15 @@ class CLITest < Minitest::Test
     write(".declscope.yaml", "filter: {omit: ['*.rb']}")
     data = JSON.parse(cli(0, "inspect", ".", "--format", "json"))
     assert_empty data["namespaces"]
+  end
+
+  def test_inspect_reads_one_directory
+    Dir.mkdir(File.join(@dir, "sub"))
+    write("sub/low.rb", "class Low; private def work = 1; end\n")
+    data = JSON.parse(cli(0, "inspect", ".", "--format", "json"))
+    assert_equal %w[a b], data["namespaces"].map { |row| row["namespace"] }.sort
+    [%w[a.rb], %w[. sub], []].each { |paths| assert_includes cli(2, "inspect", *paths), "inspect expects one directory" }
+    assert_includes cli(0, "inspect", "--help"), "Usage: declscope"
   end
 
   def test_inspect_safe_rename_even_when_fixes_are_disabled
@@ -558,6 +577,9 @@ class CLITest < Minitest::Test
 
     within = File.join(File.basename(File.realpath(@dir)), "b.rb")
     assert_includes run.call(none.merge("GITHUB_WORKSPACE" => File.dirname(@dir)), "github", "--since", "HEAD"), "file=#{within},"
+    Dir.mktmpdir do |other|
+      [@dir, other].each { |top| assert_includes run.call(none.merge("GITHUB_WORKSPACE" => top), "github", "--since", "HEAD"), "file=b.rb," }
+    end
     quality = run.call(none.merge("CI_PROJECT_DIR" => File.dirname(@dir)), "gitlab", "--since", "HEAD")
     assert_equal within, JSON.parse(quality).dig(0, "location", "path")
   end
@@ -593,6 +615,32 @@ class CLITest < Minitest::Test
     out = cli(3, "--since", "HEAD^")
     assert_includes out, "sub/base.rb:3"
     refute_includes out, "sub/base.rb:2"
+  end
+
+  def test_since_with_files_that_come_and_go
+    git = ->(*args) { system("git", "-C", @dir, "-c", "user.name=t", "-c", "user.email=t@example.com", *args, out: File::NULL, err: File::NULL) || flunk("git #{args}") }
+    write("Gemfile", "")
+    write("notes.md", "a\nb\n")
+    write("b.rb", "class B; end\n")
+    git.call("init", "-q")
+    git.call("add", ".")
+    git.call("commit", "-qm", "init")
+    File.delete(File.join(@dir, "notes.md"))
+    changes = -> { Declscope::Changes.new(@dir, "HEAD") }
+    refute changes.call.relevant?
+    File.delete(File.join(@dir, "b.rb"))
+    write("new.rb", "class New < A; def run = work; end\n")
+    write("logo.png", "\0")
+    git.call("add", ".")
+    write("later.rb", "")
+    assert changes.call.relevant?
+    assert_equal({ "b.rb" => "class B; end\n", "logo.png" => "", "new.rb" => "", "notes.md" => "", "later.rb" => "" }, changes.call.before)
+    assert_includes cli(3, "--since", "HEAD"), "A#work"
+    error = assert_raises(ArgumentError) { Declscope::Changes.new(@dir, "nope") }
+    refute_includes error.message, "This clone lacks"
+    Dir.mktmpdir do |other|
+      assert_match(/\A--since: .*not a git repository/, assert_raises(ArgumentError) { Declscope::Changes.new(other, "HEAD") }.message)
+    end
   end
 
   def test_since_in_a_clone_without_history

@@ -190,6 +190,10 @@ class WorkspaceTest < Minitest::Test
 
   # Each edit reaches a file other than the edited one without changing which uses exist there.
   REACHING_EDITS = {
+    "a method that a gem hides is no longer called" => [
+      { "x.gemspec" => "", "a.rb" => "class A\n  # @private\n  def go = 1\n  def run = 1\nend\n", "b.rb" => "class B; def call(a) = a.go; end\n" },
+      { "b.rb" => "class B; def call(a) = a.run; end\n" }
+    ],
     "a superclass gives a constant path another meaning" => [
       { "a.rb" => "class A; LIMIT = 1; private_constant :LIMIT; end", "b.rb" => "class B; LIMIT = 2; private_constant :LIMIT; end",
         "user.rb" => "class User; def x = Child::LIMIT; end", "child.rb" => "class Child < A; end" },
@@ -290,10 +294,16 @@ class WorkspaceTest < Minitest::Test
         write.call(files)
         workspace = Declscope::Workspace.new(root:)
         before = outcome(workspace.analysis)
+        modes = [{ shrink: :only }, { dead: true }]
+        earlier = modes.map { |mode| Declscope::Analysis.new(Declscope::Project.new(root:), **mode).tap(&:diagnostics) }
         write.call(edit)
         full = outcome(Declscope::Analysis.new(Declscope::Project.new(root:), fixes: :directives))
         refute_equal before, full, "#{name}: the edit changes nothing"
         assert_equal full, outcome(workspace.analysis), name
+        modes.zip(earlier) do |mode, analysis|
+          project = Declscope::Project.new(root:)
+          assert_equal(*[Declscope::Analysis.new(project, **mode), analysis.before(project)].map { |found| found.diagnostics.map(&:as_json) }, "#{name} #{mode}")
+        end
       end
     end
   end
@@ -448,6 +458,32 @@ class ServerTest < Minitest::Test
     assert_equal [1, "declscope: server needs Unix sockets, which this Ruby does not have\n"], [status.exitstatus, err]
   end
 
+  def test_only_a_server_of_the_same_user_is_asked
+    Dir.mktmpdir do |root|
+      path = Declscope::Client.socket_path(root)
+      FileUtils.mkdir_p(File.dirname(path), mode: 0o700)
+      server = UNIXServer.new(path)
+      Thread.new do
+        while (client = server.accept)
+          client.gets
+          client.puts(JSON.generate(result: { data: 1 }))
+          client.close
+        end
+      rescue IOError
+        nil
+      end
+      ask = -> { Declscope::Client.answer(root, "check", {}) }
+      assert_equal 1, ask.call
+      assert_nil File.stub(:owned?, false) { ask.call }
+      ENV["DECLSCOPE_SERVER"] = "0"
+      assert_nil ask.call
+    ensure
+      ENV["DECLSCOPE_SERVER"] = nil
+      server&.close
+      File.delete(path) if path && File.exist?(path)
+    end
+  end
+
   def test_cli_forwards_to_a_running_server
     Dir.mktmpdir do |dir|
       root = File.realpath(dir)
@@ -473,6 +509,13 @@ class ServerTest < Minitest::Test
         _, err, status = Open3.capture3(env, RbConfig.ruby, EXE, "server", chdir: root)
         assert_equal [1, "declscope: a server already runs for #{root}\n"], [status.exitstatus, err]
         assert Declscope::Client.answer(root, "check", { files: ["b.rb"] })
+        Dir.mkdir(sub = File.join(root, "sub"))
+        File.write(File.join(sub, "own.yaml"), "rules: {boundary: off}")
+        File.write(File.join(root, "b.rb"), "class B < A; def run = work; end\n")
+        statuses = [[], %w[.. --config own.yaml]].map do |argv|
+          Dir.chdir(sub) { Declscope::Client.forward(["..", *argv], root:, out: StringIO.new, err: StringIO.new) }
+        end
+        assert_equal [3, 0], statuses
         File.write(File.join(root, "bad.rb"), "class (")
         [%w[contract a.rb], %w[map A], %w[explain A#work], %w[inspect .]].each do |command|
           answers = [nil, "0"].map do |setting|

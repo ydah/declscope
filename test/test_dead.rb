@@ -60,6 +60,11 @@ class DeadTest < Minitest::Test
     assert_equal ["constant Harvester::UNUSED", "method Harvester#forgotten", "method Harvester#recursive"], found
   end
 
+  def test_a_use_at_the_place_where_another_file_has_the_declaration
+    code = "class A\n  private def rest = [#{(1..20).to_a.join(", ")}]\nend\n"
+    assert_empty dead("a.rb" => code, "b.rb" => "class B < A; def go = p(rest); end\n").first
+  end
+
   def test_a_computed_name_reaches_private_methods_only_through_calls_that_ignore_visibility
     { "public_send(name)" => 1, "respond_to?(name)" => 1, "respond_to?(name, true)" => 0, "send(name)" => 0 }.each do |call, count|
       found, = dead("widget.rb" => "class Widget\n  def run(name) = #{call}\n  private def forgotten = 1\nend\n")

@@ -14,6 +14,10 @@ class BaselineTest < Minitest::Test
       assert_equal [key], baseline.load(path)
       baseline.write({ path => [] }, ["app"], merge: true)
       assert_equal [key], baseline.load(path)
+      wide = ["lib", "overpublic", "foo", "A#g"]
+      baseline.write({ path => [key, wide] }, ["lib"], merge: false)
+      baseline.write({ path => [] }, ["lib"], merge: true, shrink: false)
+      assert_equal [wide], baseline.load(path)
       baseline.write({ path => [] }, ["lib"], merge: true)
       assert_empty baseline.load(path)
     end
