@@ -83,6 +83,8 @@ module Declscope
       return if [Error, ArgumentError, SystemCallError].any? { |expected| error.is_a?(expected) }
 
       $stderr.puts error.full_message(highlight: false)
+    rescue Errno::EPIPE
+      # An editor that does not read the log may still have questions.
     end
 
     # Analyze again before the next answer, and publish once no more messages are waiting.

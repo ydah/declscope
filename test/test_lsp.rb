@@ -228,8 +228,9 @@ class LSPTest < Minitest::Test
       File.write(File.join(root, "b.rb"), "class B < A; def run = work; end\n")
       # Clients differ in what they escape.
       a_uri, b_uri = ["a.rb", "b.rb"].map { |name| "file://#{root}/#{name}" }
-      # Without a reference, garbage collection closes standard error, and the server ends when it writes there.
-      @stdin, @stdout, @stderr = Open3.popen3({ "DECLSCOPE_SERVER" => "0" }, RbConfig.ruby, EXE, "lsp", chdir: root)
+      @stdin, @stdout, stderr = Open3.popen3({ "DECLSCOPE_SERVER" => "0" }, RbConfig.ruby, EXE, "lsp", chdir: root)
+      # Nobody has to read the log of failures.
+      stderr.close
       request(1, "initialize", { rootUri: "file://#{root}", capabilities: {} })
       open = ->(uri, text) { send_message(jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri:, text: } }) }
       hover = lambda do |uri|
