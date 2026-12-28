@@ -167,7 +167,7 @@ class LSPTest < Minitest::Test
       changes = request(9, "textDocument/rename", { **at_use, newName: "task" }).dig("result", "changes")
       assert_equal({ a_uri => [{ "range" => declared, "newText" => "task" }], b_uri => [{ "range" => used, "newText" => "task" }] }, changes)
       assert_includes request(10, "textDocument/rename", { **at_use, newName: "run" }).dig("error", "message"), "B already has run"
-      File.write(File.join(root, "c.rb"), "class C < Vendor::Base\n  private def work = 1\nend\n")
+      File.write(File.join(root, "c.rb"), "class C < Vendor::Base\n  private def work = 1\n  def go = work\nend\n")
       send_message(jsonrpc: "2.0", id: 12, method: "textDocument/rename",
                    params: { textDocument: { uri: "file://#{root}/c.rb" }, position: { line: 1, character: 15 }, newName: "job" })
       shown = receive

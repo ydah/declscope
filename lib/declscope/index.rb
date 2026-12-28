@@ -236,7 +236,7 @@ module Declscope
       return false if reserved.include?(new_name) || @resolver.unknown(decl).any? || builtin?(decl)
       return false if @evidence&.defined_names(decl.owner)&.include?(new_name)
       return false if two_sided?(decl) || twin(decl) || restated(decl) || strays.include?(decl.name)
-      return false if loose?(decl.owner) && @lost.include?(decl.name)
+      return false if (loose?(decl.owner) && @lost.include?(decl.name)) || unseen?(decl)
       return false if decl.kind == :constant && @modules.key?([decl.owner, decl.name].reject(&:empty?).join("::"))
 
       if decl.kind == :constant
@@ -260,6 +260,7 @@ module Declscope
     # The places that have the name in a way that syntax cannot resolve.
     def suspects(decl)
       open, loose, strangers = open?(decl), loose?(decl.owner), strangers(decl)
+      built = building(decl.name) if unseen?(decl)
       Enumerator.new do |places|
         @files.each_value do |file|
           known = strangers.select { |other| other.file.equal?(file) }.map { |other| other.location.start_line }
@@ -271,10 +272,20 @@ module Declscope
           literal = file.facts.possible.include?(decl.name) || (open && file.facts.called.key?(decl.name))
           lines = literal ? literal_lines(file, decl.name, open) : []
           places << file.path if literal && lines.empty?
+          file.content.b.scan(built) { lines |= [$~.pre_match.count("\n") + 1] } if built
           (known | lines).sort.each { |line| places << "#{file.path}:#{line}" }
         end
         @excluded.each { |path, names| places << path if names.include?(decl.name) }
       end
+    end
+
+    # Whether no use of a method or constant is known, as of one that a framework calls by a name it builds.
+    def unseen?(decl) = %i[method constant].include?(decl.kind) && uses(decl).empty?
+
+    # Matches text that puts together a name with the same start, as "fetch_#{model}" and "fetch_" + model do for fetch_board.
+    def building(name)
+      starts = name.b.gsub("_").filter_map { $~.pre_match + "_" unless $~.pre_match.size < 2 }
+      /(?<![\w\x80-\xff])#{Regexp.union(starts)}(?:\#\{|["'])/n if starts.any?
     end
 
     # Why giving the declaration another name could miss a reference or change what other code

@@ -562,7 +562,8 @@ class IndexTest < Minitest::Test
       end
       class A
         private def foo; end
-        def taken; end
+        private def spare; end
+        def taken = foo
       end
       class D
         private def call; end
@@ -573,6 +574,7 @@ class IndexTest < Minitest::Test
     assert @index.uncertain?(declaration("D", "call"))
     refute @index.uncertain?(declaration("M", "call"))
     assert @index.renamable?(declaration("A", "foo"), "new_foo")
+    refute @index.renamable?(declaration("A", "spare"), "new_spare")
     refute @index.renamable?(declaration("A", "foo"), "taken")
     refute @index.renamable?(declaration("A", "foo"), "template_name")
   end

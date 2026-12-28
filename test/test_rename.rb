@@ -218,6 +218,17 @@ class RenameTest < Minitest::Test
     assert_match(/a.rb:2 may also refer to it/, rename("check", "verify", files))
   end
 
+  def test_a_method_that_nothing_seen_calls
+    files = { "a.rb" => "class A < Step\n  model :board\n  private def fetch_board = 1\nend\n" }
+    assert_match(/nothing here refers to it/, rename("fetch_board", "find", files))
+    files["step.rb"] = "class Step\n  def self.model(name) = steps << Model.new(:\"fetch_\#{name}\")\nend\n"
+    assert_match(/step.rb:2 may also refer to it/, rename("fetch_board", "find", files))
+    files["a.rb"] = files["a.rb"].sub("model :board", "def go = fetch_board")
+    assert_kind_of Hash, rename("fetch_board", "find", files)
+    build_from = "class A\n  private def visit_node = 1\nend\nclass B\n  def go(a) = a.send('visit_' + kind)\nend\n"
+    assert_match(/a.rb:5 may also refer to it/, rename("visit_node", "find", { "a.rb" => build_from }))
+  end
+
   def test_a_class_method_that_a_block_of_an_instance_calls
     files = { "a.rb" => "class A\n  def go = on_class { check }\n  def self.check = 1\n  private_class_method :check\nend\n" }
     assert_match(/a.rb:2 may also refer to it/, rename("check", "verify", files))
@@ -318,7 +329,7 @@ class RenameTest < Minitest::Test
     hosts = "::Outer::Node.include Base\n::Outer::Set.include Charset\n"
     assert_match(/b.rb:2 may also refer to it/, rename("build", "tidy", "a.rb" => base, "b.rb" => set + hosts))
 
-    command = "class Command\n  def self.inherited(child) = child.prepend(Runner)\n  private def check = 1\nend\n"
+    command = "class Command\n  def self.inherited(child) = child.prepend(Runner)\n  def go = check\n  private def check = 1\nend\n"
     runner = "module Runner\n  def run\n    check\n    super\n  end\nend\n"
     assert_match(/b.rb:3 may also refer to it/, rename("check", "tidy", "a.rb" => command, "b.rb" => runner))
     assert_empty changes(command + runner)

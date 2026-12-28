@@ -132,10 +132,12 @@ module Declscope
       token, *rest = Prism.lex(name).value.map { |item, _| item.type }
       refuse.call("that is not a name for this kind of declaration") unless rest == [:EOF] && NAMES.fetch(decl.kind).include?(token)
       refuse.call("tests used it where syntax shows no use") unless site.uses.all?(&:static?)
+      doubt = ->(reason) { raise Doubt, "cannot rename #{site.label} to #{name}: #{reason}" }
       reason = @index.rename_doubt(decl) unless force
-      raise Doubt, "cannot rename #{site.label} to #{name}: #{reason}" if reason
+      doubt.call(reason) if reason
       reason = @index.rename_obstacle(decl, name)
       refuse.call(reason) if reason
+      doubt.call("nothing here refers to it, so what does may be out of sight") if !force && @index.unseen?(decl)
 
       edits = Fix.replace(site, @index, name) or refuse.call("it is written in another form somewhere")
       before = census(@index) { |other| other.equal?(decl) ? name : other.name }

@@ -157,7 +157,9 @@ drop entries that no longer apply without recording new findings. Entries track
 package, rule, namespace and declaration, so moving code between lines is safe.
 Ignores take precedence. A recorded name blocks automatic renaming.
 After `rename`, record the baseline again if it lists the old name.
-`rename` cannot see a name that code in an unrelated class builds at run time, such as `send("hel#{x}")`.
+Code in an unrelated class may build a name at run time, as in `send("hel#{x}")`. `rename` therefore
+asks for `--force` when nothing refers to a method or constant, and lists such code. It does not look
+for it when there are other uses.
 
 ## Ruby API
 

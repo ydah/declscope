@@ -55,7 +55,7 @@ class CLITest < Minitest::Test
     assert_equal "class B < A; def run = task; end\n", File.read(File.join(@dir, "b.rb"))
     assert_includes cli(2, "rename", "b.rb:1", "job"), "b.rb:1 has B, run, A, task: add a column"
     assert_includes cli(2, "rename", "a.rb:2", "run"), "B already has run"
-    write("c.rb", "class C < Vendor::Base; private def work = 1; end\nmodule M; private def lift = 1; end\n")
+    write("c.rb", "class C < Vendor::Base; private def work = 1; def go = work; end\nmodule M; private def lift = 1; def up = lift; end\n")
     assert_includes cli(0, "rename", "c.rb:1:37", "job", "--diff"), "Vendor::Base may also define or use work or job"
     assert_includes cli(0, "rename", "c.rb:2:23", "job", "--diff"), "what includes M may also define or use lift or job"
     cli(2, "rename", "a.rb:2")
@@ -281,7 +281,7 @@ class CLITest < Minitest::Test
   def test_inspect_safe_rename_even_when_fixes_are_disabled
     write(".declscope.yaml", "rules: {naming: {qualify: always}}")
     write("b.rb", "class B; private def work = 1; end")
-    write("other.rb", "class C; private def run = 1; end")
+    write("other.rb", "class C; private def run = 1; def go = run; end")
     data = JSON.parse(cli(0, "inspect", ".", "--format", "json"))
     assert_equal true, data.fetch("names").find { |n| n["declaration"] == "C#run" }.fetch("fixable")
     assert_equal false, JSON.parse(cli(3, "--format", "json")).fetch("findings").first.fetch("fix")
