@@ -158,7 +158,8 @@ class IndexTest < Minitest::Test
         Helper = Module.new { private def assist = 1 }
         class Line
           include Helper
-          def help = assist
+          def help = assist + RATE
+          def Shop.sale = unlock
         end
         class Late < Rejected; def to_s = describe; end
         def Shop.open = unlock
@@ -166,14 +167,16 @@ class IndexTest < Minitest::Test
         private_class_method :unlock
       end
       Shop::Closed = Class.new(Shop::Rejected) { def to_s = describe }
+      Shop::RATE = 2
     RUBY
     build(source)
     names = %w[Shop::Failure Shop::Rejected Shop::Line Shop::Point Shop::Helper Shop::Late Shop::Closed]
     compare_with_ruby(source, names, "Shop::Line" => %w[rounded assist], "Shop::Point" => %w[hidden],
                                      "Shop::Late" => %w[describe], "Shop::Closed" => %w[describe])
     assert_equal ["Shop::Line"], callers("Shop::Line", "allocate_one", :singleton)
-    assert_equal ["Shop"], callers("Shop", "unlock", :singleton)
-    assert_equal ["Shop::Line"], callers("Shop", "LIMIT", :singleton)
+    assert_equal %w[Shop Shop], callers("Shop", "unlock", :singleton)
+    assert_equal %i[public public], %w[open sale].map { |name| declaration("Shop", name, :singleton).visibility }
+    %w[LIMIT RATE].each { |name| assert_equal ["Shop::Line"], callers("Shop", name, :singleton), name }
   end
 
   def test_user_model

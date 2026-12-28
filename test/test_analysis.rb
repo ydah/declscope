@@ -189,8 +189,10 @@ class AnalysisTest < Minitest::Test
     assert_empty analyze("a.rb" => "@done = 1\n[1].each { @done }\n", "b.rb" => "@done = 2\n[1].each { @done }\n")
     assert_equal ["c.rb"], analyze("a.rb" => script, "b.rb" => script, "c.rb" => "ask\n").flat_map { |d| d.related.map { |use| use[:path] } }
     # super reaches the definition of the other file.
-    files = { "a.rb" => "class A\n  private def go = 1\nend", "b.rb" => "class B < A\n  private def go = super\nend" }
-    assert_equal ["b.rb"], analyze(files).flat_map { |d| d.related.map { |use| use[:path] } }
+    %w[super super()].each do |call|
+      files = { "a.rb" => "class A\n  private def go = 1\nend", "b.rb" => "class B < A\n  private def go = #{call}\nend" }
+      assert_equal ["b.rb"], analyze(files).flat_map { |d| d.related.map { |use| use[:path] } }, call
+    end
     # A variable has one declaration, whichever files assign it.
     assert_equal 1, analyze("a.rb" => "class A\n  def initialize = @x = 1\nend", "b.rb" => "class A\n  def set = @x = 2\nend").size
     # Constructors of two files that set it belong to two classes or versions, which their other methods read.

@@ -468,6 +468,17 @@ class CLITest < Minitest::Test
     assert_empty cli(0, "--since", "@{-1}")
   end
 
+  def test_since_reports_a_declaration_that_lost_its_directive
+    git = ->(*args) { system("git", "-C", @dir, *args, out: File::NULL, err: File::NULL) || flunk("git #{args}") }
+    write("a.rb", "class A\n  def go = 1\n  # declscope:shared(descendants)\n  private def work = 1\nend\n")
+    git.call("init", "-q")
+    git.call("add", ".")
+    git.call("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "init")
+    write("a.rb", "class A\n  def go = 1\n  private def work = 1\nend\n")
+    write("b.rb", "class B < A; def run = [work]; end\n")
+    assert_match(/\A::error file=a\.rb,line=3,/, cli(3, "--since", "HEAD", "--format", "github"))
+  end
+
   def test_since_reads_no_source_if_none_changed
     git = ->(*args) { system("git", "-C", @dir, *args, out: File::NULL, err: File::NULL) || flunk("git #{args}") }
     write("broken.rb", "class (\n")
@@ -576,6 +587,15 @@ class CLITest < Minitest::Test
     assert_empty cli(0, "dead", "--since", "HEAD")
     write("new/middle.rb", "class Middle < A; end\n")
     assert_includes cli(3, "dead", "--since", "HEAD"), "a.rb:6:15: nothing refers to private method A#odd_kept"
+  end
+
+  def test_explain_the_declaration_or_use_at_a_column
+    write("a.rb", "class A; private def work = 1; private def rest = 2; end\n")
+    write("b.rb", "class B < A; def run = work + rest; end\n")
+    { "a.rb:1:22" => "A#work", "a.rb:1:45" => "A#rest", "b.rb:1:24" => "A#work", "b.rb:1:32" => "A#rest" }.each do |place, name|
+      assert_equal [name], cli(0, "explain", place).scan(/method (A#\w+)/).flatten.uniq, place
+    end
+    assert_equal %w[A#work A#rest], cli(0, "explain", "b.rb:1").scan(/method (A#\w+)/).flatten.uniq
   end
 
   def test_explain_contract_and_map
