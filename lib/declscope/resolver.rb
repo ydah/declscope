@@ -40,7 +40,7 @@ module Declscope
       if @shared
         @chains, @children, @shared = @chains.dup, @children.transform_values(&:dup), false
       end
-      old_modules, old, old_unknown = @modules, @links, @unknown
+      old_modules, old = @modules, @links
       read_edges(modules, edges)
       forget
       @related = @heads = @prolonged = nil
@@ -60,11 +60,10 @@ module Declscope
       changes = before.filter_map do |key, chain|
         owner = key.first
         if modules.key?(owner) != old_modules.key?(owner)
-          kinds, links, unknown = chain ? [old_modules, old, old_unknown] : [modules, @links, @unknown]
+          kinds, links = chain ? [old_modules, old] : [modules, @links]
           chain ||= chain(key)
           parent = links.parents[key]
           front = front(chain, before.fetch(parent, nil) || chain(parent)) if parent && kinds[parent.first] == :class
-          front = nil if front&.any? { |name| unknown.key?(name) || modules[name] == :external }
           [owner, chain.map(&:first), front]
         elsif chain && chain != chain(key)
           [owner, (chain + chain(key)).map(&:first), nil]

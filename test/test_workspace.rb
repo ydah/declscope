@@ -281,6 +281,12 @@ class WorkspaceTest < Minitest::Test
       { "a.rb" => "class A; end", "m.rb" => "module M; def go = k; end", "n.rb" => "module N; private def k = 1; end", "c.rb" => "class C; include M; include N; end" },
       { "z.rb" => "class B < A; include M; end" }
     ],
+    "a class appears with a mixin from elsewhere below one" => [
+      { "a.rb" => "class A\n  # declscope:shared\n  private def m = 1\nend" }, { "z.rb" => "class B < A; include Gone; end" }
+    ],
+    "a class appears with a mixin from elsewhere below one that hides a name" => [
+      { "a.rb" => "class A\n  private def m = 1\nend", "b.rb" => "class B < A; def go = m; end" }, { "z.rb" => "class C < A; extend Gone; end" }
+    ],
     "a gem becomes an application" => [
       { "x.gemspec" => "", "a.rb" => "class A\n  def seen = 1\n  def show = seen\nend\n", "b.rb" => "class B; def go(a) = a.show; end\n" },
       { "x.gemspec" => nil, "b.rb" => "class B; def go(a) = a.show; def on(a) = a.show; end\n" }
@@ -428,6 +434,23 @@ class WorkspaceTest < Minitest::Test
         outcome(workspace.analyze(workspace.project, **options)).tap { |own| assert_equal outcome(Declscope::Analysis.new(workspace.project, fixes: :directives, **options)), own, options.to_s }
       end
       assert_equal kinds.size, found.uniq.size
+    end
+  end
+
+  # Code out of sight may use a name once a class below the declaration takes something unknown.
+  def test_a_name_that_can_no_longer_be_changed
+    { "class B < A; end" => 1, "class B < A; include Gone; end" => 0, "class B < A; extend Gone; end" => 0 }.each do |code, count|
+      Dir.mktmpdir do |dir|
+        root = File.realpath(dir)
+        { ".declscope.yaml" => "rules: {naming: {qualify: always, fix: true}}", "other.rb" => "class A; private def own = 1; def go = own; end",
+          "pad.rb" => "1", "wad.rb" => "1" }.each { |path, text| File.write(File.join(root, path), text) }
+        analysis = Declscope::Analysis.new(Declscope::Project.new(root:))
+        assert_equal [1], analysis.diagnostics.map { |finding| finding.edits.size }.map { |size| [size, 1].min }
+        File.write(File.join(root, "z.rb"), code)
+        project = Declscope::Project.new(root:)
+        found = [analysis.update(project), Declscope::Analysis.new(project)].map { |now| now.diagnostics.map { |finding| [finding.edits.size, 1].min } }
+        assert_equal [[count], [count]], found, code
+      end
     end
   end
 
@@ -616,6 +639,12 @@ class ServerTest < Minitest::Test
         assert_equal [0o700, 0o600], [File.dirname(path), path].map { |at| File.stat(at).mode & 0o777 }
         assert_match(/already runs/, assert_raises(Declscope::Error) { Declscope::Server.new(root).serve }.message)
         assert_equal({}, UNIXSocket.open(path) { |socket| socket.puts('{"id":1,"method":"lsp","params":{}}'); JSON.parse(socket.gets)["result"] })
+        # The answer to anything else ends the conversation.
+        UNIXSocket.open(path) do |socket|
+          socket.puts(JSON.generate(id: 1, method: "run", params: { argv: ["--version"], cwd: root }))
+          assert_equal "#{Declscope::VERSION}\n", JSON.parse(socket.gets).dig("result", "stdout")
+          assert_equal "", socket.wait_readable(20) && socket.read
+        end
         thread.kill.join
         refute File.exist?(path)
         # As a server does that was killed.

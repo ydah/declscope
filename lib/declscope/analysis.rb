@@ -162,7 +162,7 @@ module Declscope
     def detach
       @index = @index.dup
       @checked = @checked.dup
-      @sites, @reserved = {}, Set.new
+      @sites = {}
       @fixes = @fixed = @after = false
       self
     end
@@ -232,7 +232,6 @@ module Declscope
       @evidence = evidence&.bind(sources)
       @index = Index.new(sources, excluded: project.excluded, evidence: @evidence)
       @checked, @sites = {}, {}
-      @reserved = Set.new
       @records = {}
       refresh(project, sources)
       @broken = false
@@ -256,8 +255,9 @@ module Declscope
       left_out = @project&.excluded&.keys
       @project, @sources, @outside = project, sources, nil
       @unreferenced = nil
-      # These checks read more than the parts that the index reports as changed.
-      @checked.clear if @shrink || @dead
+      # These checks read more than the parts that the index reports as changed. A new name must differ from all others.
+      @checked.clear if @shrink || @dead || [true, :preview].include?(@fixes)
+      @reserved = Set.new
       @gems = gems(project)
       identities, multiple, records = @identities, @multiple, @records
       unless alike
