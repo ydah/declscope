@@ -78,6 +78,42 @@ class EvidenceTest < Minitest::Test
     end
   end
 
+  def test_the_doctor_tells_where_syntax_and_runtime_differ
+    Dir.mktmpdir do |dir|
+      @root = File.realpath(dir)
+      write("Gemfile", "")
+      write(".declscope.yaml", "packs: {enable: [activesupport]}")
+      write("mixin.rb", "module Mixin; end\n")
+      write("odd.rb", "class Odd\n  def shown = 1\n  delegate :hidden, :open, to: :shown, private: true\n  def self.made = 1\nend\n")
+      write("even.rb", "class Even; end\n")
+      require "digest"
+      FileUtils.mkdir_p(File.join(@root, "tmp/declscope"))
+      chain = ->(*ancestors, **methods) { { "ancestors" => [*ancestors, "Object"], "singleton" => [], "methods" => methods.transform_keys(&:to_s) } }
+      write("tmp/declscope/snapshot.json", JSON.generate(
+        "version" => 1, "others" => {},
+        "files" => %w[mixin.rb odd.rb even.rb].to_h { |f| [f, Digest::SHA256.file(File.join(@root, f)).hexdigest] },
+        "modules" => { "Mixin" => chain.call("Mixin"), "Even" => chain.call("Even"),
+                       "Odd" => chain.call("Odd", "Mixin", "instance shown": ["private", "odd.rb", 2], "instance hidden": ["private", nil, nil],
+                                                           "instance open": ["public", nil, nil], "singleton made": ["public", "odd.rb", 4],
+                                                           "singleton extra": ["public", "odd.rb", 5]) }
+      ))
+      assert_equal <<~TEXT, cli(0, "doctor", "--packs")
+        ancestor chains: 2 of 3 fresh project modules agree (66.7%), 0 stale
+          Odd
+            syntax:  Odd
+            runtime: Odd, Mixin
+        methods: 2 disagreements
+          Odd#shown: public in syntax, private at runtime (odd.rb:2)
+          Odd.extra: runtime only (odd.rb:5)
+        not loaded: 0 modules
+        pack claims: 1 disagreement
+          Odd#open: delegate claims private, runtime has public
+      TEXT
+      write("even.rb", "class Even; end # changed\n")
+      assert_includes cli(0, "doctor"), "2 fresh project modules agree (50.0%), 1 stale\n"
+    end
+  end
+
   # Editing child.rb outdates the record that hides the crossing into base.rb. That is no fault of the edit.
   def test_fixes_survive_the_records_they_outdate
     Dir.mktmpdir do |dir|
