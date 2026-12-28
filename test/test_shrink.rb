@@ -80,6 +80,24 @@ class ShrinkTest < Minitest::Test
     end
   end
 
+  def test_accessors_that_other_code_assigns_in_other_ways
+    Dir.mktmpdir do |dir|
+      code = <<~CODE
+        class Item
+          attr_accessor :count, :size, :own
+          def run = [count, size, own, self.count = 1, self.size = 1, self.own = 1]
+        end
+        item = Item.new
+        item.run
+        item.count += 1
+        item.size, rest = 1, 2
+      CODE
+      File.write(File.join(dir, "item.rb"), code)
+      out, = Open3.capture3(RbConfig.ruby, EXE, "shrink", "--format", "json", chdir: dir)
+      assert_equal ["size it private but not size=", "own it private"], JSON.parse(out)["findings"].map { |d| d["message"].then { |text| "#{text[/#(\w+)/, 1]} #{text[/it private.*/]}" } }
+    end
+  end
+
   def test_an_application_with_a_gem_in_it
     Dir.mktmpdir do |dir|
       Dir.mkdir(File.join(dir, "gems"))
