@@ -439,7 +439,7 @@ class LSPAnswersTest < Minitest::Test
       assert_equal capabilities.empty? ? "utf-16" : "utf-8", start(capabilities).dig("result", "capabilities", "positionEncoding")
       assert_equal [[0, column, 3]], published["b.rb"]
       [column, column + 4].each { |character| assert_equal "work", ask("textDocument/prepareRename", at("b.rb", 0, character)).dig("result", "placeholder") }
-      assert_nil ask("textDocument/prepareRename", at("b.rb", 0, column - 2))["result"]
+      [2, 1].each { |before| assert_empty ask("textDocument/definition", at("b.rb", 0, column - before))["result"] }
     end
   end
 
@@ -453,6 +453,7 @@ class LSPAnswersTest < Minitest::Test
     type("a.rb", "class A\n\n  X = \"\u65E5\"; private def \u5408\u8A08 = 1\nend\n")
     assert_equal({ "line" => 2, "character" => 23 }, ask("textDocument/definition", at("b.rb", 0, 24)).dig("result", 0, "range", "start"))
     type("a.rb", "", method: "didClose")
+    ask("textDocument/definition", at("b.rb", 0, 24))
     # What an answer looked at may change before the next look.
     write("a.rb", "class A\n\n\n  X = \"\u65E5\"; private def \u5408\u8A08 = 1\nend\n")
     assert_equal({ "a.rb" => [[3, 23, 1]], "b.rb" => [[0, 23, 3]] }, published)

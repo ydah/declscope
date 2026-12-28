@@ -564,7 +564,7 @@ class AnalysisTest < Minitest::Test
         Dir.mktmpdir do |root|
           File.write(File.join(root, "Gemfile.lock"), "GEM\n  specs:\n    dsl (1.0.0)\n")
           File.write(File.join(root, ".declscope.yaml"), "packs: {enable: [dsl]}")
-          packs = Declscope::Packs.for({ "packs" => { "enable" => ["dsl"] } }, root)
+          packs = Declscope::Packs.for({ "packs" => { "enable" => %w[dsl rspec] } }, root)
           assert_equal %w[ruby activesupport rails rspec minitest dsl], packs.packs.map(&:name)
           assert_equal [[true, false], [false, true], [false, false]], %i[step expose note].map { |name| packs.macro(name).then { |macro| [macro.positional, macro.defines || false] } }
           assert_equal [[:superclass, "Base"], [:include, "Steps"]], packs.ancestry("Flow")
@@ -572,7 +572,7 @@ class AnalysisTest < Minitest::Test
           without = Declscope::Packs.for({ "packs" => { "disable" => %w[dsl rails] }, "uses" => { "callbacks" => ["on_step"] } }, root)
           assert_equal [%w[ruby activesupport rspec minitest callbacks], true, nil], [without.packs.map(&:name), without.macro(:on_step).positional, without.macro(:step)]
           assert_equal ["pack dsl expects dsl >= 2, but the lockfile has 1.0.0"], packs.warnings
-          assert_raises(ArgumentError) { Declscope::Packs.for({ "packs" => { "enable" => ["nope"] } }, root) }
+          %w[enable disable].each { |key| assert_raises(ArgumentError) { Declscope::Packs.for({ "packs" => { key => ["nope"] } }, root) } }
         end
       end
     end

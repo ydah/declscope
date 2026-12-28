@@ -344,6 +344,16 @@ class EvidenceTest < Minitest::Test
     end
   end
 
+  def test_a_snapshot_that_ends_as_its_time_is_up
+    require "declscope/snapshot"
+    Dir.mktmpdir do |root|
+      File.write(File.join(root, "a.rb"), "class A; end\n")
+      input = { root: File.realpath(root), require: ["a.rb"], eager_load: false, modules: ["A"] }
+      data = Process.stub(:kill, ->(*) { raise Errno::ESRCH }) { Declscope::Snapshot.capture({}, input, 0, root) }
+      assert_equal ["A"], data.fetch("modules").keys
+    end
+  end
+
   def test_snapshot_finds_what_loads_a_gem
     Dir.mktmpdir do |dir|
       @root = File.realpath(dir)

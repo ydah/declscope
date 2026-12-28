@@ -525,6 +525,19 @@ class WorkspaceTest < Minitest::Test
     ENV.delete("DECLSCOPE_WORKERS")
   end
 
+  def test_readers_share_the_work
+    skip "needs fork" unless Process.respond_to?(:fork)
+    share = ->(count, workers) { Declscope::Readers.share((1..count).to_a, workers) { |batch| [batch, Process.pid] } }
+    assert_equal [[(1..9).to_a, Process.pid]], share.call(9, 1)
+    { [168, 3] => 7, [3, 3] => 1, [40, 2] => 2 }.each do |(count, workers), size|
+      batches, pids = share.call(count, workers).transpose
+      assert_equal (1..count).each_slice(size).to_a, batches
+      assert_equal [workers, false], [pids.uniq.size, pids.include?(Process.pid)]
+      assert(batches.all?(&:frozen?))
+      assert_raises(Errno::ECHILD) { pids.each { |pid| Process.wait(pid) } }
+    end
+  end
+
   def test_the_number_of_reader_processes_does_not_change_the_result
     skip "needs fork" unless Process.respond_to?(:fork)
     Dir.mktmpdir do |dir|

@@ -66,8 +66,12 @@ module Declscope
           # It ended before it read anything, and has printed why.
         end
         unless thread.join(timeout)
-          Process.kill("KILL", thread.pid)
-          raise Error, "snapshot timed out after #{timeout} seconds"
+          begin
+            Process.kill("KILL", thread.pid)
+            raise Error, "snapshot timed out after #{timeout} seconds"
+          rescue Errno::ESRCH
+            # It ended in the meantime and has answered.
+          end
         end
         answer = reader.value
         next Marshal.load(answer) unless answer.empty?
