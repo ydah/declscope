@@ -170,6 +170,30 @@ class CLITest < Minitest::Test
     assert_equal "\uFEFF# declscope:shared(descendants)\nclass A; private def work = 1; end\n", File.read(File.join(@dir, "a.rb"))
   end
 
+  def test_a_diff_of_several_places_in_a_file
+    lines = Array.new(30) { |i| "  # Line #{i + 2}\n" }
+    [1, 7, 14, 29].each { |i| lines[i] = "  private def odd#{i} = 1\n" }
+    before = "class Odd\n#{lines.join}end"
+    write("the odd.rb", before)
+    write("use.rb", "class Use < Odd; def go = [odd1, odd7, odd14, odd29]; end\n")
+    patch = cli(0, "--fix", "--diff", "the odd.rb")
+    cli(0, "--fix", "the odd.rb")
+    after = File.read(File.join(@dir, "the odd.rb"))
+    hunks = patch.split(/^(?=@@)/).drop(1)
+    assert_equal 3, hunks.size
+    hunks.each do |hunk|
+      header, *changes = hunk.lines(chomp: true)
+      numbers = header.scan(/\d+/).map(&:to_i)
+      { "+" => before, "-" => after }.zip(numbers.each_slice(2)) do |(other, text), (line, size)|
+        assert_equal text.lines(chomp: true)[line - 1, size], changes.reject { |change| change.start_with?(other, "\\") }.map { |change| change[1..] }, header
+      end
+    end
+    write("the odd.rb", before)
+    _, err, status = Open3.capture3("git", "apply", "-", stdin_data: patch, chdir: @dir)
+    assert status.success?, err
+    assert_equal after, File.read(File.join(@dir, "the odd.rb"))
+  end
+
   def test_diff_says_what_it_cannot_fix
     write("a.rb", "class A\n  class Low\n    private def go = 1\n    def run = go\n  end\nend\n")
     write("b.rb", "class A\n  private_constant :Low\nend\n")
@@ -242,6 +266,21 @@ class CLITest < Minitest::Test
     assert_equal "Recorded 1 entry in #{path}\n", cli(0, "baseline")
   end
 
+  def test_a_single_baseline_never_replaces_a_source_or_config
+    write(".declscope.yaml", "baseline: all.yaml\n")
+    %w[a.rb .declscope.yaml].each do |name|
+      before = File.read(File.join(@dir, name))
+      assert_includes cli(2, "baseline", "-o", name), "refusing to overwrite a source or config: "
+      assert_equal before, File.read(File.join(@dir, name))
+    end
+    cli(0, "baseline", "-o", "all.yaml")
+    cli(0)
+    ["[]", "packages: []", "packages: {1: {}}", "packages: {.: {boundary: {a: A#work}}}", "packages: {.: {boundary: {a: [1]}}}"].each do |text|
+      write("all.yaml", text)
+      assert_match(/\Adeclscope: invalid baseline: .*all\.yaml\n\z/, cli(2), text)
+    end
+  end
+
   def test_subdirectory_does_not_replace_root_baseline
     write("Gemfile", "")
     write(".declscope-baseline.yaml", "packages: {}\n")
@@ -302,6 +341,16 @@ class CLITest < Minitest::Test
                  [suggestion.dig("range", "start"), suggestion["text"]]
     finding = JSON.parse(cli(3, "--format", "json")).then { |doc| [doc["version"], doc.dig("findings", 0)] }
     assert_equal [1, "private", "shared(descendants)", ["static"]], [finding[0], *finding[1].values_at("scope", "needs", "evidence")]
+  end
+
+  def test_a_fingerprint_stays_with_its_finding
+    write("a.rb", "class A\n  private def work = 1\n  private def rest = 1\nend\n")
+    write("b.rb", "class B < A; def run = [work, rest]; end\n")
+    fingerprints = -> { JSON.parse(cli(3, "--format", "gitlab")).to_h { |d| [d["description"][/A#\w+/], d["fingerprint"]] } }
+    before = fingerprints.call
+    assert_equal [%w[A#rest A#work], 2], [before.keys.sort, before.values.uniq.size]
+    write("a.rb", "\n\nclass A\n  private def rest = 1\n  private def work = 1\nend\n")
+    assert_equal before, fingerprints.call
   end
 
   def test_a_directory_that_cannot_be_read
