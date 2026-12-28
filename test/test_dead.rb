@@ -305,6 +305,18 @@ class DeadTest < Minitest::Test
                  found.map { |name| name.split.last }.sort
   end
 
+  def test_what_an_assignment_reads_itself
+    found, = dead("a.rb" => "class A\n  def go = @odd_users ||= 1\n  private def odd_lost = p(@odd_users)\nend\n")
+    assert_equal ["method A#odd_lost"], found
+    found, = dead("a.rb" => "class A\n  private def odd_lost = p(@odd_users)\n  def go = @odd_users ||= 1\nend\n")
+    assert_equal ["method A#odd_lost"], found
+  end
+
+  def test_a_superclass_that_only_running_tells
+    found, err = dead("a.rb" => "class A < pick(:base)\n  private def odd_unused = 1\nend\n")
+    assert_equal [[], true], [found, err.include?("left out 1 declaration")]
+  end
+
   def test_a_variable_that_a_macro_of_a_related_class_names
     base = "class Base\n  pattr_initialize [:payload, :token]\n  def go = payload\nend\n"
     child = "class Child < Base\n  def make = (@payload = 1)\nend\n"
@@ -414,8 +426,13 @@ class UnreferencedTest < Minitest::Test
         assert_equal [1, 1, 1, 0, 1], ["@seen", "@found", "@kept", "@lost", "class_name"].map { |name| found.count(name) }
         assert_equal %w[Deep Inner::Deep Last Outer Outer::Inner::Deep Outer::Top Top], modules.sort
         # The code is not read again, except for a name that was not asked for.
-        File.write(path, "class_name; class_name; other_name")
+        File.write(path, "module M\n class N; end\nend\nclass_name; class_name; other_name")
         assert_equal [1, 2], [ask.call("class_name").first.count("class_name"), ask.call("class_name", "other_name").first.count("class_name")]
+        assert_equal %w[M M::N N], ask.call("other_name").last.sort
+        { " module M\n  class N; end\n end\n class P; end" => %w[M M::N N P], "module M; end\nclass P; end" => %w[M P] }.each_with_index do |(code, names), i|
+          File.write(path, code)
+          assert_equal names, ask.call("another_name#{i}").last.sort, code
+        end
       end
     end
   end
