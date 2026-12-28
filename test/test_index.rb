@@ -743,6 +743,70 @@ class IndexTest < Minitest::Test
     assert renamable.call("@x", "@new_x", format(code, "def initialize = @x = 1\n  def set = @x = 2"))
   end
 
+  def test_what_else_a_rename_minds
+    build("module M\n  private def work = 1\n  def go = work\nend\n")
+    assert @index.renamable?(declaration("M", "work"), "new_work")
+    # A mixin that unknown code takes meets calls that nothing here answers.
+    build("module M\n  private def work = 1\n  def go = work\nend\n", "class B; def go = work; end")
+    refute @index.renamable?(declaration("M", "work"), "new_work")
+    # A class that an expression with a mixin names is not in every object, and a constant is not looked up in one.
+    build("class A\n  private def work = 1\n  def go = work\nend\n", "class B\n  include Tools.with(A)\n  def go = work\nend\n")
+    assert @index.renamable?(declaration("A", "work"), "new_work")
+    build("class A\n  LIMIT = 1\n  private_constant :LIMIT\n  def go = LIMIT\nend\n", "module N; def go = LIMIT; end\n")
+    assert_empty @index.suspects(declaration("A", "LIMIT", :singleton)).to_a
+    # The call may reach the method of either class.
+    build("class A\n  include M\n  private def work = 1\nend\nclass B\n  include M\n  private def work = 2\nend\n", "module M; def go = work; end\n")
+    assert_equal "a use in 1.rb may reach another work", @index.rename_obstacle(declaration("A", "work"), "new_work")
+    # Classes that the same extension defines may be related.
+    pair = "class A\n  private def work = 1\n  def go = work\nend\nclass B\n  private def work = 1\nend\n"
+    { %w[A] => true, %w[A B] => false }.each do |names, expected|
+      build(pair)
+      index = Declscope::Index.new(@index.instance_variable_get(:@files).values, excluded: { "ext/a.c" => names.to_set })
+      assert_equal expected, index.renamable?(index.declarations.find { |d| d.name == "work" && d.owner == "A" }, "new_work"), names.inspect
+    end
+  end
+
+  def test_places_that_may_refer_to_a_declaration
+    build("module M\n  private def work = 1\nend\n", <<~CODE, "eval 'x = other + 1'\neval 'x = work + 1'\n")
+      class B
+        def go = work
+
+        def run = [work, 1,
+                   work]
+      end
+    CODE
+    assert_equal ["1.rb:2", "1.rb:4", "1.rb:5", "2.rb:2"], @index.suspects(declaration("M", "work")).to_a
+  end
+
+  def test_the_call_that_hides_a_constant
+    code = "class A\n  X = 1\n  private_constant :X\nend\n"
+    build(code, "class A\n  public_constant :X\nend\n")
+    shown = declaration("A", "X", :singleton)
+    assert_equal [:public, nil, nil], [shown.visibility, shown.hider, @index.hiding(shown)]
+    build(code)
+    hidden = declaration("A", "X", :singleton)
+    assert_equal ["0.rb", 3], [hidden.hider, @index.hiding(hidden).start_line]
+  end
+
+  def test_where_a_variable_is_declared
+    build("class A\n  def set = @x = 0\nend\n", "class A\n  def initialize = @x = 1\nend\n", "class A\n  def initialize = @x = 2\nend\n")
+    assert_equal "1.rb", declaration("A", "@x").file.path
+  end
+
+  def test_uses_come_in_the_order_of_the_text
+    build("class A\n  private def work = 1\n  def go = [self.work, work, self.work, work]\nend\n")
+    uses = @index.uses(declaration("A", "work"))
+    assert_equal uses.map { |use| use.location.start_offset }.sort, uses.map { |use| use.location.start_offset }
+    build("class A; end\n", "class B\n  def go(a) = [a.work, a.work, a.rest]\nend\n")
+    assert_equal [2, 1, 0], %w[work rest none].map { |name| @index.calls_on_objects(name) }
+  end
+
+  def test_facts_can_be_kept_elsewhere
+    build("module A; class B::C; end; end")
+    facts = Declscope::Index::Facts.collect(@index.file("0.rb"), ->(_, raw) { "X::#{raw}" })
+    assert_equal "X::B::C", Marshal.load(Marshal.dump(facts)).modules.last.first
+  end
+
   def test_nested_lookup_and_cycle
     build <<~RUBY
       module N

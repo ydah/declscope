@@ -72,6 +72,7 @@ class WorkspaceTest < Minitest::Test
   # Of several reasons, which comes first depends on the order in which the files were read.
   def renames(index, decl)
     name = "new_#{decl.name}"
+    assert_nil index.rename_doubt(decl), "#{decl.owner} #{name}" if index.renamable?(decl, name)
     [index.renamable?(decl, name), index.rename_doubt(decl).nil?, index.rename_obstacle(decl, name).nil?, index.calls_on_objects(decl.name)]
   end
 
@@ -190,6 +191,25 @@ class WorkspaceTest < Minitest::Test
 
   # Each edit reaches a file other than the edited one without changing which uses exist there.
   REACHING_EDITS = {
+    "a symbol has the name" => [
+      { "a.rb" => "class A\n  # declscope:shared\n  private def m = 1\nend" }, { "b.rb" => "p :m" }
+    ],
+    "another class has the constant" => [
+      { "a.rb" => "class A\n  X = 1\n  private_constant :X\n  def go = X\nend" }, { "b.rb" => "class B; X = 1; end" }
+    ],
+    "another file hides the method" => [
+      { "a.rb" => "class A; def m = 1; end", "b.rb" => "class B < A; def go = m; end" }, { "c.rb" => "class A; private :m; end" }
+    ],
+    "a class with dynamic calls gets a superclass" => [
+      { "a.rb" => "class A\n  # declscope:shared\n  private def m = 1\nend", "b.rb" => "class B; def call(x) = send(x); end" },
+      { "b.rb" => "class B < A; def call(x) = send(x); end" }
+    ],
+    "a constant path starts from a class that appears" => [
+      { "a.rb" => "class Part; X = 1; private_constant :X; end", "b.rb" => "module M; def x = Part::X; end" }, { "c.rb" => "module M; class Part; end; end" }
+    ],
+    "a class has a method of the name that its instances call" => [
+      { "a.rb" => "class A\n  private_class_method def self.work = 1\n  def self.run = work\nend" }, { "b.rb" => "class A; def go = work; end" }
+    ],
     "a method that a gem hides is no longer called" => [
       { "x.gemspec" => "", "a.rb" => "class A\n  # @private\n  def go = 1\n  def run = 1\nend\n", "b.rb" => "class B; def call(a) = a.go; end\n" },
       { "b.rb" => "class B; def call(a) = a.run; end\n" }
@@ -304,6 +324,9 @@ class WorkspaceTest < Minitest::Test
           project = Declscope::Project.new(root:)
           assert_equal(*[Declscope::Analysis.new(project, **mode), analysis.before(project)].map { |found| found.diagnostics.map(&:as_json) }, "#{name} #{mode}")
         end
+        # And back.
+        edit.each_key { |path| write.call(path => files[path]) }
+        assert_equal before, outcome(workspace.analysis), name
       end
     end
   end

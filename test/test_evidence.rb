@@ -5,6 +5,7 @@ require "tmpdir"
 require "json"
 require "open3"
 require "fileutils"
+require "declscope"
 
 class EvidenceTest < Minitest::Test
   parallelize_me!
@@ -141,6 +142,66 @@ class EvidenceTest < Minitest::Test
       TEXT
       write("even.rb", "class Even; end # changed\n")
       assert_includes cli(0, "doctor"), "9 fresh project modules agree (77.8%), 1 stale\n"
+    end
+  end
+
+  # An index of the files with a record of another run, whose files were as given in changed if they changed since.
+  def index(files, modules: {}, others: {}, calls: [], changed: {})
+    Dir.mktmpdir do |dir|
+      @root = File.realpath(dir)
+      write("Gemfile", "")
+      files.each { |path, text| write(path, text) }
+      digests = files.merge(changed).to_h { |path, text| [path, Digest::SHA256.hexdigest(text)] }
+      modules = modules.transform_values { |data| { "ancestors" => [], "singleton" => [], "methods" => {} }.merge(data) }
+      evidence = Declscope::Evidence.new({ "files" => digests, "modules" => modules, "others" => others }, { "files" => digests, "calls" => calls })
+      sources = Declscope::Project.new(root: @root).sources
+      Declscope::Index.new(sources, evidence: evidence.bind(sources))
+    end
+  end
+
+  def test_methods_that_only_the_run_had
+    text = "class Odd\n  build :one\nend\n"
+    methods = { "instance one" => ["private", "odd.rb", 2], "instance a b" => ["public", "odd.rb", 2], "instance initialize" => ["private", "odd.rb", 2],
+                "instance strange" => ["public", nil, nil], "instance far" => ["public", "lost.rb", 1] }
+    files = { "odd.rb" => text, "build.rb" => "class Build; end\n" }
+    record = { modules: { "Odd" => { "ancestors" => %w[Odd Object], "methods" => methods } } }
+    found = index(files, **record)
+    assert_empty found.module_files.keys - %w[Odd Build]
+    assert_equal ["a b", "one"], found.declarations_in("odd.rb").select { |d| d.kind == :method }.map(&:name).sort
+    one = found.declarations_in("odd.rb").find { |d| d.name == "one" }
+    assert_equal ["build :one", 2, 2], [one.location.slice(text), one.location.start_line, one.location.start_column]
+    # A method comes from a file that changed since, or the class is gone.
+    record[:modules]["Odd"]["methods"]["instance two"] = ["private", "build.rb", 1]
+    assert_equal ["Odd"], index(files, **record, changed: { "build.rb" => "" }).declarations_in("odd.rb").map(&:name)
+    gone = index({ "a.rb" => "class A; end\n" }, modules: { "Gone" => { "ancestors" => %w[Gone Object] } })
+    assert_equal ["A"], gone.modules
+  end
+
+  def test_names_that_a_library_defines
+    record = { modules: { "Odd" => { "methods" => {}, "ancestors" => %w[Odd Low], "singleton" => [%w[Odd singleton], %w[High instance]] },
+                          "Low" => { "methods" => { "instance a b" => ["public", nil, nil], "singleton low" => ["public", nil, nil] } } },
+               others: { "High" => %w[high] } }
+    evidence = Declscope::Evidence.new(record.transform_keys(&:to_s), nil)
+    assert_equal ["a b", "high", "low"], evidence.defined_names("Odd").sort
+  end
+
+  def test_calls_from_files_that_changed_or_went
+    files = { "a.rb" => "class A\n  private def work = 1\nend\n", "b.rb" => "A.new.go\n\nclass B\n  def run = 1\nend\n", "c.rb" => "1\n" }
+    calls = %w[b.rb c.rb d.rb].map { |path| [path, 1, "A", "work", "instance"] }
+    found = index(files, calls:, changed: { "c.rb" => "2\n" })
+    uses = found.uses(found.declarations_in("a.rb").find { |d| d.name == "work" })
+    # The call is above the class, not in the method that comes later.
+    assert_equal [["b.rb", "Object"]], uses.map { |use| [use.file.path, use.owner] }
+  end
+
+  def test_fixes_are_checked_with_the_evidence
+    Dir.mktmpdir do |dir|
+      @root = File.realpath(dir)
+      { "Gemfile" => "", "a.rb" => "class A\n  private def work = 1\nend\n", "b.rb" => "class B < A; def go = work; end\n" }.each { |path, text| write(path, text) }
+      project = Declscope::Project.new(root: @root)
+      analysis = Declscope::Analysis.new(project, evidence: Declscope::Evidence.new(nil, { "files" => {}, "calls" => [] }).bind(project.sources))
+      analysis.verify
+      assert_equal ["  # declscope:shared(descendants)\n"], analysis.diagnostics.flat_map(&:edits).map(&:text)
     end
   end
 

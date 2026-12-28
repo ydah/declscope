@@ -21,7 +21,6 @@ module Declscope
   UseSite = Struct.new(:kind, :owner, :name, :level, :file, :location, :via, :evidence) do
     include Site
     def static? = evidence.include?("static")
-    def from_test = file.test?
   end
 
   STATIC = ["static"].freeze
@@ -306,7 +305,7 @@ module Declscope
       files = [decl, *uses(decl)].to_set(&:file).merge(visibility_sites(decl).map(&:first))
       return "an attribute or assignment ties it to #{partner(decl) || "another name"}" if tied?(decl, old)
 
-      holder = (related + related.map { |owner, _| [owner, :constant] }).find { |other| @definitions.dig(other, new_name) }
+      holder = related.find { |other| @definitions.dig(other, new_name) }
       holder ||= @holders[new_name]&.first if decl.kind == :constant
       return "#{holder.first.empty? ? "the top level" : holder.first} already has #{new_name}" if holder
 
@@ -368,20 +367,13 @@ module Declscope
       return @strays if @strays
 
       @lost, @adrift = Set.new, Set.new
-      taken = @definitions.select { |(owner, _), _| loose?(owner) }
-                          .flat_map { |_, own| own.each_value.select { |decl| decl.visibility == :private } }.to_set(&:name)
       @strays = @files.each_value.with_object(Set.new) do |file, names|
         file.facts.references.each do |ref|
           next unless @holders.key?(ref.base)
-
-          loose = loose?(ref.owner)
-          # Few uses can be stray, and resolving all of them takes long.
-          next unless taken.include?(ref.base) || ref.kind == :ivar ||
-                      (ref.kind == :method && (loose || ref.via == :block || ref.level == :singleton))
           next unless @resolver.resolve(ref).empty?
 
           @lost << ref.base
-          @adrift << ref.base if loose
+          @adrift << ref.base if loose?(ref.owner)
           names << ref.base if stray?(ref)
         end
       end
@@ -504,7 +496,6 @@ module Declscope
       @evidence = evidence
       @files = sources.to_h { |file| [file.path, file] }
       @identities = @files.transform_values(&:identity)
-      @blocked = @ties = @reserved = @variables = @strays = @lost = @scattered = @declarations = @constant_names = nil
       @loose = {}
       @definitions = {}
       # The [owner, level] of every declaration with a name.
@@ -799,7 +790,6 @@ module Declscope
     # T1 wins for visibility, and adds methods only the runtime shows, such as define_method in a loop.
     def apply_runtime
       @runtime.each do |owner, data|
-        @modules[owner] ||= :module
         data.fetch("methods").each do |key, (visibility, path, line)|
           level, name = key.split(" ", 2)
           level = LEVELS.fetch(level)

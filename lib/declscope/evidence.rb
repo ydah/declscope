@@ -58,7 +58,9 @@ module Declscope
 
       modules = snapshot.fetch("modules")
       unchanged = modules.select do |name, data|
-        files = module_files.fetch(name, []) + data.fetch("methods").values.filter_map { |m| m[1] }
+        next unless module_files.key?(name)
+
+        files = module_files[name] + data.fetch("methods").values.filter_map { |m| m[1] }
         files.uniq.all? { |path| fresh_file?(snapshot, path) }
       end
       unchanged.select do |_, data|
