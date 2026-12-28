@@ -110,6 +110,7 @@ module Declscope
       @macro_cache = {}
       @derivations = @packs.flat_map(&:derivations)
       @derived = {}
+      @plain = {}
     end
 
     def hook?(name) = @hooks.include?(name)
@@ -117,6 +118,12 @@ module Declscope
     def evaluates?(name) = @evaluators.include?(name)
     def ancestry(name) = @ancestry.fetch(name, [])
     def reflection(name) = @reflections[name]
+
+    # Whether no pack says anything about a call of the name, and the block neither. Most names are plain.
+    def plain?(name)
+      @plain.fetch(name) { @plain[name] = yield && !(rebind?(name) || evaluates?(name) || reflection(name) || derived(name).any?) }
+    end
+
     def digest = Digest::SHA256.hexdigest(@packs.map(&:digest).join)
 
     # How self behaves inside the block passed to name, called on receiver (a constant path or nil).

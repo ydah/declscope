@@ -108,7 +108,7 @@ module Declscope
       def reserve(name) = @reserved << -name.to_s
       def possible_use(name) = @possible << -name
       # A call on some object, which reaches no private method.
-      def call_on_object(name) = @called[-name] += 1
+      def call_on_object(name) = @called[name.name] += 1
       def dynamic_use(owner, kind) = @dynamic << [owner, kind]
       def block_rename(owner, name) = @blocked << [owner, -name]
 

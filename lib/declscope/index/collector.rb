@@ -17,6 +17,10 @@ module Declscope
       HOOKS = %i[included extended prepended].freeze
       # Methods that take code as a string.
       EVALS = %i[eval class_eval module_eval instance_eval].freeze
+      SENDS = %i[send public_send].freeze
+      # Calls that do more than reach a method, besides those of packs.
+      SPECIAL = [*ATTRS, *MIXINS, *EVALS, *SENDS, :instance_variables].to_set.freeze
+      ACCESSORS = %w[attr _accessor _reader _writer _internal assigns].freeze
       # What a declaration may be called. Most strings are prose, which a large project has too much of to keep.
       NAME = /\A(?:@{0,2}(?:[a-zA-Z_]|[^\x00-\x7F])(?:\w|[^\x00-\x7F])*[!?=]?|[^\w\s]{1,3})\z/
       # A name in a string whose text may be code: :name, .name, #name, @name or Name::Name.
@@ -130,23 +134,26 @@ module Declscope
 
       def visit_call_node(node)
         args = node.arguments&.arguments || []
+        plain = @packs.plain?(node.name) { !SPECIAL.include?(node.name) && !node.name.end_with?(*ACCESSORS) }
         case node.receiver
         when nil, Prism::SelfNode
           return if !@method && !@block && class_macro(node, args)
 
-          scatter(args) if MIXINS.include?(node.name)
-          args = local_call(node, args)
+          scatter(args) if !plain && MIXINS.include?(node.name)
+          args = local_call(node, args, plain)
         else
-          return if base_body(node)
+          return if !plain && base_body(node)
           return if singleton_class?(node.receiver) && dup.singleton_macro(node, args)
 
-          mixins_into(node, args)
+          mixins_into(node, args) unless plain
           visit(node.receiver)
-          @facts.call_on_object(node.name.to_s)
-          @facts.dynamic_use(@owner, :all) if @packs.rebind?(node.name) && !args.empty?
+          @facts.call_on_object(node.name)
+          @facts.dynamic_use(@owner, :all) if !plain && @packs.rebind?(node.name) && !args.empty?
         end
-        accessor_variables(node, args)
-        evaluated_names(args.first) if EVALS.include?(node.name)
+        unless plain
+          accessor_variables(node, args)
+          evaluated_names(args.first) if EVALS.include?(node.name)
+        end
         args.each { |argument| visit(argument) }
         handle_block(node) if node.block
       end
@@ -174,8 +181,8 @@ module Declscope
           use(:method, node.read_name, node.message_loc)
           use(:method, node.write_name, node.message_loc)
         else
-          @facts.call_on_object(node.read_name.to_s)
-          @facts.call_on_object(node.write_name.to_s)
+          @facts.call_on_object(node.read_name)
+          @facts.call_on_object(node.write_name)
           visit(node.receiver)
         end
         visit(node.value)
@@ -188,7 +195,7 @@ module Declscope
         if node.receiver.is_a?(Prism::SelfNode)
           use(:method, node.name, node.message_loc)
         else
-          @facts.call_on_object(node.name.to_s)
+          @facts.call_on_object(node.name)
           visit(node.receiver)
         end
       end
@@ -450,15 +457,17 @@ module Declscope
       # Whether the variable is one of the module that takes the mixin, which its ClassMethods may read.
       def includers?(kind, level) = @included && kind == :ivar && level == :singleton
 
-      def local_call(node, args)
+      def local_call(node, args, plain)
         via = if @included then :included
               elsif @bound then :block
               elsif node.receiver then :self
               end
         use(:method, node.name, node.message_loc || node.location, @level, via)
-        @packs.derived(node.name).each { |name| @facts.possible_use(name) }
         # A macro of the project or a gem may tie a variable to a name, as in option :user.
         symbols(args) { |name| @facts.block_rename(@owner, "@#{name.delete("!?")}") } unless @method || @block
+        return args if plain
+
+        @packs.derived(node.name).each { |name| @facts.possible_use(name) }
         # attr_reader name in a block that receives each name, for one.
         @facts.dynamic_use(@owner, :ivar) if node.name == :instance_variables || ATTRS.include?(node.name)
         reflective_use(node, args)
@@ -507,7 +516,7 @@ module Declscope
       # In def self.included(base), base.include Mixin goes to each includer.
       def mixins_into(node, args)
         kind = node.name
-        if %i[send public_send].include?(kind) && args.first.is_a?(Prism::SymbolNode)
+        if SENDS.include?(kind) && args.first.is_a?(Prism::SymbolNode)
           kind, args = args.first.unescaped.to_sym, args.drop(1)
         end
         return unless MIXINS.include?(kind)
@@ -557,8 +566,8 @@ module Declscope
       # In tests of Rails controllers, assigns(:name) reads @name.
       def accessor_variables(node, args)
         macro = node.name
-        macro = args.first.unescaped if %i[send public_send].include?(macro) && args.first.is_a?(Prism::SymbolNode)
-        return unless macro.end_with?("attr", "_accessor", "_reader", "_writer", "_internal", "assigns")
+        macro = args.first.unescaped if SENDS.include?(macro) && args.first.is_a?(Prism::SymbolNode)
+        return unless macro.end_with?(*ACCESSORS)
 
         names = args.grep(Prism::SymbolNode).map(&:unescaped)
         names.product(%w[@ @@ @_]) { |name, sigil| @facts.possible_use("#{sigil}#{name}") }
