@@ -142,7 +142,7 @@ class WorkspaceTest < Minitest::Test
       File.write(File.join(root, "a.rb"), "class A\n  # declscope:shared(b)\n  private def one = 1\nend\n")
       workspace = Declscope::Workspace.new(root:)
       use = "class B < A\n  def run = one\nend\n"
-      states = [use, "#{use}def (", nil, "# DO NOT EDIT\n#{use}", nil, "#{use}def (", use]
+      states = [use, "#{use}def (", nil, "# DO NOT EDIT\n#{use}", nil, "# DO NOT EDIT\n", nil, "#{use}def (", use]
       found = states.map do |text|
         text ? File.write(File.join(root, "b.rb"), text) : File.delete(File.join(root, "b.rb"))
         workspace.analysis(allow_errors: :file).diagnostics.map(&:message)
@@ -384,6 +384,40 @@ class WorkspaceTest < Minitest::Test
       end
       found = Declscope::Workspace.new(root:).analysis.diagnostics
       assert_equal [["a/a.rb", 1, 1, "filter"], ["b.rb", 2, 15, "boundary"]], found.map { |d| [d.path, d.line, d.column, d.rule] }
+    end
+  end
+
+  def test_analyses_of_other_kinds_start_afresh
+    Dir.mktmpdir do |dir|
+      root = File.realpath(dir)
+      files = { ".declscope.yaml" => "rules: {naming: {qualify: always, fix: true}}\n", ".declscope-baseline.yaml" => %(packages: { ".": { boundary: { a: ["A#work"] } } }\n),
+                "a.rb" => "class A\n  private def work = 1\n  # declscope:shared\n  private def rest = work\n  private def lone = 1\n  private def far = 1\n  def seen = 1\n  def show = seen\nend\n",
+                "c.rb" => "class B < A\n  private def run = [work, rest, show, far]\n  def open = run\nend\n" }
+      files.each { |name, text| File.write(File.join(root, name), text) }
+      workspace = Declscope::Workspace.new(root:)
+      kinds = [{}, { dead: true }, { shrink: true }, { shrink: :only }, { baseline: false }, { fixes: true }, { fixes: false }]
+      found = kinds.map do |options|
+        workspace.analysis
+        outcome(workspace.analyze(workspace.project, **options)).tap { |own| assert_equal outcome(Declscope::Analysis.new(workspace.project, fixes: :directives, **options)), own, options.to_s }
+      end
+      assert_equal kinds.size, found.uniq.size
+    end
+  end
+
+  def test_what_becomes_unused_with_what_uses_it
+    Dir.mktmpdir do |dir|
+      root = File.realpath(dir)
+      write = ->(name, text) { File.write(File.join(root, name), text) }
+      write.call("a.rb", "class A\n  private def ripen_quince = peel_quince\nend\n")
+      write.call("b.rb", "class A\n  private def peel_quince = 1\nend\n")
+      write.call("c.rb", "class A\n  def run = ripen_quince\nend\n")
+      workspace = Declscope::Workspace.new(root:)
+      analysis = Declscope::Analysis.new(workspace.project, dead: true)
+      dead = -> { analysis.diagnostics.select { |d| d.rule == "unreferenced" }.map(&:path) }
+      assert_empty dead.call
+      write.call("c.rb", "class A\n  def run = 1\nend\n")
+      analysis = analysis.update(workspace.project)
+      assert_equal %w[a.rb b.rb], dead.call
     end
   end
 

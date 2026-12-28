@@ -22,7 +22,10 @@ class QueryTest < Minitest::Test
 
   def query(files = FILES)
     Dir.mktmpdir do |root|
-      files.each { |path, text| File.write(File.join(root, path), text) }
+      files.each do |path, text|
+        FileUtils.mkdir_p(File.dirname(File.join(root, path)))
+        File.write(File.join(root, path), text)
+      end
       yield Declscope::Query.new(Declscope::Analysis.new(Declscope::Project.new(root:)))
     end
   end
@@ -119,6 +122,18 @@ class QueryTest < Minitest::Test
           (none)
       TEXT
       assert_equal "no.rb is not a source of this project", assert_raises(ArgumentError) { q.contract("no.rb") }.message
+    end
+  end
+
+  def test_a_namespace_of_another_directory
+    query("a.rb" => "class A\n  private def work = 1\nend\n", "sub/a.rb" => "class A\n  def go = work\nend\n", "sub/b.rb" => "class A\n  def on = work\nend\n") do |q|
+      assert_equal ["b", "sub/a"], q.contract("a.rb")[:declarations].first[:usedBy]
+    end
+  end
+
+  def test_a_class_of_ruby_that_inherits_from_another
+    query("io.rb" => "class IO\n  private def work = 1\nend\n", "file.rb" => "class File\n  def go = work\nend\n") do |q|
+      assert_equal ["file"], q.contract("io.rb")[:declarations].first[:usedBy]
     end
   end
 

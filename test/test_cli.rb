@@ -550,6 +550,12 @@ class CLITest < Minitest::Test
     write("a.rb", "class A\n  def go = 1\n  private def work = 1\nend\n")
     write("b.rb", "class B < A; def run = [work]; end\n")
     assert_match(/\A::error file=a\.rb,line=3,/, cli(3, "--since", "HEAD", "--format", "github"))
+    # What comes one line later is as it was.
+    write("a.rb", "class A\n  def go = 1\n\n  # Works.\n  private def work = 1\nend\n")
+    git.call("add", ".")
+    git.call("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "blank")
+    write("a.rb", "class A\n  def go = 1\n  # Works.\n  private def work = 1\nend\n")
+    assert_empty cli(0, "--since", "HEAD")
   end
 
   def test_since_reads_no_source_if_none_changed

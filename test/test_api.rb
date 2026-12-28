@@ -38,6 +38,15 @@ class ApiTest < Minitest::Test
     end
   end
 
+  def test_edits_that_would_cause_another_finding_are_left_out
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "a.rb"), "# declscope:shared\nclass A\n  # declscope:shared\n  private def work = 1\nend\n")
+      File.write(File.join(dir, "b.rb"), "class B < A; def run = work; end\n")
+      found = Declscope.analyze(root: File.realpath(dir)).findings.values.flatten
+      assert_equal [["unused", 1, nil], ["unused", 3, nil]], found.map { |finding| [finding.rule, finding.line, finding.edit] }
+    end
+  end
+
   def test_rename_is_not_exposed_as_a_local_edit
     root = File.expand_path("fixtures/src/rename", __dir__)
     findings = Declscope.analyze(root:).findings.values.flatten

@@ -81,6 +81,13 @@ class DeadTest < Minitest::Test
     end
   end
 
+  def test_a_use_at_the_same_place_of_another_file
+    own = "class A\n  private def ripen_quince = 1\nend\n"
+    use = "class B < A; def run = ripen_quince; end\n"
+    assert_includes own.index("private")..own.index("1"), use.index("ripen_quince")
+    assert_empty dead("a.rb" => own, "b.rb" => use).first
+  end
+
   def test_a_multiple_assignment_calls_a_writer
     found, = dead("widget.rb" => <<~CODE)
       class Widget

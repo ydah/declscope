@@ -39,6 +39,11 @@ class MCPTest < Minitest::Test
       assert_equal [false, "# declscope:shared(descendants, c)"], can.values_at("allowed", "directive")
       assert_equal "# declscope:shared(descendants, new)", call.call("can_use", { path: "a.rb", line: 2, from: "new.rb" })["directive"]
       assert_equal "# declscope:shared(descendants, further/new)", call.call("can_use", { path: "a.rb", line: 2, from: "further/new.rb" })["directive"]
+      # A file that exists but is generated is no source, whatever would be in it.
+      File.write(File.join(root, "made.rb"), "# DO NOT EDIT\n")
+      made = client.call_tool(name: "can_use", arguments: { path: "a.rb", line: 2, from: "made.rb" })["result"]
+      assert_equal [true, "made.rb is not a source of this project"], [made["isError"], made.dig("content", 0, "text")]
+      File.delete(File.join(root, "made.rb"))
       [{}, { line: 2 }, { path: "a.rb" }].each do |arguments|
         assert_equal "give a path and line, or a declaration", client.call_tool(name: "scope_of", arguments:).dig("result", "content", 0, "text")
       end
