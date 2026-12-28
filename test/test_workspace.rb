@@ -554,6 +554,52 @@ class ServerTest < Minitest::Test
     assert_equal [1, "declscope: server needs Unix sockets, which this Ruby does not have\n"], [status.exitstatus, err]
   end
 
+  def test_what_a_server_answers
+    Dir.mktmpdir do |dir|
+      root = File.realpath(dir)
+      { "Gemfile" => "", "a.rb" => "class A\n  private def work = 1\nend\n", "b.rb" => "class B < A; def run = work; end\n" }
+        .each { |path, text| File.write(File.join(root, path), text) }
+      server = Declscope::Server.new(root)
+      ask = ->(method, **params) { server.handle(JSON.generate(jsonrpc: "2.0", id: 7, method:, params:)) }
+      error = ->(id, code, message) { { jsonrpc: "2.0", id:, error: { code:, message: } } }
+      assert_equal error.call(7, -32_000, "this server runs #{Declscope::VERSION}"), ask.call("lsp", version: "0.0.1")
+      assert_equal error.call(7, -32_601, "unknown method"), ask.call("nope")
+      assert_equal({ jsonrpc: "2.0", id: 7, result: {} }, ask.call("lsp", version: Declscope::VERSION))
+      ["{", '{"id": 7, "method": "lsp"}'].each { |line| assert_equal [nil, -32_700], server.handle(line).then { |answer| [answer[:id], answer.dig(:error, :code)] } }
+      assert_equal({ error: "no declaration or use at a.rb:9" }, ask.call("answer", root:, name: "scope_of", arguments: { path: "a.rb", line: 9 })[:result])
+      assert_equal 1, ask.call("answer", root:, name: "check", arguments: { files: ["a.rb"] }).dig(:result, :data, :findings).size
+      printed = capture_io do
+        found = ask.call("run", argv: ["a.rb", "--format", "github"], cwd: root)[:result]
+        assert_equal [3, "", 1], [found[:status], found[:stderr], found[:stdout].lines.size]
+        assert_equal [2, "", true], ask.call("run", argv: ["none.rb"], cwd: root)[:result].then { |failed| [failed[:status], failed[:stdout], failed[:stderr].start_with?("declscope: no such")] }
+        puts "after"
+      end
+      assert_equal ["after\n", ""], printed
+    end
+  end
+
+  def test_the_socket_is_for_its_user_alone_and_replaces_one_left_behind
+    Dir.mktmpdir(nil, "/tmp") do |dir|
+      root, before = File.realpath(dir), ENV.fetch("TMPDIR", nil)
+      ENV["TMPDIR"] = root
+      path = Declscope::Client.socket_path(root)
+      2.times do
+        ready = Queue.new
+        thread = Thread.new { Declscope::Server.new(root).serve(ready: ->(at) { ready << at }) }
+        assert_equal path, ready.pop
+        assert_equal [0o700, 0o600], [File.dirname(path), path].map { |at| File.stat(at).mode & 0o777 }
+        assert_match(/already runs/, assert_raises(Declscope::Error) { Declscope::Server.new(root).serve }.message)
+        assert_equal({}, UNIXSocket.open(path) { |socket| socket.puts('{"id":1,"method":"lsp","params":{}}'); JSON.parse(socket.gets)["result"] })
+        thread.kill.join
+        refute File.exist?(path)
+        # As a server does that was killed.
+        UNIXServer.new(path).close
+      end
+    ensure
+      ENV["TMPDIR"] = before
+    end
+  end
+
   def test_only_a_server_of_the_same_user_is_asked
     Dir.mktmpdir do |root|
       path = Declscope::Client.socket_path(root)
