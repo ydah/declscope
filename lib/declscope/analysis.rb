@@ -358,15 +358,19 @@ module Declscope
       check_qualify(site)
     end
 
+    # How calls without an object are written. A private method answers them.
+    PLAIN = [nil, :block].freeze
+
     def check_overpublic(site)
       decl = site.decl
       return unless decl.kind == :method && decl.visibility == :public
-      return unless site.uses.all? { |use| [nil, :block].include?(use.via) && use.owner == decl.owner }
+      return unless site.uses.all? { |use| PLAIN.include?(use.via) && use.owner == decl.owner }
       # Without any caller in sight, a framework is the likely one.
       return if @index.uncertain?(decl) || site.idle? || !internal?(site.file)
       # A library that has the overridden method may call it too.
       return if @index.overrides_unseen?(decl)
-      return if nested?(decl)
+      # So may the module that has it, with public_send.
+      return if nested?(decl) || @index.inherited_uses(decl).any? { |use| !PLAIN.include?(use.via) }
 
       report(site, OVERPUBLIC, "#{site.label} has no visible callers outside its owner; consider making it private#{hint(decl)}")
     end

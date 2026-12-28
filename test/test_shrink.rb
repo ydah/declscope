@@ -130,6 +130,17 @@ class ShrinkTest < Minitest::Test
     end
   end
 
+  def test_an_override_that_the_module_above_calls_with_public_send
+    Dir.mktmpdir do |dir|
+      { "public_send(:step)" => 0, "step" => 3 }.each do |call, status|
+        above = "module Steps\n  def step = 0\n  def run = #{call}\nend\n"
+        File.write(File.join(dir, "item.rb"), "#{above}class Item\n  include Steps\n  def step = 1\n  def go = step\nend\nItem.new.run\nItem.new.go\n")
+        out, _, result = Open3.capture3(RbConfig.ruby, EXE, "shrink", chdir: dir)
+        assert_equal status, result.exitstatus, out
+      end
+    end
+  end
+
   def test_internal_calls_and_merge_without_shrink
     Dir.mktmpdir do |dir|
       File.write(File.join(dir, "a.rb"), <<~CODE)
