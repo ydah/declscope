@@ -7,6 +7,8 @@ require "open3"
 require "fileutils"
 
 class EvidenceTest < Minitest::Test
+  parallelize_me!
+
   EXE = File.expand_path("../exe/declscope", __dir__)
   LIB = File.expand_path("../lib", __dir__)
 

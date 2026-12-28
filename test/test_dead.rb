@@ -4,6 +4,8 @@ require "open3"
 require "json"
 
 class DeadTest < Minitest::Test
+  parallelize_me!
+
   EXE = File.expand_path("../exe/declscope", __dir__)
 
   def dead(files)

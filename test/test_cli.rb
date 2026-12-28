@@ -5,6 +5,8 @@ require "json"
 require "declscope/workspace"
 
 class CLITest < Minitest::Test
+  parallelize_me!
+
   EXE = File.expand_path("../exe/declscope", __dir__)
 
   def cli(status, *args)
