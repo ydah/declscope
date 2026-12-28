@@ -220,7 +220,7 @@ module Declscope
       queue, seen = [owner], Set[owner]
       while (name = queue.shift)
         candidate = "#{name}::#{raw}"
-        return candidate if name != owner && candidate != except && @modules.key?(candidate)
+        return candidate if candidate != except && @modules.key?(candidate)
 
         parent, includes, prepends = @links.of([name, :instance])
         above = [*prepends&.reverse, *includes&.reverse, *([parent] if parent)].map(&:first)

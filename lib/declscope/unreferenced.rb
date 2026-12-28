@@ -138,7 +138,6 @@ module Declscope
     def initialize(analysis)
       @index = analysis.index
       @root = analysis.project.root
-      @unknown = []
       @ran = (analysis.evidence&.calls || []).group_by(&:first)
       found = unmentioned(closed(analysis.sites.select { |site| candidate?(site.decl) && !ran?(site.decl) }), analysis.sources)
       @sites = closed(unexpected(found)).to_set.compare_by_identity

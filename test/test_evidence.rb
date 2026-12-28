@@ -513,19 +513,21 @@ class EvidenceTest < Minitest::Test
         Behind.prepend(Front)
         Behind.new.hid
         Early.new.send(:soon)
+        eval("Early.new.send(:soon)", binding, File.join(__dir__, "view.erb"), 5)
       CODE
       write("early.rb", "class Early\n  private def soon = 1\nend\n")
       script = 'require "declscope/trace"; require "./early"; start = -> { Declscope::Trace.start(output: "log/trace") }; start.call; ' \
                'require "../far"; require "./worker"; load "./caller.rb"; start.call; Declscope::Trace.stop; Declscope::Trace.stop; load "./later.rb"; ' \
                'Declscope::Trace.start(output: "log/again"); load "./later.rb"; Declscope::Trace.stop; puts Process.pid'
+      write("view.erb", "")
       write("later.rb", "Worker.new.send(:secret)\n")
       out, err, status = Open3.capture3(RbConfig.ruby, "-I", LIB, "-e", script, chdir: @root)
       assert status.success? && err.empty?, err
       assert_equal ["trace-#{out.strip}.json"], Dir.children(File.join(@root, "log/trace"))
       record = JSON.parse(File.read(File.join(@root, "log/trace/trace-#{out.strip}.json")))
-      assert_equal({ "version" => 1, "files" => { "caller.rb" => Digest::SHA256.file(File.join(@root, "caller.rb")).hexdigest },
+      assert_equal({ "version" => 1, "files" => %w[caller.rb view.erb].to_h { |path| [path, Digest::SHA256.file(File.join(@root, path)).hexdigest] },
                      "calls" => [["caller.rb", 3, "Worker", "secret", "instance"], ["caller.rb", 6, "Worker", "make", "singleton"], ["caller.rb", 7, "Worker", "build", "singleton"],
-                                 ["caller.rb", 11, "Behind", "hid", "instance"], ["caller.rb", 14, "Early", "soon", "instance"]] }, record)
+                                 ["caller.rb", 11, "Behind", "hid", "instance"], ["caller.rb", 14, "Early", "soon", "instance"], ["view.erb", 5, "Early", "soon", "instance"]] }, record)
       again = JSON.parse(File.read(File.join(@root, "log/again/trace-#{out.strip}.json")))
       assert_equal [["later.rb", 1, "Worker", "secret", "instance"]], again["calls"]
     end

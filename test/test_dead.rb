@@ -312,6 +312,11 @@ class DeadTest < Minitest::Test
     assert_equal ["method A#odd_lost"], found
   end
 
+  def test_a_method_that_calls_super
+    found, = dead("a.rb" => "class A\n  private def odd_over = super\n  private def odd_plain = 1\nend\n")
+    assert_equal ["method A#odd_plain"], found
+  end
+
   def test_a_superclass_that_only_running_tells
     found, err = dead("a.rb" => "class A < pick(:base)\n  private def odd_unused = 1\nend\n")
     assert_equal [[], true], [found, err.include?("left out 1 declaration")]
@@ -429,7 +434,8 @@ class UnreferencedTest < Minitest::Test
         File.write(path, "module M\n class N; end\nend\nclass_name; class_name; other_name")
         assert_equal [1, 2], [ask.call("class_name").first.count("class_name"), ask.call("class_name", "other_name").first.count("class_name")]
         assert_equal %w[M M::N N], ask.call("other_name").last.sort
-        { " module M\n  class N; end\n end\n class P; end" => %w[M M::N N P], "module M; end\nclass P; end" => %w[M P] }.each_with_index do |(code, names), i|
+        { " module M\n  class N; end\n end\n class P; end" => %w[M M::N N P], "module M; end\nclass P; end" => %w[M P],
+          "#class Quoted\nmodule M\n class N; end\nend" => %w[M M::N N] }.each_with_index do |(code, names), i|
           File.write(path, code)
           assert_equal names, ask.call("another_name#{i}").last.sort, code
         end

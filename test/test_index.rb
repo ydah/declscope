@@ -1095,6 +1095,81 @@ class ResolverTest < Minitest::Test
     [parts.compact.transform_values(&:first), [*parts.compact.values.flat_map(&:last), *object]]
   end
 
+  # What code finds, by the plain rules: a variable belongs to the farthest module, unless one is
+  # prepended to it, and a method to the nearest.
+  def plain(resolver, definitions, site)
+    has = ->(key) { definitions.key?(key) }
+    look = lambda do |key|
+      chain = resolver.chain(key)
+      next (chain.index([site.owner, site.level])&.then { |at| chain.drop(at + 1).find(&has) }) if site.via == :super
+      next chain.find(&has) if site.kind == :method
+
+      found = chain.reverse_each.find(&has) or next
+      own = resolver.chain(found)
+      own.first(own.index(found)).reverse_each.find(&has) || found
+    end
+    key = [site.owner, site.level]
+    from = site.via == :included ? resolver.children([site.owner, :instance]).map { |name, _| [name, :singleton] } : resolver.children(key)
+    found = ([look.(key)] if site.via != :included && look.(key)) || from.filter_map(&look).uniq
+    found = [[site.owner, :singleton], *resolver.children([site.owner, :singleton])].filter_map(&look).uniq if found.empty? && site.via == :block
+    found = [["Object", :instance]].select(&has) if found.empty? && site.kind == :method && site.via != :super
+    found.to_set { |holder| definitions[holder]["m"] }
+  end
+
+  def test_what_code_finds
+    (1..150).each do |seed|
+      rng = Random.new(seed)
+      share = rng.rand(1..6)
+      definitions = KEYS.select { rng.rand(6) < share }.shuffle(random: rng).to_h { |key| [key, { "m" => key.join(" ") }] }
+      modules, edges = shape(NAMES.to_h { |name| [name, pick(rng, name)] }, nil)
+      definitions.select! { |(owner, _), _| owner == "Object" || modules.key?(owner) }
+      resolver = Declscope::Resolver.new(modules, edges, definitions, { "m" => definitions.keys }.reject { |_, keys| keys.empty? })
+      modules.keys.product(%i[instance singleton], %i[method ivar], %i[call super included block]).each do |owner, level, kind, via|
+        next if kind == :ivar && via != :call
+
+        site = Site.new(owner, level, "m", kind, via, [])
+        assert_equal plain(resolver, definitions, site), resolver.resolve(site).to_set, "seed #{seed} #{site.to_a}"
+      end
+      modules.keys.permutation(2) do |owner, holder|
+        above = %i[instance singleton].any? { |level| resolver.chain([owner, level]).any? { |name, _| name == holder } }
+        assert_equal above, resolver.relation(owner, holder) == :descendant, "seed #{seed} #{owner} #{holder}" if above || modules[owner] == :class
+      end
+    end
+  end
+
+  # What a constant path in an edge means: the modules, the edges, a key and its chain.
+  PATHS = {
+    "a class around the code before what it inherits" => [%w[Kid Base Kid::M Base::M], [["Kid", :superclass, "Base", []], ["Kid::In", :include, "M", ["Kid"]]], "Kid::In", %w[Kid::In Kid::M]],
+    "what the class around the code inherits" => [%w[Kid Base Base::M M], [["Kid", :superclass, "Base", []], ["Kid::In", :include, "M", ["Kid"]]], "Kid::In", %w[Kid::In Base::M]],
+    "a superclass of the same name" => [%w[Kid Base Base::M M], [["Kid", :superclass, "Base", []], ["Base::M", :superclass, "M", ["Kid"]]], "Base::M", %w[Base::M M]],
+    "a superclass of the same name in an ancestor" => [%w[Kid Base Base::M Kid::M], [["Kid", :superclass, "Base", []], ["Kid::M", :superclass, "M", ["Kid"]]], "Kid::M", %w[Kid::M Base::M]]
+  }.freeze
+
+  def test_what_a_constant_path_means
+    PATHS.each do |name, (modules, edges, owner, chain)|
+      resolver = Declscope::Resolver.new([*modules, owner].to_h { |mod| [mod, :class] }, edges, {}, {})
+      assert_equal chain, resolver.chain([owner, :instance]).map(&:first), name
+    end
+  end
+
+  def test_what_is_unknown
+    [["A", :include, "Gone", nil], ["A", :include, "Gone", ["A"]]].zip([[], ["Gone"]]) do |edge, unknown|
+      assert_equal unknown, Declscope::Resolver.new({ "A" => :class }, [edge], {}, {}).unknown(Site.new("A", :instance, "m", :method))
+    end
+  end
+
+  def test_constants
+    edges = [["Kid", :superclass, "Base", []], ["Kid", :extend, "Ext", []]]
+    names = %w[Kid Base Out Ext Out::Pre Base::Pre]
+    definitions = { ["Out::Pre", :constant] => { "X" => :out }, ["Base::Pre", :constant] => { "X" => :base }, ["Ext", :constant] => { "E" => :ext }, ["", :constant] => { "T" => :top } }
+    holders = { "X" => [["Out::Pre", :constant], ["Base::Pre", :constant]], "E" => [["Ext", :constant]], "T" => [["", :constant]] }
+    resolver = Declscope::Resolver.new(names.to_h { |name| [name, :class] }, edges, definitions, holders)
+    { ["Pre::X", %w[Kid Out], :instance] => [:out], ["Pre::X", %w[Kid], :instance] => [:base], ["Out::T", %w[Kid], :instance] => [], ["T", %w[Kid], :instance] => [:top],
+      ["E", %w[Kid], :singleton] => [:ext], ["E", %w[Kid], :instance] => [], ["E", [], :singleton] => [] }.each do |(name, parents, level), found|
+      assert_equal found, resolver.resolve(Site.new(parents.first, level, name, :constant, :call, parents)), "#{name} in #{parents} #{level}"
+    end
+  end
+
   # What a resolver says about every pair of modules and every way to call.
   def answers(resolver, modules)
     names = [*modules.keys, "Object"]
@@ -1117,15 +1192,15 @@ class ResolverTest < Minitest::Test
       definitions = KEYS.select { rng.rand(2).zero? }.to_h { |key| [key, { "m" => key.join(" ") }] }
       parts = NAMES.to_h { |name| [name, pick(rng, name)] }
       modules, edges = shape(parts, nil)
-      resolver = Declscope::Resolver.new(modules, edges, definitions, {})
+      resolver = Declscope::Resolver.new(modules, edges, definitions, { "m" => definitions.keys })
       before = answers(resolver, modules)
       6.times do |step|
         NAMES.sample(rng.rand(1..2), random: rng).each { |name| parts[name] = pick(rng, name) }
         old, chains, kept = modules, before[:chains], resolver
         modules, edges = shape(parts, ([["Object", :include, NAMES.sample(random: rng), []]] if rng.rand(3).zero?))
-        resolver = kept.copy(definitions, {}) if rng.rand(3).zero?
+        resolver = kept.copy(definitions, { "m" => definitions.keys }) if rng.rand(3).zero?
         changes = resolver.restructure(modules, edges)
-        full = answers(Declscope::Resolver.new(modules, edges, definitions, {}), modules)
+        full = answers(Declscope::Resolver.new(modules, edges, definitions, { "m" => definitions.keys }), modules)
         assert_equal before, answers(kept, old), "seed #{seed} step #{step}: a copy changed" unless kept.equal?(resolver)
         before = answers(resolver, modules)
         full.each { |part, expected| assert_equal expected, before[part], "seed #{seed} step #{step} #{part}" }

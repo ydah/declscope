@@ -95,8 +95,6 @@ module Declscope
     end
 
     def match_subject(subjects)
-      return if reading.named
-
       @identity = reading.identity
       self.subject = subjects[subject_paths.find { |path| subjects.key?(path) }]
     end
