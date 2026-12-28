@@ -405,6 +405,14 @@ class WorkspaceTest < Minitest::Test
         analysis.stub(:refresh, ->(*) { raise Interrupt }) { assert_raises(Interrupt) { workspace.analysis } }
         assert_equal 1, workspace.analysis.diagnostics.size
       end
+      # Only a trace knows of this call.
+      code = "class B < A\n  def run = send(:wo.to_s + 'rk')\nend\n"
+      File.write(File.join(root, "b.rb"), code)
+      File.write(trace, JSON.generate(version: 1, files: { "b.rb" => Digest::SHA256.hexdigest(code) }, calls: [["b.rb", 2, "A", "work", "instance"]]))
+      assert_equal 1, workspace.analysis.diagnostics.size
+      File.delete(trace)
+      Declscope::Index.stub(:new, ->(*, **) { raise Interrupt }) { assert_raises(Interrupt) { workspace.analysis } }
+      assert_empty workspace.analysis.diagnostics
     end
   end
 
