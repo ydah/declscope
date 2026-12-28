@@ -659,7 +659,9 @@ class ServerTest < Minitest::Test
         end
         assert_equal [3, 0], statuses
         File.write(File.join(root, "bad.rb"), "class (")
-        [%w[contract a.rb], %w[map A], %w[explain A#work], %w[inspect .]].each do |command|
+        File.write(File.join(root, "other.rb"), "class C; private def own = 1; def go = own; end\n")
+        File.write(File.join(root, ".declscope.yaml"), "rules: {naming: {qualify: always}}")
+        [%w[contract a.rb], %w[map A], %w[explain A#work], %w[inspect .], %w[inspect . --format json]].each do |command|
           answers = [nil, "0"].map do |setting|
             Open3.capture3({ "DECLSCOPE_SERVER" => setting }, RbConfig.ruby, EXE, *command, "--allow-errors", chdir: root)
           end

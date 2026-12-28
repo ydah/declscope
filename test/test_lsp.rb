@@ -443,6 +443,28 @@ class LSPAnswersTest < Minitest::Test
     end
   end
 
+  def test_columns_between_characters_and_in_text_without_an_encoding
+    write("a.rb", "class A\n  X = \"\u65E5\"; private def \u5408\u8A08 = 1\nend\n")
+    write("b.rb", "class B < A; def run = \u5408\u8A08; end\n")
+    start
+    assert_equal({ "a.rb" => [[1, 23, 1]], "b.rb" => [[0, 23, 3]] }, published)
+    assert_equal({ "start" => { "line" => 1, "character" => 23 }, "end" => { "line" => 1, "character" => 25 } },
+                 ask("textDocument/definition", at("b.rb", 0, 24)).dig("result", 0, "range"))
+    type("a.rb", "class A\n\n  X = \"\u65E5\"; private def \u5408\u8A08 = 1\nend\n")
+    assert_equal({ "line" => 2, "character" => 23 }, ask("textDocument/definition", at("b.rb", 0, 24)).dig("result", 0, "range", "start"))
+    type("a.rb", "", method: "didClose")
+    # What an answer looked at may change before the next look.
+    write("a.rb", "class A\n\n\n  X = \"\u65E5\"; private def \u5408\u8A08 = 1\nend\n")
+    assert_equal({ "a.rb" => [[3, 23, 1]], "b.rb" => [[0, 23, 3]] }, published)
+    # Bytes that are no characters count as themselves.
+    File.binwrite(File.join(@root, "b.rb"), "# encoding: binary\nclass B < A\n  X = '\xFF'; def run = work\nend\n")
+    write("a.rb", "class A; private def work = 1; end\n")
+    start
+    assert_equal({ "a.rb" => [[0, 21, 1]], "b.rb" => [[2, 21, 3]] }, published)
+    assert_equal({ "start" => { "line" => 0, "character" => 21 }, "end" => { "line" => 0, "character" => 25 } },
+                 ask("textDocument/definition", at("b.rb", 2, 21)).dig("result", 0, "range"))
+  end
+
   def test_the_place_to_rename
     write("a.rb", "class A\n  private def work = 1\n  def go = work\n  def on = work\n  def up = [work, work]\nend\n")
     start
@@ -481,6 +503,7 @@ class LSPAnswersTest < Minitest::Test
     write("f.rb", "class F < E; def go = far; end\n")
     start
     assert_equal [[], []], [titles.call("e.rb", 2), titles.call("f.rb", 0)]
+    assert_equal [true, false], actions("a.rb", 1).map { |action| action["isPreferred"] }
     assert_equal [["Remove the unused directive", true]], actions("d.rb", 3).map { |action| action.values_at("title", "isPreferred") }
   end
 
@@ -490,6 +513,7 @@ class LSPAnswersTest < Minitest::Test
     start
     assert_equal({ "a.rb" => [[0, 0, 1], [2, 2, 1]] }, published)
     assert_empty actions("a.rb", 0, 4)
+    start
     assert_empty actions("a.rb", 0, 4, only: ["source.fixAll"])
   end
 end

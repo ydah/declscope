@@ -182,6 +182,13 @@ class EvidenceTest < Minitest::Test
     assert_equal ["Odd"], index(files, **record, changed: { "build.rb" => "" }).declarations_in("odd.rb").map(&:name)
     gone = index({ "a.rb" => "class A; end\n" }, modules: { "Gone" => { "ancestors" => %w[Gone Object] } })
     assert_equal ["A"], gone.modules
+    # Without the module, what the record has above a class is no longer so.
+    mixed = { "M" => { "ancestors" => ["M"] }, "C" => { "ancestors" => %w[C M Late Object] } }
+    late = lambda do |module_file|
+      files = { "c.rb" => "class C; include M; end\n", "late.rb" => "module Late; end\n", "m.rb" => module_file }
+      index(files, modules: mixed, changed: { "m.rb" => module_file }).chain("C", :instance).map(&:first)
+    end
+    assert_equal [%w[C M Late Object], %w[C]], [late.call("module M; end\n"), late.call("module N; end\n")]
   end
 
   def test_names_that_a_library_defines

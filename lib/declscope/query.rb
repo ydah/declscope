@@ -228,8 +228,7 @@ module Declscope
     end
 
     def covers?(site, column)
-      start = site.location.start_column + 1
-      column >= start && column <= start + [site.location.length, 1].max
+      (0..site.location.length).cover?(column - 1 - site.location.start_column)
     end
 
     def location(site) = "#{site.file.path}:#{site.line}:#{site.column + 1}"
