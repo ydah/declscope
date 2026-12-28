@@ -218,6 +218,13 @@ class RenameTest < Minitest::Test
     assert_match(/a.rb:2 may also refer to it/, rename("check", "verify", files))
   end
 
+  def test_a_class_method_that_a_block_of_an_instance_calls
+    files = { "a.rb" => "class A\n  def go = on_class { check }\n  def self.check = 1\n  private_class_method :check\nend\n" }
+    assert_match(/a.rb:2 may also refer to it/, rename("check", "verify", files))
+    files["a.rb"] = files["a.rb"].sub("class A", "class B < A\n  def go = on_class { check }\nend\nclass A").sub(/(?<=class A\n)  def go.*\n/, "")
+    assert_match(/a.rb:2 may also refer to it/, rename("check", "verify", files))
+  end
+
   def test_a_method_that_a_block_of_a_mixin_calls
     rename_in = lambda do |body|
       files = { "a.rb" => "module Checks\n  #{body}\nend\n", "b.rb" => "class A\n  include Checks\n  private def check = 1\nend\n" }

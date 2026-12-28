@@ -424,19 +424,21 @@ module Declscope
 
     # Whether the use may run on an object of any class: nothing sets a variable where it is read, or
     # a mixin calls a method that no class known to include it has, or a callback's block does, or
-    # a class method calls one that instances have, as in a block that runs on them.
+    # a class method calls one that instances have or the other way round, as in a block that runs on them.
     def stray?(ref)
       return false unless ref.kind == :ivar || (ref.kind == :method && @holders.key?(ref.base))
 
       @resolver.resolve(ref).empty? &&
-        (ref.kind == :ivar || ref.via == :block || loose?(ref.owner) || instances?(ref.owner, ref.level, ref.base))
+        (ref.kind == :ivar || ref.via == :block || loose?(ref.owner) || opposite?(ref.owner, ref.level, ref.base))
     end
 
-    # Whether instances of the classes on which such a method of the module runs have the method.
-    def instances?(owner, level, name)
-      hosts = children(owner, level).filter_map { |host, side| host if side == :singleton }
-      hosts |= children(owner, :instance).map(&:first) if level == :singleton
-      hosts.any? { |host| chain(host, :instance).any? { |key| @definitions.dig(key, name) } }
+    # Whether instances of the classes on which such a method of the module runs have the method,
+    # or for a method of instances their classes.
+    def opposite?(owner, level, name)
+      kin = children(owner, :instance).map(&:first)
+      sides = children(owner, level).filter_map { |host, side| [host, :instance] if side == :singleton }
+      sides.concat(level == :singleton ? kin.map { |host| [host, :instance] } : [owner, *kin].map { |host| [host, :singleton] })
+      sides.any? { |host, side| chain(host, side).any? { |key| @definitions.dig(key, name) } }
     end
 
     # Whether nothing here shows some of the objects that have the module.
