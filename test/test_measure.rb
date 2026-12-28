@@ -62,6 +62,37 @@ class MeasureTest < Minitest::Test
     end
   end
 
+  # The cells of each table below its heading, without the row that names the columns.
+  def tables(text)
+    text.split(/^(?:## |<summary>)/).drop(1).to_h do |part|
+      heading, *lines = part.lines(chomp: true)
+      [heading, lines.grep(/^\|(?! -)/).drop(1).map { |line| line[1..-2].split("|").map(&:strip) }]
+    end
+  end
+
+  def test_the_numbers_in_the_tables
+    with_project do |project|
+      analysis = Declscope::Analysis.new(project)
+      survey = tables(Declscope::Measure.new(analysis, project.sources).survey("markdown"))
+      assert_equal [["config", "`.declscope.yaml`", "2"], ["rules", "boundary on, qualify ondemand, fix, surplus strict, unused strict", "2"],
+                    ["baseline", "`.declscope-baseline.yaml`, 1 entry", ""], ["parse", "2 packages ok", ""]], survey["Checks in force"]
+      assert_equal [%w[`boundary` 1 0 1 0], %w[`qualify` 2 1 0 1], %w[`surplus` 1 0 0 1], %w[`unused` 0 0 - 0]], survey["Findings"].first(4)
+      assert_equal [["`app`", "0", "1", "1", "user → auth (1 declaration)"]], survey["Packages — boundary"]
+      assert_equal [["`app`", "1", "0", "1", "auth 1 of 2"]], survey["Packages — qualify"]
+
+      text = Declscope::Measure.new(analysis, project.sources.select { |f| File.dirname(f.path) == "app" }).inspect_package("markdown")
+      package = tables(text)
+      assert_equal [["user → auth", "yes", "0", "0", "1", "0", "1", "1 of 3", "2"], [".:user → auth", "", "0", "1", "0", "0", "0", "1 of 3", "1"],
+                    ["auth → user", "yes", "1", "0", "0", "0", "1", "1 of 2", "1"]], package["Table of crossings (3)</summary>"]
+      assert_equal [["`Account#auth_token`", "auth", "1 namespace", "baselined"], ["`Account#save`", "auth", "1 namespace", "declared(test)"],
+                    ["`Account#id`", "user", "1 namespace", "declared"]], package["Most-reached declarations except `(core)`"]
+      assert_equal [["auth", "0", "0", "1", "1 of 2"], ["user", "1", "0", "0", "0 of 1"]], package["Qualify"]
+      assert_equal [["auth", "`auth.rb`", "3", "2"], ["user", "`user.rb`", "2", "1"]], package["Namespaces"]
+      names = text.scan(/^  (n\d)\["(.*)"\]$/).to_h
+      assert_equal [%w[user --> auth], %w[.:user -.-> auth], %w[auth -.-> user]], text.scan(/^  (n\d) (\S+)\|1\| (n\d)$/).map { |from, arrow, to| [names[from], arrow, names[to]] }
+    end
+  end
+
   def test_the_diagram_draws_only_the_largest_crossings
     Dir.mktmpdir do |dir|
       names = (1..31).map { |i| "m#{i}" }
