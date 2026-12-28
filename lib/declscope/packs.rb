@@ -150,7 +150,7 @@ module Declscope
     def custom(callbacks)
       pack = Pack.new("callbacks", 1)
       callbacks.each { |name| pack.macro(name.to_sym, uses: { positional: true }) }
-      pack.freeze
+      pack
     end
   end
 end

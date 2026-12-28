@@ -14,7 +14,6 @@ module Declscope
     def self.define(name, version:, &)
       pack = new(name, version)
       pack.instance_eval(&)
-      pack.freeze
       registry[name] = pack
     end
 

@@ -522,6 +522,16 @@ class AnalysisTest < Minitest::Test
     assert_empty analyze(files)
   end
 
+  def test_mistakes_in_a_pack
+    assert_equal 'pack name "Work flow" must be lowercase', assert_raises(ArgumentError) { Declscope::Pack.new("Work flow", 1) }.message
+    pack = Declscope::Pack.new("workflow", 1)
+    { "unknown reflection kind :constant" => -> { pack.reflect(:step, kind: :constant) },
+      "unknown self_is :other" => -> { pack.block(:step, self_is: :other) },
+      "unknown macro uses key :all" => -> { pack.macro(:step, uses: { all: true }) } }.each do |message, mistake|
+      assert_equal message, assert_raises(ArgumentError, &mistake).message
+    end
+  end
+
   # The uses reach the variable of the superclass, whose scope alone admits them.
   def test_a_scope_on_a_variable_that_a_superclass_has
     Dir.mktmpdir do |root|
@@ -542,6 +552,10 @@ class AnalysisTest < Minitest::Test
         Declscope::Pack.define("dsl", version: 1) do
           applies_to gem: "dsl", versions: ">= 2"
           macro :step, uses: { positional: true }
+          macro :expose, defines: { names: :positional }
+          macro :note, defines: { names: :keywords }
+          inherits "Flow", superclass: "Base", include: "Steps"
+          inherits "Task", include: %w[Steps Runs]
         end
       PACK
       spec = Gem::Specification.new { |g| g.name = "dsl"; g.version = "1.0.0" }
@@ -551,7 +565,12 @@ class AnalysisTest < Minitest::Test
           File.write(File.join(root, "Gemfile.lock"), "GEM\n  specs:\n    dsl (1.0.0)\n")
           File.write(File.join(root, ".declscope.yaml"), "packs: {enable: [dsl]}")
           packs = Declscope::Packs.for({ "packs" => { "enable" => ["dsl"] } }, root)
-          assert packs.macro(:step)
+          assert_equal %w[ruby activesupport rails rspec minitest dsl], packs.packs.map(&:name)
+          assert_equal [[true, false], [false, true], [false, false]], %i[step expose note].map { |name| packs.macro(name).then { |macro| [macro.positional, macro.defines || false] } }
+          assert_equal [[:superclass, "Base"], [:include, "Steps"]], packs.ancestry("Flow")
+          assert_equal [[:include, "Steps"], [:include, "Runs"]], packs.ancestry("Task")
+          without = Declscope::Packs.for({ "packs" => { "disable" => %w[dsl rails] }, "uses" => { "callbacks" => ["on_step"] } }, root)
+          assert_equal [%w[ruby activesupport rspec minitest callbacks], true, nil], [without.packs.map(&:name), without.macro(:on_step).positional, without.macro(:step)]
           assert_equal ["pack dsl expects dsl >= 2, but the lockfile has 1.0.0"], packs.warnings
           assert_raises(ArgumentError) { Declscope::Packs.for({ "packs" => { "enable" => ["nope"] } }, root) }
         end
