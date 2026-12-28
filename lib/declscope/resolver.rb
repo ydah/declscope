@@ -45,9 +45,9 @@ module Declscope
       forget
       @related = @heads = @prolonged = nil
       changed = (old.keys | @links.keys).reject { |key| old.of(key) == @links.of(key) }
-      owners = (modules.keys - old_modules.keys) + (old_modules.keys - modules.keys)
-      changed.concat(owners.product(LEVELS))
-      # Nothing lists a key without a module, such as Object, below the modules on its chain.
+      changed.concat((modules.keys - old_modules.keys).product(LEVELS))
+      # Those of a module that went away, and of one that never was, such as Object, which nothing lists
+      # below the modules on its chain.
       changed.concat(@chains.keys.reject { |owner, _| modules.key?(owner) })
       reached = changed.flat_map { |key| [key, *children(key)] }.uniq
       before = reached.to_h { |key| [key, take(key)] }

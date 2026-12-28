@@ -437,6 +437,24 @@ class WorkspaceTest < Minitest::Test
     end
   end
 
+  def test_a_new_name_that_another_file_proposes_too
+    Dir.mktmpdir do |dir|
+      root = File.realpath(dir)
+      { ".declscope.yaml" => "rules: {naming: {qualify: always, fix: true}}", "odd.rb" => "class A; private def new_own = 1; def go = new_own; end",
+        "odd_new.rb" => "class B; end" }.each { |path, text| File.write(File.join(root, path), text) }
+      workspace = Declscope::Workspace.new(root:)
+      analysis = Declscope::Analysis.new(workspace.project)
+      { "class B; private def own = 1; def run = own; end" => 1, "class B; private def owned = 1; def run = owned; end" => 2 }.each do |code, count|
+        analysis.diagnostics
+        File.write(File.join(root, "odd_new.rb"), code)
+        project = workspace.project
+        found = [Declscope::Analysis.new(project), analysis.update(project)].map { |now| now.diagnostics.map { |finding| [finding.path, finding.edits.map(&:text)] } }
+        assert_equal(*found, code)
+        assert_equal count, found.first.count { |_, edits| edits.any? }, code
+      end
+    end
+  end
+
   # These read what no part of the index tells.
   def test_earlier_findings_that_depend_on_other_files_as_a_whole
     code = "class A\n  private def odd_spare = 1\n  def odd_open = 1\n  def go = odd_open\nend\n"

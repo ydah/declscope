@@ -1074,3 +1074,73 @@ class IndexTest < Minitest::Test
     assert_equal({ "name" => :private, "email" => :private, "title" => :private, "age" => :private, "size" => :public }, visibility)
   end
 end
+
+class ResolverTest < Minitest::Test
+  NAMES = %w[A B C D E F G].freeze
+  KEYS = [*NAMES, "Object"].product(%i[instance singleton]).freeze
+  Site = Struct.new(:owner, :level, :name, :kind, :via, :parents)
+
+  # A class, a module or nothing, with what it takes. Few of the relations end in a cycle.
+  def pick(rng, name)
+    return if rng.rand(4).zero?
+
+    kind = rng.rand(3).zero? ? :module : :class
+    others = rng.rand(12).zero? ? NAMES : NAMES.select { |other| other < name }
+    ways = %i[include prepend extend].select { rng.rand(4).zero? }
+    ways << :superclass if kind == :class && rng.rand(3).positive?
+    [kind, ways.map { |way| [name, way, others.sample(random: rng), [name]] }.select { |edge| edge[2] }]
+  end
+
+  def shape(parts, object)
+    [parts.compact.transform_values(&:first), [*parts.compact.values.flat_map(&:last), *object]]
+  end
+
+  # What a resolver says about every pair of modules and every way to call.
+  def answers(resolver, modules)
+    names = [*modules.keys, "Object"]
+    keys = names.product(%i[instance singleton])
+    { chains: keys.to_h { |key| [key, resolver.chain(key)] },
+      children: keys.to_h { |key| [key, resolver.children(key).sort] },
+      relations: names.product(names).to_h { |pair| [pair, resolver.relation(*pair)] },
+      found: keys.product([:call, :super, :included, :block]).to_h { |key, via| [[key, via], resolver.resolve(Site.new(*key, "m", :method, via, [])).to_set] },
+      related: keys.to_h { |key| [key, resolver.related(Site.new(*key, "m", :method)).to_set] } }
+  end
+
+  def test_a_module_without_a_chain_yet
+    resolver = Declscope::Resolver.new({ "A" => :module }, [], {}, {})
+    assert_empty resolver.restructure({ "A" => :module }, [["Object", :include, "A", []]])
+  end
+
+  def test_a_changed_resolver_equals_a_new_one
+    (1..150).each do |seed|
+      rng = Random.new(seed)
+      definitions = KEYS.select { rng.rand(2).zero? }.to_h { |key| [key, { "m" => key.join(" ") }] }
+      parts = NAMES.to_h { |name| [name, pick(rng, name)] }
+      modules, edges = shape(parts, nil)
+      resolver = Declscope::Resolver.new(modules, edges, definitions, {})
+      before = answers(resolver, modules)
+      6.times do |step|
+        NAMES.sample(rng.rand(1..2), random: rng).each { |name| parts[name] = pick(rng, name) }
+        old, chains, kept = modules, before[:chains], resolver
+        modules, edges = shape(parts, ([["Object", :include, NAMES.sample(random: rng), []]] if rng.rand(3).zero?))
+        resolver = kept.copy(definitions, {}) if rng.rand(3).zero?
+        changes = resolver.restructure(modules, edges)
+        full = answers(Declscope::Resolver.new(modules, edges, definitions, {}), modules)
+        assert_equal before, answers(kept, old), "seed #{seed} step #{step}: a copy changed" unless kept.equal?(resolver)
+        before = answers(resolver, modules)
+        full.each { |part, expected| assert_equal expected, before[part], "seed #{seed} step #{step} #{part}" }
+        # Every module with another chain or kind is told, along with those it reached or reaches.
+        told = changes.group_by(&:first)
+        (chains.keys | full[:chains].keys).each do |key|
+          was, now = chains[key], full[:chains][key]
+          next if was == now && old[key.first] == modules[key.first]
+
+          assert told.key?(key.first), "seed #{seed} step #{step} #{key}"
+          next unless told[key.first].any? { |_, _, front| front.nil? }
+
+          assert_empty [*was, *now].map(&:first) - told[key.first].flat_map { |_, reached| reached }, "seed #{seed} step #{step} #{key}"
+        end
+      end
+    end
+  end
+end
