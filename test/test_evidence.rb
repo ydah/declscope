@@ -348,7 +348,7 @@ class EvidenceTest < Minitest::Test
     Dir.mktmpdir do |dir|
       @root = File.join(File.realpath(dir), "app")
       FileUtils.mkdir_p(File.join(@root, "lib"))
-      write("../odd_vendor.rb", "module OddVendor; def far = 1; private def near = 1; end\nmodule OddLoose; end\nclass OddOutside; def out = 1; end\n")
+      write("../odd_vendor.rb", "module OddVendor; def far = 1; private def near = 1; end\nmodule OddLoose; def self.below(base) = const_set(:Child, Class.new(base)); end\nmodule OddFront; def odd = super; def even = super; end\nclass OddOutside; def out = 1; end\n")
       write("Gemfile", "")
       write(".declscope.yaml", "snapshot: {require: [odd_shop], eager_load: true}")
       write("lib/odd_shop.rb", <<~CODE)
@@ -364,6 +364,10 @@ class EvidenceTest < Minitest::Test
           define_method(:built) { 1 }
           BUILT = Class.new { def lost = 1 }.new
           Class.new(self) { def lost = 1 }
+          OddLoose.below(self)
+          prepend OddFront
+          private def odd = 1
+          protected def even = 1
         end
         class OddOutside; def in = 1; end
         module Rails
@@ -379,9 +383,11 @@ class EvidenceTest < Minitest::Test
       shop, late = record["modules"].values_at("OddShop", "OddLate")
       at = ->(visibility, line) { [visibility, "lib/odd_shop.rb", line] }
       assert_equal({ "instance open" => at.call("public", 5), "instance half" => at.call("protected", 6), "instance shut" => at.call("private", 7),
-                     "instance built" => at.call("public", 10), "singleton make" => at.call("public", 8), "singleton hide" => at.call("private", 9) }, shop["methods"])
+                     "instance built" => at.call("public", 10), "singleton make" => at.call("public", 8), "singleton hide" => at.call("private", 9) }, shop["methods"].except("instance odd", "instance even"))
+      # Whatever a prepended module has of the same name.
+      assert_equal %w[private protected], shop["methods"].values_at("instance odd", "instance even").map(&:first)
       assert_equal({}, late["methods"])
-      assert_equal %w[OddLate OddShop OddVendor Object], late["ancestors"].first(4)
+      assert_equal %w[OddLate OddFront OddShop OddVendor Object], late["ancestors"].first(5)
       assert_equal [%w[OddLate singleton], %w[OddShop singleton], %w[OddVendor instance], %w[Object singleton], %w[BasicObject singleton], %w[Class instance]], late["singleton"].first(6)
       assert_equal ["public", nil, nil], record["modules"]["OddOutside"]["methods"]["instance out"]
       assert_equal %w[far near], record["others"]["OddVendor"]
@@ -397,6 +403,13 @@ class EvidenceTest < Minitest::Test
       input = { root: File.realpath(root), require: ["a.rb"], eager_load: false, modules: ["A"] }
       data = Process.stub(:kill, ->(*) { raise Errno::ESRCH }) { Declscope::Snapshot.capture({}, input, 0, root) }
       assert_equal ["A"], data.fetch("modules").keys
+      File.write(File.join(root, "a.rb"), "sleep 60\n")
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      error = assert_raises(Declscope::Error) { Declscope::Snapshot.capture({}, input, 1, root) }
+      assert_equal "snapshot timed out after 1 seconds", error.message
+      assert_operator Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, :<, 40
+      File.write(File.join(root, "a.rb"), "7.times { |i| warn i }\nexit!(3)\n")
+      assert_equal "3\n2\n3\n4\n5\n6\n", Declscope::Snapshot.capture({}, input, 60, root).sub(/\Apid \d+ exit /, "")
     end
   end
 
