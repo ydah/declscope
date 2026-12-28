@@ -228,7 +228,8 @@ class LSPTest < Minitest::Test
       File.write(File.join(root, "b.rb"), "class B < A; def run = work; end\n")
       # Clients differ in what they escape.
       a_uri, b_uri = ["a.rb", "b.rb"].map { |name| "file://#{root}/#{name}" }
-      @stdin, @stdout, = Open3.popen3({ "DECLSCOPE_SERVER" => "0" }, RbConfig.ruby, EXE, "lsp", chdir: root)
+      # Without a reference, garbage collection closes standard error, and the server ends when it writes there.
+      @stdin, @stdout, @stderr = Open3.popen3({ "DECLSCOPE_SERVER" => "0" }, RbConfig.ruby, EXE, "lsp", chdir: root)
       request(1, "initialize", { rootUri: "file://#{root}", capabilities: {} })
       open = ->(uri, text) { send_message(jsonrpc: "2.0", method: "textDocument/didOpen", params: { textDocument: { uri:, text: } }) }
       hover = lambda do |uri|
@@ -257,7 +258,7 @@ class LSPTest < Minitest::Test
       write.call("Gemfile", "")
       write.call("a.rb", "class A\n  private def work = 1\nend\n")
       write.call("b.rb", "class B; end\n")
-      @stdin, @stdout, = Open3.popen3({ "DECLSCOPE_SERVER" => "0" }, RbConfig.ruby, EXE, "lsp", chdir: root)
+      @stdin, @stdout, @stderr = Open3.popen3({ "DECLSCOPE_SERVER" => "0" }, RbConfig.ruby, EXE, "lsp", chdir: root)
       a_uri, b_uri = "file://#{root}/a.rb", "file://#{root}/b.rb"
       request(1, "initialize", { rootUri: "file://#{root}", capabilities: { workspace: { didChangeWatchedFiles: { dynamicRegistration: true } } } })
       send_message(jsonrpc: "2.0", method: "initialized", params: {})
