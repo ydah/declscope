@@ -244,9 +244,7 @@ module Declscope
         return false if @constant_names.key?(new_name) || @constant_names.fetch(decl.name, 0) > 1
       end
 
-      @resolver.related(decl).none? do |key|
-        @definitions.fetch(key, {}).key?(new_name) || @definitions.dig([key.first, :constant], new_name)
-      end
+      @resolver.related(decl).none? { |key| @definitions.dig(key, new_name) }
     end
 
     # Why syntax cannot tell whether other code refers to the declaration.

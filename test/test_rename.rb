@@ -4,11 +4,12 @@ require "declscope"
 require "declscope/workspace"
 
 class RenameTest < Minitest::Test
-  def changes(code, test: "")
+  def changes(code, test: "", other: "")
     Dir.mktmpdir do |root|
       File.write(File.join(root, ".declscope.yaml"), "rules: {naming: {qualify: always, fix: true}}")
       File.write(File.join(root, "cache.rb"), code)
       File.write(File.join(root, "client_spec.rb"), test)
+      File.write(File.join(root, "other.rb"), other)
       analysis = Declscope::Analysis.new(Declscope::Project.new(root:, tests: false))
       analysis.verify
       return Declscope::Fix.changes(analysis.diagnostics).values
@@ -17,6 +18,27 @@ class RenameTest < Minitest::Test
 
   def test_excluded_test_prevents_rename
     assert_empty changes("class Client; private def read = 1; end", test: "Client.new.send(:read)")
+  end
+
+  # Each kind of declaration is renamed alone, and stays where other code has one of these.
+  def test_what_prevents_an_automatic_rename
+    method = "class Client\n  def go = read\n\n  private\n\n  def read = 1\nend\n"
+    limit = "class Client\n  LIMIT = 1\n  private_constant :LIMIT\n  def go = LIMIT\nend\n"
+    mixin = method.sub("class", "module")
+    seen = "module Client\n  def go = @seen = 1\nend\nclass User\n  include Client\n  def run = @seen\nend\n"
+    {
+      [method, "read", "cache_read"] => ["def run(other) = other.cache_read\n", "class Other\n  def run = cache_read\nend\n", "class Other < Client\n  public :read\nend\n"],
+      [limit, "LIMIT", "CACHE_LIMIT"] => ["CACHE_LIMIT = 2\n", "class Other\n  LIMIT = 2\nend\n"],
+      [mixin, "read", "cache_read"] => ["class Other\n  def run = read\nend\n", "class Other\n  def run = read\n  private def read = 2\nend\n"]
+    }.each do |(code, old, new), others|
+      used = "class Used; include Client; end\n" if code == mixin
+      assert_equal [code.gsub(old, new)], changes(code, other: used.to_s), old
+      others.each { |other| assert_empty changes(code, other:), other }
+    end
+    assert_includes changes(seen).join, "@cache_seen"
+    [seen.sub("\nend", "\n  def self.go = @seen = 2\nend"), method.gsub("read", "puts"), limit.sub("= 1", "= Struct.new(:a) { def b = 1 }")].each do |code|
+      refute_match(/cache_/i, changes(code).join, code)
+    end
   end
 
   def test_a_method_called_from_a_pattern_in_a_string_is_not_renamed
