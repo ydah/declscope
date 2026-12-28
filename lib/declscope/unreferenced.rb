@@ -120,7 +120,7 @@ module Declscope
         around = []
         text.scan(MODULE) do |(name)|
           keyword = $~.begin(0)
-          line = keyword.zero? ? 0 : (text.rindex("\n", keyword - 1) || -1) + 1
+          line = (text.rindex("\n", keyword) || -1) + 1
           next unless text[line...keyword].strip.empty?
 
           around.pop while around.any? && around.last.first >= keyword - line
