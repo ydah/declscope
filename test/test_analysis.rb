@@ -530,6 +530,7 @@ class AnalysisTest < Minitest::Test
         .each { |path, text| File.write(File.join(root, path), text) }
       found = Declscope::Analysis.new(Declscope::Project.new(root:)).diagnostics
       assert_equal [["c.rb", "surplus"], ["p.rb", "boundary"]], found.map { |finding| [finding.path, finding.rule] }
+      assert_equal "surplus shared scope on ivar C\#@x: private suffices", found.first.message
     end
   end
 
