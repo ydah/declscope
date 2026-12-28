@@ -344,6 +344,52 @@ class EvidenceTest < Minitest::Test
     end
   end
 
+  def test_what_a_snapshot_records
+    Dir.mktmpdir do |dir|
+      @root = File.join(File.realpath(dir), "app")
+      FileUtils.mkdir_p(File.join(@root, "lib"))
+      write("../odd_vendor.rb", "module OddVendor; def far = 1; private def near = 1; end\nmodule OddLoose; end\nclass OddOutside; def out = 1; end\n")
+      write("Gemfile", "")
+      write(".declscope.yaml", "snapshot: {require: [odd_shop], eager_load: true}")
+      write("lib/odd_shop.rb", <<~CODE)
+        require_relative "../../odd_vendor"
+        class OddShop
+          include OddVendor
+          extend OddVendor
+          def open = 1
+          protected def half = 1
+          private def shut = 1
+          def self.make = new
+          private_class_method def self.hide = 1
+          define_method(:built) { 1 }
+          BUILT = Class.new { def lost = 1 }.new
+          Class.new(self) { def lost = 1 }
+        end
+        class OddOutside; def in = 1; end
+        module Rails
+          def self.application = self
+          def self.eager_load! = require("odd_late")
+        end
+      CODE
+      write("lib/odd_late.rb", "class OddLate < OddShop; end\n")
+      assert_match(/\ARecorded \d+ modules/, cli(0, "snapshot"))
+      record = JSON.parse(File.read(File.join(@root, "tmp/declscope/snapshot.json")))
+      assert_equal %w[OddLate OddOutside OddShop Rails], record["modules"].keys.sort
+      assert_equal %w[lib/odd_late.rb lib/odd_shop.rb], record["files"].keys.grep(/lib/)
+      shop, late = record["modules"].values_at("OddShop", "OddLate")
+      at = ->(visibility, line) { [visibility, "lib/odd_shop.rb", line] }
+      assert_equal({ "instance open" => at.call("public", 5), "instance half" => at.call("protected", 6), "instance shut" => at.call("private", 7),
+                     "instance built" => at.call("public", 10), "singleton make" => at.call("public", 8), "singleton hide" => at.call("private", 9) }, shop["methods"])
+      assert_equal({}, late["methods"])
+      assert_equal %w[OddLate OddShop OddVendor Object], late["ancestors"].first(4)
+      assert_equal [%w[OddLate singleton], %w[OddShop singleton], %w[OddVendor instance], %w[Object singleton], %w[BasicObject singleton], %w[Class instance]], late["singleton"].first(6)
+      assert_equal ["public", nil, nil], record["modules"]["OddOutside"]["methods"]["instance out"]
+      assert_equal %w[far near], record["others"]["OddVendor"]
+      assert_includes record["others"]["Kernel"], "puts"
+      refute(record["others"].key?("OddShop") || record["others"].key?("OddLoose"))
+    end
+  end
+
   def test_a_snapshot_that_ends_as_its_time_is_up
     require "declscope/snapshot"
     Dir.mktmpdir do |root|
@@ -409,6 +455,51 @@ class EvidenceTest < Minitest::Test
       assert status.success? && err.empty?, err
       cli(0, "trace", "merge")
       assert_equal [["caller.rb", 2, "Worker", "secret", "instance"]], JSON.parse(File.read(File.join(@root, "tmp/declscope/trace.json")))["calls"]
+    end
+  end
+
+  def test_what_a_trace_records
+    Dir.mktmpdir do |dir|
+      @root = File.join(File.realpath(dir), "app")
+      Dir.mkdir(@root)
+      write("Gemfile", "")
+      write("../far.rb", "class Worker\n  private def far = 1\nend\ndef outside(worker) = worker.send(:secret)\n")
+      write("worker.rb", <<~CODE)
+        class Worker
+          private def secret = 1
+          protected def half = 1
+          def open = secret
+          private_class_method def self.make = 1
+          class << self
+            private def build = 1
+          end
+          def self.attached_object = nil
+        end
+        Odd = Worker.new
+        def Odd.alone = 1
+        Odd.singleton_class.send(:private, :alone)
+        Unnamed = [Class.new { private def lost = 1 }.new]
+      CODE
+      write("caller.rb", <<~CODE)
+        worker = Worker.new
+        worker.open
+        2.times { worker.send(:secret) }
+        worker.send(:half)
+        worker.send(:far)
+        Worker.send(:make)
+        Worker.send(:build)
+        Odd.send(:alone)
+        Unnamed.first.send(:lost)
+        outside(worker)
+      CODE
+      script = 'require "declscope/trace"; Declscope::Trace.start(output: "log/trace"); %w[../far ./worker ./caller].each { |path| require path }; ' \
+               'Declscope::Trace.stop; Declscope::Trace.stop; Worker.new.send(:secret); puts Process.pid'
+      out, err, status = Open3.capture3(RbConfig.ruby, "-I", LIB, "-e", script, chdir: @root)
+      assert status.success? && err.empty?, err
+      assert_equal ["trace-#{out.strip}.json"], Dir.children(File.join(@root, "log/trace"))
+      record = JSON.parse(File.read(File.join(@root, "log/trace/trace-#{out.strip}.json")))
+      assert_equal({ "version" => 1, "files" => { "caller.rb" => Digest::SHA256.file(File.join(@root, "caller.rb")).hexdigest },
+                     "calls" => [["caller.rb", 3, "Worker", "secret", "instance"], ["caller.rb", 6, "Worker", "make", "singleton"], ["caller.rb", 7, "Worker", "build", "singleton"]] }, record)
     end
   end
 
