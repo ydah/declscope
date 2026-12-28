@@ -300,6 +300,8 @@ class RenameTest < Minitest::Test
       File.write(File.join(root, "mine.gemspec"), "")
       assert_equal "the gem prism may also define or use compact_child_nodes or other", caution.call("compact_child_nodes")
       assert_nil caution.call("own_affair")
+      File.write(File.join(root, "Gemfile.lock"), "PATH\n  remote: .\n  specs:\n    prism (#{Gem.loaded_specs.fetch("prism").version})\n")
+      assert_nil caution.call("compact_child_nodes")
     end
   end
 

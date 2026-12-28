@@ -180,6 +180,17 @@ class DeadTest < Minitest::Test
     refute_match(/without a Gemfile.lock/, err)
   end
 
+  def test_gems_with_a_path
+    lock = ->(path) { "PATH\n  remote: #{path}\n  specs:\n    prism (#{Gem.loaded_specs.fetch("prism").version})\n" }
+    code = { "lib/prism/mine.rb" => "module Prism\n  class Mine\n    private def compact_child_nodes = 1\n  end\nend\n" }
+    assert_equal ["method Prism::Mine#compact_child_nodes"], dead(code.merge("Gemfile.lock" => lock.("."))).first
+    %w[vendor/prism /nowhere ..].each { |path| assert_empty dead(code.merge("Gemfile.lock" => lock.(path))).first, path }
+    vendored = { "Gemfile.lock" => lock.("vendor/prism"), "vendor/prism/lib/prism.rb" => "module Prism\n  Ready = true\nend\n" }
+    assert_equal ["method Prism::Mine#compact_child_nodes"], dead(code.merge(vendored)).first
+    vendored["vendor/prism/lib/prism.rb"] = "module Prism\n  class Mine\n    def go = compact_child_nodes\n  end\nend\n"
+    assert_empty dead(code.merge(vendored)).first
+  end
+
   def test_a_variable_before_a_colon_is_not_a_keyword
     found, = dead("a.rb" => <<~CODE)
       class Ledger

@@ -33,20 +33,34 @@ module Declscope
     CARRIERS = %r{\A#{Regexp.escape(LIBRARY)}/(?:bundler|rubygems)/}
 
     # Locked gem versions by name.
-    def self.lockfile(root)
-      path = %w[Gemfile.lock gems.locked].map { |name| File.join(root, name) }.find { |p| File.file?(p) }
-      return {} unless path
+    def self.lockfile(root) = locks(root).first
 
-      @lockfiles ||= {}
-      @lockfiles[[path, File.mtime(path), File.size(path)]] ||= File.read(path).scrub.scan(/^    ([^\s(]+) \(([^)\s-]+)(?:-[^)]*)?\)$/).to_h
-    end
-
-    # The directories of the locked gems by name, or nil for one that is not installed.
+    # The directories of the locked gems by name, or nil for one that is not installed. An installed
+    # copy of a gem that the project itself holds is no other code.
     def self.gems(root)
-      lockfile(root).each_with_object({}) do |(gem, version), found|
-        found[gem] = Gem::Specification.find_by_name(gem, version).full_gem_path
+      versions, paths = locks(root)
+      versions.each_with_object({}) do |(gem, version), found|
+        next found[gem] = Gem::Specification.find_by_name(gem, version).full_gem_path unless (path = paths[gem])
+        next if !path.match?(%r{\A(?:/|\.\.(?:/|\z))}) && (path.split("/") & Project::SKIPPED).empty?
+
+        dir = File.expand_path(path, root)
+        found[gem] = (dir if File.directory?(File.join(dir, "lib")))
       rescue Gem::MissingSpecError
         found[gem] = nil
+      end
+    end
+
+    # The versions of the locked gems and where those with a path are, both by name.
+    def self.locks(root)
+      path = %w[Gemfile.lock gems.locked].map { |name| File.join(root, name) }.find { |p| File.file?(p) }
+      return [{}, {}] unless path
+
+      @lockfiles ||= {}
+      @lockfiles[[path, File.mtime(path), File.size(path)]] ||= begin
+        text = File.read(path).scrub
+        spec = /^    ([^\s(]+) \(([^)\s-]+)(?:-[^)]*)?\)$/
+        paths = text.scan(/^PATH\n  remote: (.+)\n((?:  .*\n)*)/).flat_map { |remote, specs| specs.scan(spec).map { |gem, _| [gem, remote] } }
+        [text.scan(spec).to_h, paths.to_h]
       end
     end
 
