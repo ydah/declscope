@@ -157,6 +157,12 @@ class QueryTest < Minitest::Test
     end
   end
 
+  def test_a_map_escapes_what_mermaid_reads_in_a_label
+    query("a\"#1.rb" => "class A\n  private def `(command) = command\nend\n", "b.rb" => "class B < A\n  def go = `ls`\n  def run = send(:`, 1)\nend\n") do |q|
+      assert_equal "flowchart LR\n  f0[\"a#34;#35;1.rb\"]\n  f1[\"b.rb\"]\n  f1 -- \"#96;: descendants\" --> f0", q.map("A")
+    end
+  end
+
   def test_whether_a_file_may_use_a_declaration
     files = FILES.merge("low.rb" => "class Low; end\nclass High < Base; end\n", "wide.rb" => "class Wide\n  # declscope:shared(descendants)\n  private def own = 1\nend\n",
                         "sub.rb" => "class Other; end\nclass Sub < Wide; end\n",

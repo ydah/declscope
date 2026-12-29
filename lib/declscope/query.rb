@@ -207,9 +207,11 @@ module Declscope
       linked = edges.keys.flat_map { |from, to, _| [from, to] }.to_set
       files = files.select { |file| linked.include?(file.path) } if linked.any?
       ids = files.each_with_index.to_h { |file, i| [file.path, "f#{i}"] }
+      # Mermaid writes a character that means something in a label as the number of it.
+      label = ->(text) { "\"#{text.gsub(/["`#]/) { |char| "##{char.ord};" }}\"" }
       lines = ["flowchart LR"]
-      files.each { |file| lines << "  #{ids[file.path]}[\"#{file.path}\"]" }
-      edges.each { |(from, to, principal), uses| lines << "  #{ids[from]} -- \"#{uses.map(&:last).join(', ')}: #{principal}\" --> #{ids[to]}" }
+      files.each { |file| lines << "  #{ids[file.path]}[#{label.call(file.path)}]" }
+      edges.each { |(from, to, principal), uses| lines << "  #{ids[from]} -- #{label.call("#{uses.map(&:last).join(', ')}: #{principal}")} --> #{ids[to]}" }
       lines.join("\n")
     end
 
