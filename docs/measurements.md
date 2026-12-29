@@ -75,7 +75,7 @@ use the executable test fixtures, since the corpus applications are never run.
 
 ## Code bases
 
-Checked on 2026-12-25 with `corpus/run.rb` on the commits in
+Checked on 2026-12-29 with `corpus/run.rb` on the commits in
 [corpora.yml](https://github.com/ydah/declscope/blob/master/corpus/corpora.yml), without configuration. A nightly
 job repeats this. "All fixes" adds strict surplus and unused checks and renames
 with `qualify: always`. Passes are the runs of `--fix` until nothing is left to
@@ -83,13 +83,13 @@ fix.
 
 | Code base | Files | Crossings | Fixed | Fixed with all fixes | Passes | Invalid files | After a baseline |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| GitLab | 60,836 | 5,129 | 5,129 | 5,870 | 1 | 0 | 0 |
-| Discourse | 13,532 | 621 | 621 | 1,322 | 1 | 0 | 0 |
-| Rails | 3,611 | 1,026 | 1,026 | 1,737 | 1 | 0 | 0 |
-| Mastodon | 3,411 | 266 | 266 | 363 | 1 | 0 | 0 |
-| RuboCop | 1,816 | 368 | 368 | 420 | 1 | 0 | 0 |
-| Puma | 258 | 100 | 100 | 220 | 1 | 0 | 0 |
-| Jekyll | 191 | 13 | 13 | 58 | 1 | 0 | 0 |
+| GitLab free edition | 31,355 | 2,653 | 2,653 | 3,102 | 1 | 0 | 0 |
+| Discourse | 13,531 | 604 | 604 | 1,268 | 1 | 0 | 0 |
+| Rails | 3,611 | 1,069 | 1,069 | 1,777 | 1 | 0 | 0 |
+| Mastodon | 3,411 | 264 | 264 | 356 | 1 | 0 | 0 |
+| RuboCop | 1,816 | 368 | 368 | 422 | 1 | 0 | 0 |
+| Puma | 258 | 95 | 95 | 218 | 1 | 0 | 0 |
+| Jekyll | 191 | 13 | 13 | 53 | 1 | 0 | 0 |
 
 On 2026-12-25 the same held for Homebrew, fastlane, Vagrant, Chatwoot, Redmine and
 Sidekiq: all 1,088 crossings were fixed in one pass, with no invalid file, and a
