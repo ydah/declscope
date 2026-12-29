@@ -270,7 +270,8 @@ module Declscope
       chain
     end
 
-    def around(key) = (chain(key) + children(key).flat_map { |child| chain(child) }).uniq
+    # Chains share most of their entries, and comparing those as objects is far cheaper than hashing each.
+    def around(key) = [key, *children(key)].each_with_object(Set.new.compare_by_identity) { |each, all| all.merge(chain(each)) }.to_a.uniq
 
     # A class variable belongs to a class or a mixin above the code, whatever object runs it.
     def class_variable(site)

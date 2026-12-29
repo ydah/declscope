@@ -797,6 +797,15 @@ class IndexTest < Minitest::Test
     assert renamable.call("@x", "@new_x", format(code, "def initialize = @x = 1\n  def set = @x = 2"))
   end
 
+  def test_an_updated_copy_leaves_the_index_as_it_was
+    mixin, use = "module Mixin\n  def go = @seen\nend\n", "class Other\n  def initialize = @seen = 1\nend\n"
+    first = build(mixin, use)
+    other = build(mixin.sub("@seen", "1"), use)
+    copy = first.dup
+    copy.update(%w[0.rb 1.rb].map { |path| other.file(path) }, { "view.erb" => [] })
+    assert_equal [Set["@seen"], Set[]], [first.strays, copy.strays]
+  end
+
   def test_what_else_a_rename_minds
     build("module M\n  private def work = 1\n  def go = work\nend\n")
     assert @index.renamable?(declaration("M", "work"), "new_work")

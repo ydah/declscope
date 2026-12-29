@@ -42,7 +42,7 @@ module Declscope
       @uses = @uses.each_with_object({}.compare_by_identity) { |(decl, uses), copy| copy[copies[decl]] = uses.dup }
       @targets = @targets.transform_values { |decls| decls.map { |decl| copies[decl] } }
       @holders = @holders.transform_values(&:dup)
-      @member_paths, @possible, @called, @dynamic = [@member_paths, @possible, @called, @dynamic].map(&:dup)
+      @member_paths, @possible, @called, @dynamic, @missed = [@member_paths, @possible, @called, @dynamic, @missed].map(&:dup)
       @declarations = nil
       @resolver = @resolver.copy(@definitions, @holders)
     end
@@ -68,7 +68,7 @@ module Declscope
 
       @identities = @files.transform_values(&:identity)
       @blocked = @ties = @reserved = @variables = @strays = @lost = @scattered = @declarations = nil
-      @loose = {}
+      @loose, @computed, @opposites = {}, {}, {}
       dirty = changed.to_set
       relink = changed.to_set
       names = replay_changed(previous, changed, dirty, relink)
@@ -166,10 +166,12 @@ module Declscope
     def computed?(decl)
       return false if @dynamic.empty?
 
-      kinds = [:all, decl.kind]
-      # public_send reaches neither private nor protected methods.
-      kinds << :public_method if decl.kind == :method && decl.visibility == :public
-      @resolver.related(decl).any? { |owner, _| kinds.any? { |kind| @dynamic.key?([owner, kind]) } }
+      open = decl.kind == :method && decl.visibility == :public
+      @computed.fetch([decl.owner, decl.level, decl.kind, open]) do |key|
+        # public_send reaches neither private nor protected methods.
+        kinds = [:all, decl.kind, *(:public_method if open)]
+        @computed[key] = @resolver.related(decl).any? { |owner, _| kinds.any? { |kind| @dynamic.key?([owner, kind]) } }
+      end
     end
 
     # How often the project calls the name on some object, which reaches no private method.
@@ -367,11 +369,8 @@ module Declscope
       return @strays if @strays
 
       @lost, @adrift = Set.new, Set.new
-      @strays = @files.each_value.with_object(Set.new) do |file, names|
-        file.facts.references.each do |ref|
-          next unless @holders.key?(ref.base)
-          next unless @resolver.resolve(ref).empty?
-
+      @strays = @missed.each_value.with_object(Set.new) do |references, names|
+        references.each do |ref|
           @lost << ref.base
           @adrift << ref.base if loose?(ref.owner)
           names << ref.base if stray?(ref)
@@ -427,10 +426,13 @@ module Declscope
     # Whether instances of the classes on which such a method of the module runs have the method,
     # or for a method of instances their classes.
     def opposite?(owner, level, name)
-      kin = children(owner, :instance).map(&:first)
-      sides = children(owner, level).filter_map { |host, side| [host, :instance] if side == :singleton }
-      sides.concat(level == :singleton ? kin.map { |host| [host, :instance] } : [owner, *kin].map { |host| [host, :singleton] })
-      sides.any? { |host, side| chain(host, side).any? { |key| @definitions.dig(key, name) } }
+      reached = @opposites[[owner, level]] ||= begin
+        kin = children(owner, :instance).map(&:first)
+        sides = children(owner, level).filter_map { |host, side| [host, :instance] if side == :singleton }
+        sides.concat(level == :singleton ? kin.map { |host| [host, :instance] } : [owner, *kin].map { |host| [host, :singleton] })
+        sides.each_with_object(Set.new.compare_by_identity) { |(host, side), all| all.merge(chain(host, side)) }.to_set(&:itself)
+      end
+      @holders.fetch(name, []).any? { |key| reached.include?(key) }
     end
 
     # Whether nothing here shows some of the objects that have the module.
@@ -496,12 +498,14 @@ module Declscope
       @evidence = evidence
       @files = sources.to_h { |file| [file.path, file] }
       @identities = @files.transform_values(&:identity)
-      @loose = {}
+      @loose, @computed, @opposites = {}, {}, {}
       @definitions = {}
       # The [owner, level] of every declaration with a name.
       @holders = {}
       @uses = {}.compare_by_identity
       @targets = {}
+      # The references of each file whose name has a declaration, though none that they reach.
+      @missed = {}
       @added = {}
       # Files with events about a member, in path order.
       @member_paths = {}
@@ -707,7 +711,10 @@ module Declscope
 
     def relink(paths, dirty, all:)
       before = {}.compare_by_identity
-      paths.each { |path| @targets.delete(path)&.each { |decl| before[decl] ||= @uses[decl] } }
+      paths.each do |path|
+        @missed.delete(path)
+        @targets.delete(path)&.each { |decl| before[decl] ||= @uses[decl] }
+      end
       before.each { |decl, uses| @uses[decl] = uses.reject { |use| paths.include?(use.file.path) } if @uses.key?(decl) }
       paths.select { |path| @files.key?(path) }.sort.each do |path|
         link(path) { |decl| before[decl] ||= @uses[decl].dup }
@@ -732,7 +739,9 @@ module Declscope
       file.facts.references.each do |ref|
         next unless @holders.key?(ref.base)
 
-        @resolver.resolve(ref).each { |decl| (reached[decl] ||= []) << ref }
+        found = @resolver.resolve(ref)
+        (@missed[path] ||= []) << ref if found.empty?
+        found.each { |decl| (reached[decl] ||= []) << ref }
       end
       return if reached.empty?
 

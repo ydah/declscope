@@ -83,7 +83,7 @@ class WorkspaceTest < Minitest::Test
   end
 
   def test_incremental_results_equal_a_full_analysis
-    seen = replaced = 0
+    seen = replaced = strays = 0
     seeds.each do |seed|
       rng, typing = Random.new(seed), Random.new(seed)
       Dir.mktmpdir do |dir|
@@ -119,6 +119,12 @@ class WorkspaceTest < Minitest::Test
           incremental = workspace.analysis
           seen += incremental.diagnostics.size
           assert_equal outcome(full), outcome(incremental), "seed #{seed}, step #{step}"
+          doubts = [full, incremental].map do |analysis|
+            index = analysis.index
+            [index.strays, NAMES.select { |name| index.adrift?(name) }, index.declarations.map { |decl| [decl.owner, decl.name, index.uncertain?(decl)] }.sort_by(&:to_s)]
+          end
+          assert_equal(*doubts, "seed #{seed}, step #{step}")
+          strays += doubts.first.first.size
 
           # Typing in one file, without a look at the others.
           project = workspace.project(allow_errors: :stale)
@@ -133,6 +139,7 @@ class WorkspaceTest < Minitest::Test
       end
     end
     assert_operator seen, :>, 100
+    assert_operator strays, :>, 100
     assert_operator replaced, :>, 20
   end
 
