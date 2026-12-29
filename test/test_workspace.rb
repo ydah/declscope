@@ -463,6 +463,14 @@ class WorkspaceTest < Minitest::Test
     end
   end
 
+  def test_a_copy_of_an_index_knows_its_own_declarations
+    Dir.mktmpdir do |root|
+      File.write(File.join(root, "a.rb"), "class A\n  private def work = 1\n  def go = [work, work]\nend\n")
+      index = Declscope::Analysis.new(Declscope::Project.new(root:)).index.tap(&:declarations)
+      assert_equal [[2, 0]] * 2, [index, index.dup].map { |copy| copy.declarations.select { |decl| decl.kind == :method }.map { |decl| copy.uses(decl).size } }
+    end
+  end
+
   # These read what no part of the index tells.
   def test_earlier_findings_that_depend_on_other_files_as_a_whole
     code = "class A\n  private def odd_spare = 1\n  def odd_open = 1\n  def go = odd_open\nend\n"

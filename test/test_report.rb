@@ -95,5 +95,12 @@ class ReportTest < Minitest::Test
       { "message" => REST, "severity" => "ERROR", "code" => { "value" => "surplus" },
         "location" => { "path" => "a.rb", "range" => { "start" => { "line" => 3, "column" => 3 } } } }
     ], JSON.parse(render("rdjson"))["diagnostics"]
+    Dir.mktmpdir do |root|
+      File.write(File.join(root, "a.rb"), "class A; private def work = 1; end\n")
+      File.write(File.join(root, "b.rb"), "class B < A; def go = work; end\n")
+      found = Declscope::Analysis.new(Declscope::Project.new(root:)).tap(&:verify).diagnostics
+      start = JSON.parse(Declscope::Report.render("rdjson", found)).dig("diagnostics", 0, "suggestions", 0, "range", "start")
+      assert_equal({ "line" => 1, "column" => 1 }, start)
+    end
   end
 end
