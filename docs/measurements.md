@@ -142,7 +142,7 @@ on the racc gem. Before each file was searched only for the names in question, i
 On 2026-12-26 four processes began to share this work. Beyond an ordinary analysis, `dead` then took 0.6 s
 instead of 1.0 s on Mastodon and 2.1 s instead of 3.4 s on Discourse.
 
-All processes together took at most 0.7 GB of memory for a report on Discourse on 2026-12-29 and 1.0 GB
+All processes together took at most 0.7 GB of memory for a report on Discourse on 2026-12-29 and 1.1 GB
 for `dead`, which took up to 1.8 GB before the main process collected its garbage first.
 
 On 2026-12-23, reading and parsing Discourse took 5.3 s with one process, 3.7 s with two, 2.6 s
