@@ -71,6 +71,9 @@ module Declscope
 
       results = analysis.diagnostics.select { |d| selected?(d.path) || (@command == "check" && related?(d)) }
       results = since(analysis, results, files) if @changes
+      @changes&.configs(@config)&.each do |name|
+        $stderr.puts "declscope: #{name} changed. --since leaves out findings that only the configuration brings about, so run a full check too"
+      end
       if (unknown = analysis.unreferenced&.unknown&.size.to_i).positive?
         $stderr.puts "declscope: left out #{Declscope.count(unknown, "declaration")} that a gem that is not installed or not locked may use"
       end

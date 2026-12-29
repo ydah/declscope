@@ -609,6 +609,34 @@ class CLITest < Minitest::Test
     assert_includes cli(1, "--since", "HEAD"), "broken.rb:1"
   end
 
+  def test_since_tells_that_the_configuration_changed
+    git = ->(*args) { system("git", "-C", @dir, *args, out: File::NULL, err: File::NULL) || flunk("git #{args}") }
+    write("a.rb", "class A\n  def initialize = @x = 1\nend\n")
+    write("b.rb", "class B < A\n  def get = @x\nend\n")
+    write(".declscope.yaml", "rules:\n  boundary: off\n")
+    %w[sub new].each { |dir| Dir.mkdir(File.join(@dir, dir)) }
+    write("sub/.declscope.yml", "")
+    write("x.declscope.yml", "")
+    git.call("init", "-q")
+    git.call("add", ".")
+    git.call("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "init")
+    told = lambda do |*args, dir: "."|
+      _, err, status = Open3.capture3({ "DECLSCOPE_SERVER" => "0" }, RbConfig.ruby, EXE, "--since", "HEAD", *args, chdir: File.join(@dir, dir))
+      assert_equal 0, status.exitstatus, err
+      err.scan(/^declscope: (\S+) changed/).flatten
+    end
+    write("x.declscope.yml", "{}\n")
+    write(".declscope-baseline.yml", "packages: {}\n")
+    assert_empty told.call
+    write(".declscope.yaml", "")
+    assert_equal %w[.declscope.yaml], told.call
+    assert_equal %w[x.declscope.yml], told.call("--config", "x.declscope.yml")
+    File.delete(File.join(@dir, "sub/.declscope.yml"))
+    write("new/.declscope.yml", "")
+    assert_equal %w[.declscope.yaml new/.declscope.yml sub/.declscope.yml], told.call.sort
+    assert_equal %w[.declscope.yml], told.call(dir: "sub")
+  end
+
   def test_formats_for_reviews_point_at_changed_lines
     write("Gemfile", "")
     write("b.rb", "class B < A; end\n")

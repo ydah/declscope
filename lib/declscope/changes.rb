@@ -43,9 +43,11 @@ module Declscope
     end
 
     # Whether a file of a kind that the analysis reads changed, with those that were deleted.
-    def relevant?
-      names = git(@root, "diff", "--name-only", "-z", "--no-ext-diff", "--no-renames", @from, "--", ".").split("\0")
-      (names + @lines.keys).any? { |name| ["", ".yaml", ".yml", *SOURCES].include?(File.extname(name)) }
+    def relevant? = names.any? { |name| ["", ".yaml", ".yml", *SOURCES].include?(File.extname(name)) }
+
+    # The configurations that changed, of which only the given one counts if there is one.
+    def configs(given)
+      names.select { |name| given ? File.identical?(File.join(@root, name), given) : %w[.declscope.yaml .declscope.yml].include?(File.basename(name)) }
     end
 
     def touched?(path, line)
@@ -87,6 +89,10 @@ module Declscope
     end
 
     private
+
+    def names
+      @names ||= git(@root, "diff", "--name-only", "-z", "--no-ext-diff", "--no-renames", @from, "--", ".").split("\0").map { |name| relative(name) } | @lines.keys
+    end
 
     # Where the current branch left the revision, whose own later changes are not the branch's. An older revision
     # is that point itself. A range, or a history without such a point, is taken as it is.
