@@ -4,9 +4,9 @@
 
 | Goal | Target | Measured |
 | --- | --- | --- |
-| Reports are correct | 95% of a sample | 204 of 210 (97%), judged by a coding agent. A person has yet to confirm it |
+| Reports are correct | 95% of a sample | 253 of 260 (97%), judged by a coding agent. A person has yet to confirm it |
 | Ancestor chains match Ruby | 99% | 95.8% over 99 gems, where 79 agree in every chain. Rails applications should build the snapshot in CI |
-| Private code that `dead` lists is unused | none wrong | 58 of 58 and later 33 of 33 in GitLab, judged by a coding agent. In ten more code bases 4 of 64 were wrong, which is fixed |
+| Private code that `dead` lists is unused | none wrong | 58 of 58 and later 33 of 33 in GitLab, judged by a coding agent. In ten more code bases 4 of 64 were wrong, which is fixed. Then 26 of 26 in ten others |
 | Crossings that need two or more names | at most 5% per code base | 0% to 4.8% |
 | Public methods that `shrink` lists can be private | none wrong | 1,085 of 1,086 in RuboCop, Puppet, RDoc, Active Record, Active Support and ten gems, by their tests |
 | Whole Mastodon `app/` and `lib/`, cold | 2 s | 0.8 s |
@@ -426,17 +426,21 @@ declaration, its visibility and the use. The second sample is
 | 2026-12-23 | GitLab, Rails, RuboCop and Puma, 10 each | 40 | 0 |
 | 2026-12-25 | Homebrew, fastlane, Vagrant, Chatwoot, Redmine and Sidekiq, 10 each | 59 | 1 |
 | 2026-12-25 | 40 installed gems, one each | 37 | 3 |
+| 2026-12-30 | Capybara, Devise, Faraday, Forem, Hanami, Pry, RDoc, Rouge, Sequel and Sinatra, 5 each | 49 | 1 |
 
-That is 204 of 210 (97%). Two wrong ones of the first five samples join files that are never loaded
+That is 253 of 260 (97%). Two wrong ones of the first five samples join files that are never loaded
 together: two alternative definitions of `Paperclip::LazyThumbnail`, and two
 scripts that each set `@username` at the top level. The third suggested
 `shared(test)` for a use in `lib/trainer/xcresult/test_case_attributes.rb`, which
-counted as a test by its name. Such files in `lib/` no longer do. Nothing had been tuned on the code of the last two samples.
+counted as a test by its name. Such files in `lib/` no longer do. Nothing had been tuned on the code of the last three samples.
 
-In the last sample, one wrong report joins two example programs that each define a class
+In the 40 gems, one wrong report joins two example programs that each define a class
 `Transmitter`. The other two were uses in a file that defines the same method itself, as
 alternative implementations and separate scripts do. Of 8,412 crossings in 303 code bases, 62
 were like that. They are no longer reported, nor is the one of `Paperclip::LazyThumbnail`.
+
+The wrong one of the last sample joins two versions of the class `User` in the tests of Devise,
+one for Active Record and one for Mongoid. It is still reported.
 
 A look at each kind of crossing then found 13 reports that took a call in other code, such as
 `find` in a page object, for a method at the top level of a Rakefile, a test or a script. They
