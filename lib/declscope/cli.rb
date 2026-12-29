@@ -148,7 +148,7 @@ module Declscope
     # The report without an analysis, which could find nothing.
     def unchanged(argv)
       select_paths(argv)
-      output = Report.render(@format, [])
+      output = @diff ? "" : Report.render(@format, [])
       puts output unless output.empty?
       0
     end
@@ -299,6 +299,7 @@ module Declscope
           opts.on("--prune", "Drop entries that are resolved and add none") { @prune = true }
         else
           formats = if measuring? then %w[markdown json]
+                    elsif @command == "map" then %w[text]
                     elsif QUESTIONS.include?(@command) || @command == "doctor" then %w[text json]
                     else Report::FORMATS
                     end

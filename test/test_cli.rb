@@ -576,6 +576,8 @@ class CLITest < Minitest::Test
     assert_empty cli(0, "--since", "HEAD")
     write("notes.md", "Notes\n")
     assert_empty JSON.parse(cli(0, "--since", "HEAD", "--format", "json"))["findings"]
+    # An empty preview is no document either.
+    assert_empty cli(0, "--since", "HEAD", "--format", "json", "--fix", "--diff")
     assert_includes cli(2, "--since", "HEAD", "no_such_dir"), "no such command, file or directory"
     File.delete(File.join(@dir, "old.rb"))
     assert_includes cli(1, "--since", "HEAD"), "broken.rb:1"
@@ -732,6 +734,7 @@ class CLITest < Minitest::Test
     %w[c.rb v2/a.rb].each { |path| File.delete(File.join(@dir, path)) }
     map = cli(0, "map", "A")
     assert_includes map, 'f1 -- "work: descendants" --> f0'
+    assert_includes cli(2, "map", "A", "--format", "json"), "invalid argument: --format json"
     write("m.rb", "class A\n  private def one = 1\n  private def two = 2\nend\n")
     write("n.rb", "class A\n  private def alone = 1\nend\n")
     write("o.rb", "class E < A\n  def go = two + one\nend\n")
