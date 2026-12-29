@@ -305,6 +305,73 @@ class DeadTest < Minitest::Test
                  found.map { |name| name.split.last }.sort
   end
 
+  # The code and what dead --fix leaves of it.
+  REMOVALS = {
+    "the first, in the middle, and the last" => ["class Quince\n  private def odd_a = 1\n\n  def go = 1\n\n  private def odd_b\n    2\n  end\n\n  def on = 1\n\n  private def odd_c = 3 # so\nend\n",
+                                                 "class Quince\n  def go = 1\n\n  def on = 1\nend\n"],
+    "comments above" => ["class Quince\n  def go = 1\n\n  # The others.\n\n  # One.\n  # Two.\n  private def odd_a = 1\n  # rubocop:disable X\n  # It.\n  private def odd_b = 1\n  def on = 1\nend\n",
+                         "class Quince\n  def go = 1\n\n  # The others.\n\n  # rubocop:disable X\n  def on = 1\nend\n"],
+    "each used by another" => ["class Quince\n  def go = 1\n\n  private\n\n  def odd_a = odd_b\n\n  # It.\n  def odd_b = [odd_c, odd_b]\n\n  def odd_c = 1\nend\n", "class Quince\n  def go = 1\n\n  private\nend\n"],
+    "at the top level" => ["# frozen_string_literal: true\ndef odd_a = 1\n\n# It.\nprivate def odd_b = 1\nputs 1\n", "# frozen_string_literal: true\n\nputs 1\n"],
+    "on the first line" => ["def odd_a = 1\n\nputs 1\n# end\n", "puts 1\n# end\n"],
+    "line ends of Windows" => ["class Quince\r\n  private def odd_a = 1\r\n\r\n  def go = \"\u65E5\"\r\nend\r\n", "class Quince\r\n  def go = \"\u65E5\"\r\nend\r\n"],
+    "a class method" => ["class Quince\n  def go = 1\n  private_class_method def self.odd_a = 1\n  class << self\n    private\n    def odd_b = 1\n  end\nend\n",
+                         "class Quince\n  def go = 1\n  class << self\n    private\n  end\nend\n"]
+  }.freeze
+  # Unused methods that something around them may need.
+  KEPT = [
+    "class Quince; private def odd_a = 1; end\n", "class Quince\n  private def odd_a = 1; X = 1\nend\n", "class Quince\n  puts 1; private def odd_a = 1\nend\n",
+    "class Quince\n  def odd_a = 1\n  private :odd_a\nend\n", "class Quince\n  private def odd_a = <<~TEXT\n    raise\n  TEXT\nend\n",
+    "class Quince\n  sig { void }\n\n  private def odd_a = 1\nend\n", "class Quince\n  override\n  # It.\n  private def odd_a = 1\nend\n",
+    "class Quince\n  private def odd_a\n    def go = 1\n  end\nend\n", "class Quince\n  if X\n    private def odd_a = 1\n  end\nend\n", "class Quince\n  X = 1\n  private def odd_a = odd_b\n  private def odd_b = 1; Y = 1\nend\n"
+  ].freeze
+
+  def fixed(files, *args)
+    Dir.mktmpdir do |dir|
+      files.each { |path, text| File.binwrite(File.join(dir, path), text) }
+      out, err, status = Open3.capture3(RbConfig.ruby, EXE, "dead", "--fix", *args, chdir: dir)
+      yield out, err, status.exitstatus, files.to_h { |path, _| [path, File.read(File.join(dir, path), encoding: "UTF-8")] }
+    end
+  end
+
+  def test_fix_deletes_unused_methods
+    REMOVALS.each do |name, (code, left)|
+      fixed({ "a.rb" => code }) { |out, err, status, files| assert_equal [left, "", 0], [files["a.rb"], out, status], "#{name}: #{err}" }
+    end
+  end
+
+  def test_fix_keeps_what_the_code_around_may_need
+    KEPT[..-2].each { |code| fixed({ "a.rb" => code }) { |out, _, status, files| assert_equal [code, 1, 3], [files["a.rb"], out.lines.size, status] } }
+    # What a method that goes uses goes only with it, but may stay without it.
+    fixed({ "a.rb" => KEPT.last }) { |out, _, status, files| assert_equal ["class Quince\n  X = 1\n  private def odd_b = 1; Y = 1\nend\n", 1, 3], [files["a.rb"], out.lines.size, status] }
+    used = { "a.rb" => "class Quince\n  X = 1\n  private def odd_a = 1\nend\n", "b.rb" => "class Quince\n  Y = 1; private def odd_b = odd_a\nend\n" }
+    fixed(used) { |out, _, status, files| assert_equal [used, 2, 3], [files, out.lines.size, status] }
+  end
+
+  def test_nothing_goes_when_the_rest_would_change
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "a.rb"), "class Quince\n  private def odd_a = 1\n  def go = 1\nend\n")
+      analysis = Declscope::Analysis.new(Declscope::Project.new(root: File.realpath(dir)), dead: true)
+      count = -> { analysis.diagnostics.tap { |found| analysis.remove(found) }.sum { |finding| finding.edits.size } }
+      assert_equal 1, count.call
+      assert_equal 0, analysis.stub(:applied, analysis) { count.call }
+      assert_equal 0, analysis.stub(:applied, ->(_) { raise Declscope::Error }) { count.call }
+    end
+  end
+
+  def test_help_tells_what_fix_does
+    help = ->(*args) { Open3.capture2(RbConfig.ruby, EXE, *args, "--help").first[/--fix +(.*)/, 1] }
+    assert_equal ["Delete unused methods", "Apply safe fixes"], [help.call("dead"), help.call("check")]
+  end
+
+  def test_a_preview_of_what_goes
+    code = "class Quince\n  def go = 1\n\n  # It.\n  private def odd_a = 1\nend\n"
+    fixed({ "a.rb" => code }, "--diff") do |out, _, status, files|
+      assert_equal [code, 0], [files["a.rb"], status]
+      assert_equal "--- a/a.rb\n+++ b/a.rb\n@@ -1,6 +1,3 @@\n class Quince\n   def go = 1\n-\n-  # It.\n-  private def odd_a = 1\n end\n", out
+    end
+  end
+
   def test_what_an_assignment_reads_itself
     found, = dead("a.rb" => "class A\n  def go = @odd_users ||= 1\n  private def odd_lost = p(@odd_users)\nend\n")
     assert_equal ["method A#odd_lost"], found

@@ -24,7 +24,7 @@ module Declscope
         rename LOCATION NAME
                           Rename a private declaration and every use of it
         shrink            List public methods that could be private
-        dead              List private declarations that nothing refers to or reads
+        dead              List private declarations that nothing refers to or reads, and delete methods with --fix
         snapshot, trace, doctor
                           Record and check runtime evidence
         server, lsp, mcp  Answer commands, editors and agents from memory
@@ -244,7 +244,11 @@ module Declscope
 
     def report(analysis, results)
       # Only these tell whether a finding has a fix.
-      analysis.verify(results) if @fix || %w[json rdjson].include?(@format)
+      if @command == "dead"
+        analysis.remove(results) if @fix
+      elsif @fix || %w[json rdjson].include?(@format)
+        analysis.verify(results)
+      end
       if @fix
         apply(results)
         results.reject! { |d| d.edits.any? }
@@ -299,8 +303,8 @@ module Declscope
           opts.on("--since REV", "Report only findings that changes since a git revision touch or bring about") { |v| @since = v }
         end
         opts.on("--files", "Accepted for compatibility: check always reads its arguments as files") if @command == "check"
-        if [nil, "check"].include?(@command)
-          opts.on("--fix", "Apply safe fixes") { @fix = true }
+        if [nil, "check", "dead"].include?(@command)
+          opts.on("--fix", @command == "dead" ? "Delete unused methods" : "Apply safe fixes") { @fix = true }
           opts.on("--diff", "Preview --fix without writing") { @diff = true }
         end
         opts.on("-v", "--version") { puts VERSION; @done = true }

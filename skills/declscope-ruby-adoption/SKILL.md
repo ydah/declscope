@@ -32,4 +32,5 @@ description: Introduce declscope to a Ruby repository, measure namespace crossin
    Use `bundle exec declscope baseline --prune` to drop resolved entries without
    recording new findings.
 6. Run `bundle exec declscope dead` after moving helpers. Confirm that each listed
-   declaration is unused before deleting it.
+   declaration is unused before deleting it. `bundle exec declscope dead --fix --diff`
+   previews the deletion of the methods, and `--fix` alone writes it.

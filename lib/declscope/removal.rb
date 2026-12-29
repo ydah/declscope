@@ -1,0 +1,129 @@
+# frozen_string_literal: true
+
+require "prism"
+
+module Declscope
+  # Edits that take unused methods out of their files, with the comments above them. A method stays
+  # when code around it may need it, or when a method that uses it stays.
+  class Removal
+    # Calls without a block that say nothing about the method below them.
+    PLAIN = %i[private protected public module_function private_class_method private_constant public_class_method
+               include extend prepend attr_reader attr_writer attr_accessor require require_relative].freeze
+    # Comments that also speak of the code below the method.
+    SWITCHES = /rubocop:|standard:|steep:|:nocov:|@!/
+    private_constant :PLAIN, :SWITCHES
+
+    def initialize(analysis)
+      @analysis, @index = analysis, analysis.index
+      @lines = Hash.new { |all, file| all[file] = file.content.lines }
+      @bodies = Hash.new { |all, file| all[file] = bodies(file) }
+      @starts = {}
+    end
+
+    # Give each finding about a method that can go the edits that take it out.
+    def propose(findings)
+      spans = findings.to_h { |finding| [finding, span(finding.subject)] }.compare_by_identity.compact
+      loop do
+        gone = spans.keys.map(&:subject)
+        needed = spans.keys.reject do |finding|
+          finding.subject.uses.all? { |use| gone.any? { |other| other.holds?(use) } }
+        end
+        break if needed.empty?
+
+        needed.each { |finding| spans.delete(finding) }
+      end
+      taken = Hash.new { |all, file| all[file] = Set.new }
+      spans.each { |finding, span| finding.edits = edits(finding.subject.file, span, taken[finding.subject.file]) }
+      spans.each_key { |finding| finding.edits = [] } unless sound?(spans.keys)
+    end
+
+    private
+
+    # The first and last line of a method and the comments above it, counted from zero, and whether
+    # they come first in the module.
+    def span(subject)
+      decl = subject.decl
+      return unless decl.kind == :method && @index.visibility_sites(decl).empty?
+
+      file, lines = decl.file, @lines[decl.file]
+      node, before = @bodies[file][decl.start.start_offset]
+      return unless node && alone?(node, lines)
+
+      first = node.location.start_line - 1
+      # Those at the top of a file are about the file.
+      first -= 1 while (before || decl.owner != "Object") && lines[first - 1].match?(/\A\s*#/) && !lines[first - 1].match?(SWITCHES)
+      [first, node.location.end_line - 1, before.nil? && (first.zero? || !lines[first - 1].match?(/\A\s*#/))] unless bound?(before, first, lines)
+    end
+
+    # The methods right in the body of a module or a file, by offset, each with the statement before it.
+    def bodies(file)
+      found = {}
+      Prism.parse(file.content).value.breadth_first_search do |node|
+        body = node.is_a?(Prism::ProgramNode) ? node.statements : (node.body if module?(node))
+        body.body.each_with_index { |child, i| found[child.location.start_offset] = [child, (body.body[i - 1] if i.positive?)] if method?(child) } if body.is_a?(Prism::StatementsNode)
+        false
+      end
+      found
+    end
+
+    def module?(node) = [Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].include?(node.class)
+
+    # def name, or private def name.
+    def method?(node)
+      node.is_a?(Prism::DefNode) ||
+        (node.is_a?(Prism::CallNode) && node.receiver.nil? && PLAIN.include?(node.name) && node.arguments&.arguments&.one? && node.arguments.arguments.first.is_a?(Prism::DefNode))
+    end
+
+    # Whether nothing else is on the lines of the method, all of it is, and it defines no other.
+    def alone?(node, lines)
+      from, to = node.location.start_line - 1, node.location.end_line - 1
+      return false unless lines[from].byteslice(0, node.location.start_column).strip.empty?
+      return false unless lines[to].byteslice(node.location.end_column..).match?(/\A\s*(?:#.*)?\Z/)
+
+      method = node.is_a?(Prism::DefNode) ? node : node.arguments.arguments.first
+      node.breadth_first_search do |part|
+        # The text of a heredoc may go on below.
+        (part.is_a?(Prism::DefNode) && part != method) || (part.respond_to?(:closing_loc) && part.closing_loc && part.closing_loc.end_offset > node.location.end_offset)
+      end.nil?
+    end
+
+    # Whether the statement before may be about the method, as sig { void } or memoize is.
+    def bound?(before, first, lines)
+      return false unless before.is_a?(Prism::CallNode) && before.receiver.nil? && !method?(before)
+
+      !before.block.nil? || (!PLAIN.include?(before.name) && before.location.end_line == first && !lines[first].strip.empty?)
+    end
+
+    # One edit for each line, with an empty one that would be left next to another or at an end.
+    # taken: the lines of the file that go with the methods before.
+    def edits(file, span, taken)
+      first, last, opens = span
+      lines = @lines[file]
+      blank = ->(at) { lines[at]&.strip&.empty? }
+      gone = [*first..last]
+      above = first - 1
+      above -= 1 while taken.include?(above)
+      if blank.(last + 1) && (opens || blank.(first - 1))
+        gone << last + 1
+      elsif blank.(above) && lines[last + 1]&.match?(/\A\s*end\b/)
+        gone << above
+      end
+      taken.merge(gone)
+      starts = @starts[file] ||= lines.each_with_object([0]) { |line, all| all << all.last + line.bytesize }
+      gone.map { |at| Edit.new(file, starts[at], starts[at + 1], "") }
+    end
+
+    # Whether every other method and module is still there after the edits.
+    def sound?(findings)
+      return true if findings.empty?
+
+      gone = findings.to_set { |finding| finding.subject.decl }.compare_by_identity
+      left = names(@index.declarations.reject { |decl| gone.include?(decl) })
+      left == names(@analysis.applied(Fix.changes(findings)).index.declarations)
+    rescue Error
+      false
+    end
+
+    def names(declarations) = declarations.select { |decl| %i[method constant].include?(decl.kind) }.map { |decl| [decl.owner, decl.level, decl.name, decl.visibility] }.tally
+  end
+end

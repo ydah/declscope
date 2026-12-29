@@ -117,6 +117,36 @@ module Declscope
       selected.each { |d| d.edits = [] }
     end
 
+    # The analysis after changes, a hash of new contents by source. It is kept, so that checking
+    # the fixes again after an edit is as cheap as the edit.
+    def applied(changes)
+      @fixed = (@fixed || {}).select { |file, _| changes.key?(file) }
+      updated = sources.map do |file|
+        next file unless (text = changes[file])
+
+        identity, content, copy = @fixed[file]
+        next copy if identity == file.identity && content == text
+
+        copy = file.with_content(text)
+        @fixed[file] = [file.identity, text, copy]
+        copy
+      end
+      if @evidence
+        evidence = Evidence.new(@evidence.snapshot, @evidence.trace)
+        Analysis.new(project, sources: updated, fixes: false, evidence:)
+      elsif @after
+        @after.update(project, sources: updated, evidence: nil)
+      else
+        @after = dup.detach.update(project, sources: updated, evidence: nil)
+      end
+    end
+
+    # Edits that take out the unused methods among the findings, apart from those that something may still need.
+    def remove(selected)
+      require_relative "removal"
+      Removal.new(self).propose(selected)
+    end
+
     # The tokens that can name each kind. Keywords have their own.
     NAMES = { method: %i[IDENTIFIER METHOD_NAME], ivar: [:INSTANCE_VARIABLE], cvar: [:CLASS_VARIABLE], constant: [:CONSTANT] }.freeze
     private_constant :NAMES
@@ -292,30 +322,6 @@ module Declscope
       files.each_with_object(Set.new) do |file, found|
         dir = file.directory
         found << dir unless (first[dir] ||= file.identity) == file.identity
-      end
-    end
-
-    # The analysis after changes, a hash of new contents by source. It is kept, so that checking
-    # the fixes again after an edit is as cheap as the edit.
-    def applied(changes)
-      @fixed = (@fixed || {}).select { |file, _| changes.key?(file) }
-      updated = sources.map do |file|
-        next file unless (text = changes[file])
-
-        identity, content, copy = @fixed[file]
-        next copy if identity == file.identity && content == text
-
-        copy = file.with_content(text)
-        @fixed[file] = [file.identity, text, copy]
-        copy
-      end
-      if @evidence
-        evidence = Evidence.new(@evidence.snapshot, @evidence.trace)
-        Analysis.new(project, sources: updated, fixes: false, evidence:)
-      elsif @after
-        @after.update(project, sources: updated, evidence: nil)
-      else
-        @after = dup.detach.update(project, sources: updated, evidence: nil)
       end
     end
 

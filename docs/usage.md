@@ -17,13 +17,13 @@ The Go executable and Ruby executable share a name. Use Bundler to select this o
 | `--since REV` | Report only findings whose declaration or use is on a line changed since a git revision, or since the current branch left it, and those that the changes brought about elsewhere. Untracked files count |
 | `--no-test` | Skip test files during resolution |
 | `--config PATH` | Use one YAML file in place of configuration discovery |
-| `--fix` | Apply edits after rechecking the proposed changes in memory |
+| `--fix` | Apply edits after rechecking the proposed changes in memory. With `dead`, delete unused methods |
 | `--fix --diff` | Print a unified diff that `git apply` accepts, without changing files |
 | `--allow-errors` | Leave out files with syntax errors. `survey` leaves out their packages and lists them. `rename` and `baseline` need every file and refuse it |
 | `survey [paths]` | Summarize packages, enabled rules, crossings, the scopes that these need, and suppressions |
 | `inspect DIR` | Show namespace edges and declarations in one directory. Both reports accept `--format json` or `--format markdown` |
 | `shrink` | Suggest public methods to review for private visibility: those that only their own class or module is seen to call. Never edits code |
-| `dead [paths]` | List private methods and constants that nothing refers to, and those that only such code refers to. Also list instance and class variables that are assigned but never read. Names in strings, also those of extensions in C, Java or Rust, and in installed gems count as references. Never edits code |
+| `dead [paths]` | List private methods and constants that nothing refers to, and those that only such code refers to. Also list instance and class variables that are assigned but never read. Names in strings, also those of extensions in C, Java or Rust, and in installed gems count as references. `--fix` deletes the methods among them, with the comments above, and `--fix --diff` previews that. It leaves a method that shares a line with other code, that a call such as `sig` precedes, or that `private :name` names. Run it again for what only the deleted methods used |
 | `baseline [paths]` | Regenerate baseline files for the selected packages |
 | `check FILES` | Report findings at the files or reached from them. Use after editing files |
 | `explain PATH:LINE[:COL]` | Show how a use resolves and why it is admitted, or a declaration's scope and uses. Also takes a declaration as findings name it, such as `User#token` |
