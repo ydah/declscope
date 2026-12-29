@@ -420,6 +420,7 @@ class LSPAnswersTest < Minitest::Test
     # What the client has open counts instead of the file.
     write("a.rb", "class A; end\n")
     tell("textDocument/didSave", { textDocument: { uri: uri("a.rb") } })
+    changed.("a.rb")
     changed.(*["a.rb"] * 20)
     assert_empty published
     write("a.rb", A)
@@ -452,6 +453,70 @@ class LSPAnswersTest < Minitest::Test
     tell("textDocument/didClose", { textDocument: { uri: uri("b.rb") } })
     assert_empty published
     assert_nil ask("textDocument/hover", at("b.rb", 0, 6))["result"]
+  end
+
+  # Two classes that define, call and share what others may have.
+  def random_text(rng)
+    names = %w[one two three]
+    %w[A B C D].sample(2, random: rng).sort.map do |own|
+      parent = ("A"...own).to_a.sample(random: rng)
+      lines = Array.new(rng.rand(1..3)) do |i|
+        name = names.sample(random: rng)
+        ["private def #{name} = @#{name} = 1", "def go#{i} = [#{name}, @#{name}]", "# declscope:#{%w[shared private shared(descendants) nope].sample(random: rng)}\n  private def #{name} = 1"].sample(random: rng)
+      end
+      "class #{own}#{" < #{parent}" if parent && rng.rand < 0.7}\n  #{lines.join("\n  ")}\nend\n"
+    end.join
+  end
+
+  # What a client that sees every change is told equals what a new server tells about the same state.
+  # DECLSCOPE_SEEDS=1..200 runs more sequences than the default.
+  def test_a_client_that_watches_is_told_what_a_new_server_tells
+    first, last = ENV.fetch("DECLSCOPE_SEEDS", "1..4").split("..").map { |n| Integer(n) }
+    told = 0
+    (first..last).each do |seed|
+      rng, held, shown = Random.new(seed), {}, {}
+      Dir.children(@root).each { |name| File.delete(File.join(@root, name)) }
+      files = %w[a.rb b.rb c.rb d.rb]
+      files.each { |path| write(path, random_text(rng)) }
+      start(WATCHES)
+      server, output = @server, @output
+      40.times do |step|
+        changes = []
+        change = lambda do |path, text|
+          before = File.exist?(File.join(@root, path))
+          text ? write(path, text) : (File.delete(File.join(@root, path)) if before)
+          changes << { uri: uri(path), type: before && text ? 2 : (text ? 1 : 3) } if text || before
+        end
+        rng.rand(1..3).times do
+          path = files.sample(random: rng)
+          case rng.rand(8)
+          when 0 then type(path, held[path] = File.exist?(File.join(@root, path)) && rng.rand < 0.5 ? File.read(File.join(@root, path)) : random_text(rng), method: "didOpen") unless held.key?(path)
+          when 1, 2 then type(path, held[path] = random_text(rng)) if held.key?(path)
+          when 3
+            next unless held.key?(path)
+
+            change.(path, held[path])
+            tell("textDocument/didSave", { textDocument: { uri: uri(path) } })
+          when 4 then tell("textDocument/didClose", { textDocument: { uri: uri(path) } }) if held.delete(path)
+          when 5 then change.(path, random_text(rng))
+          when 6 then change.(path, rng.rand < 0.5 ? nil : random_text(rng))
+          else
+            change.(*[["view.erb", "<%= #{%w[one two].sample(random: rng)} %>"], [".declscope.yaml", ["{}", "rules: {surplus: off}", "filter: {omit: [b.rb]}"].sample(random: rng)]].sample(random: rng))
+          end
+        end
+        tell("workspace/didChangeWatchedFiles", { changes: }) if changes.any?
+        next if rng.rand < 0.3
+
+        shown.merge!(published)
+        start
+        held.each { |path, text| type(path, text, method: "didOpen") }
+        fresh = published
+        told += fresh.size
+        assert_equal fresh.reject { |_, found| found.empty? }, shown.reject { |_, found| found.empty? }, "seed #{seed}, step #{step}"
+        @server, @output = server, output
+      end
+    end
+    assert_operator told, :>, 100
   end
 
   def test_files_that_nobody_watches_are_read_again

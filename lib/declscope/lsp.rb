@@ -13,10 +13,9 @@ module Declscope
                "**/.declscope*.{yaml,yml}", "**/{Gemfile.lock,gems.locked}", "**/tmp/declscope/*.json"].freeze
 
     FIX_ALL = "source.fixAll.declscope"
-    # The type of a change to a file that was there before and still is.
-    CHANGED = 2
+    # With more changes than this, as after a branch switch, a look at all files takes less time.
     MANY = 20
-    private_constant :CHANGED, :MANY
+    private_constant :MANY
 
     # workspaces: returns a workspace for a root. lock: held while handling a message, for a
     # workspace that shares its state.
@@ -52,8 +51,7 @@ module Declscope
                when "textDocument/didSave" then return reread([params["textDocument"]])
                when "workspace/didChangeWatchedFiles"
                  changes = params["changes"]
-                 # Another file or many files, as after a branch switch, take a look at all of them.
-                 return changes.size.between?(1, MANY) && changes.all? { |change| change["type"] == CHANGED } ? reread(changes) : outdate
+                 return changes.size.between?(1, MANY) ? reread(changes) : outdate
                when "shutdown" then nil
                when "textDocument/didOpen", "textDocument/didChange", "textDocument/didClose"
                  document(method, params)
