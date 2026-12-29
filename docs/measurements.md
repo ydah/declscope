@@ -265,6 +265,10 @@ use, in a module that `prepend_mod` puts before the class that reads it.
 Fourteen of them, in Brakeman, RDoc and YARD, were then deleted from copies. The reports of
 Brakeman on Mastodon and Discourse and the pages that the other two made of RDoc stayed the same.
 
+On 2026-12-29 `dead --fix` ran on copies of the latest installed version of 697 gems, with the gems
+they depend on. It deleted 905 lines from 244 files of 125 gems. Every file still parsed, a second run found
+nothing more to delete, and the 117 gems that load by their name still loaded. Their tests did not run.
+
 On 2026-12-28 `dead` listed 33 declarations in GitLab, where only Ruby files, templates and C
 sources were checked out. All were unused by reading the source and searching those files for
 the name.

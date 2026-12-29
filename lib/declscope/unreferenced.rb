@@ -138,6 +138,8 @@ module Declscope
     def initialize(analysis)
       @index = analysis.index
       @root = analysis.project.root
+      # Whoever uses a gem may call what it defines at the top level.
+      @published = analysis.project.paths.filter_map { |path| File.join(File.dirname(path), "lib", "") if path.end_with?(".gemspec") }
       @ran = (analysis.evidence&.calls || []).group_by(&:first)
       found = unmentioned(closed(analysis.sites.select { |site| candidate?(site.decl) && !ran?(site.decl) }), analysis.sources)
       @sites = closed(unexpected(found)).to_set.compare_by_identity
@@ -149,8 +151,8 @@ module Declscope
 
     def candidate?(decl)
       decl.visibility == :private && decl.name.match?(/\A@{0,2}[\w[^\x00-\x7F]]+[!?=]?\z/) &&
-        !(decl.owner == "Object" && (decl.file.path.match?(TASKS) || decl.file.content.b.match?(CONSOLE))) &&
-        !@index.uncertain?(decl) && !@index.overrides?(decl) && !@index.shares?(decl) && !@index.unknown_host?(decl) && !calls_super?(decl) && !kept?(decl) &&
+        !(decl.owner == "Object" && (decl.file.path.match?(TASKS) || File.join(@root, decl.file.path).start_with?(*@published) || decl.file.content.b.match?(CONSOLE))) &&
+        !@index.uncertain?(decl) && !@index.overrides?(decl) && !@index.shares?(decl) && !@index.unknown_host?(decl) && !calls_super?(decl) && !kept?(decl) && !documented?(decl) &&
         !(decl.kind == :ivar && @index.adrift?(decl.name))
     end
 
@@ -164,6 +166,12 @@ module Declscope
         ref.name == decl.name && ref.via != :write && ref.kind == decl.kind && ref.owner == decl.owner &&
           ref.positions.each_slice(4).any? { |offset, *| offset == decl.location.start_offset }
       end
+    end
+
+    # Whether RDoc is told to show it though it is private, as a class of other code may use it.
+    def documented?(decl)
+      start, content = decl.location.start_offset, decl.file.content
+      content.byteslice(start...content.byteindex("\n", start)).match?(/#.*:doc:/)
     end
 
     # Whether a trace has a call from inside the method.

@@ -75,6 +75,10 @@ module Declscope
         $stderr.puts "declscope: left out #{Declscope.count(unknown, "declaration")} that a gem that is not installed or not locked may use"
       end
       if @command == "dead" && results.any? && Packs.lockfile(@project.root).empty?
+        names = @fix ? Dir.children(@project.root) : []
+        if names.grep(/\A(?:Gemfile|gems\.rb|.+\.gemspec)\z/).any? && (names & %w[Gemfile.lock gems.locked]).empty?
+          raise ArgumentError, "dead --fix needs a Gemfile.lock, as a gem may use what is listed"
+        end
         $stderr.puts "declscope: without a Gemfile.lock no gem was read, and one may use what is listed"
       end
       if @command == "shrink" && (published = analysis.published.select { |file| selected?(file.path) }).any?

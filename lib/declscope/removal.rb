@@ -16,7 +16,11 @@ module Declscope
     HARMLESS = [Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::SelfNode, Prism::IntegerNode, Prism::FloatNode, Prism::StringNode,
                 Prism::SymbolNode, Prism::ArrayNode, Prism::HashNode, Prism::AssocNode, Prism::LocalVariableReadNode,
                 Prism::InstanceVariableReadNode, Prism::ClassVariableReadNode].freeze
-    private_constant :PLAIN, :SWITCHES, :HARMLESS
+    # Native code may need an object that only an unread variable keeps from being collected.
+    NATIVE = /\b(?:FFI|Fiddle)\b/
+    # A comment on a line of its own.
+    COMMENT = /\A\s*#/
+    private_constant :PLAIN, :SWITCHES, :HARMLESS, :NATIVE, :COMMENT
 
     def initialize(analysis)
       @analysis, @index = analysis, analysis.index
@@ -55,33 +59,33 @@ module Declscope
       end
     end
 
-    # The file and line of an assignment, as span gives those of a method.
+    # The file and lines of an assignment, as span gives those of a method.
     def assignment(file, offset)
-      node, before = @bodies[file][offset]
-      return unless node && alone?(node, @lines[file])
+      node, _, opening = @bodies[file][offset]
+      return unless node && alone?(node, @lines[file]) && !file.content.match?(NATIVE)
 
       first = node.location.start_line - 1
       # A comment may also speak of the lines below.
-      [file, first, node.location.end_line - 1, before.nil?] unless first.positive? && @lines[file][first - 1].match?(/\A\s*#/)
+      [file, first, node.location.end_line - 1, opening] unless first.positive? && @lines[file][first - 1].match?(COMMENT)
     end
 
-    # The file, the first and last line of a method and the comments above it, counted from zero, and whether
-    # they come first in the module.
+    # The file, the first and last line of a method and the comments above it, counted from zero, and the line
+    # where the module's body opens.
     def span(decl)
       return unless @index.visibility_sites(decl).empty?
 
       file, lines = decl.file, @lines[decl.file]
-      node, before = @bodies[file][decl.start.start_offset]
+      node, before, opening = @bodies[file][decl.start.start_offset]
       return unless node && alone?(node, lines)
 
       first = node.location.start_line - 1
       # Those at the top of a file are about the file.
-      first -= 1 while (before || decl.owner != "Object") && lines[first - 1].match?(/\A\s*#/) && !lines[first - 1].match?(SWITCHES)
-      [file, first, node.location.end_line - 1, before.nil? && (first.zero? || !lines[first - 1].match?(/\A\s*#/))] unless bound?(before, first, lines)
+      first -= 1 while (before || decl.owner != "Object") && lines[first - 1].match?(COMMENT) && !lines[first - 1].match?(SWITCHES)
+      [file, first, node.location.end_line - 1, opening] unless bound?(before, first, lines)
     end
 
     # The methods right in the body of a module or a file, and assignments there or in a method that does not
-    # return them, by offset, each with the statement before it.
+    # return them, by offset, each with the statement before it and the line of the first one.
     def bodies(file)
       found = {}
       Prism.parse(file.content).value.breadth_first_search do |node|
@@ -92,7 +96,7 @@ module Declscope
         body.body.each_with_index do |child, i|
           next unless assignment?(child) ? !method || node.name == :initialize || child != body.body.last : method?(child)
 
-          found[child.location.start_offset] = [child, (body.body[i - 1] if i.positive?)]
+          found[child.location.start_offset] = [child, (body.body[i - 1] if i.positive?), body.location.start_line - 1]
         end
         false
       end
@@ -134,13 +138,14 @@ module Declscope
     # One edit for each line, with an empty one that would be left next to another or at an end.
     # taken: the lines of the file that go with the methods before.
     def edits(file, span, taken)
-      first, last, opens = span
+      first, last, opening = span
       lines = @lines[file]
       blank = ->(at) { lines[at]&.strip&.empty? }
       gone = [*first..last]
       above = first - 1
       above -= 1 while taken.include?(above)
-      if blank.(last + 1) && (opens || blank.(first - 1))
+      opens = above < opening && (above.negative? || !lines[above].match?(COMMENT))
+      if blank.(last + 1) && (opens || blank.(above))
         gone << last + 1
       elsif blank.(above) && lines[last + 1]&.match?(/\A\s*end\b/)
         gone << above

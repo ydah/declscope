@@ -323,6 +323,8 @@ class DeadTest < Minitest::Test
     "literals and other variables" => ["def go(one)\n  @odd = one\n  @odd = [1, nil, { a: true, b: :c }, \"d\", self, 1.5, false, @odd_too, @@odd_three] # so\n  1\nend\n", "def go(one)\n  1\nend\n"],
     "the end of a constructor" => ["def initialize(one)\n  puts one\n\n  @odd = one\nend\n", "def initialize(one)\n  puts one\nend\n"],
     "all of a constructor" => ["def initialize\n  @odd = {}\n\n  @odd_too = nil\nend\n", "def initialize\nend\n"],
+    "several between empty lines" => ["def go(one)\n  @odd = 1\n  @odd_too = 2\n\n  puts one\n\n  @odd_three = 1\n  @odd_four = 2\n\n  one\nend\n", "def go(one)\n  puts one\n\n  one\nend\n"],
+    "below the first statement" => ["def go(one)\n  puts one\n  @odd = 1\n\n  one\nend\n", "def go(one)\n  puts one\n\n  one\nend\n"],
     "in a class" => ["@@odd = 1\n\ndef go = 1\n", "def go = 1\n"],
     "in an unused method" => ["def go = 1\nprivate def odd\n  @odd = 1\n  2\nend\n", "def go = 1\n"],
     "read in an unused method" => ["def go(one)\n  @odd = one\n  one\nend\nprivate def odd = @odd\n", "def go(one)\n  one\nend\n"]
@@ -331,6 +333,7 @@ class DeadTest < Minitest::Test
   ASSIGNING = [
     "def go\n  @odd = 1\nend\n", "def go = @odd = 1\n", "def initialize(one) = @odd = one\n", "def go\n  @odd = work\n  1\nend\n", "def go\n  @odd = [work]\n  1\nend\n",
     "def go\n  @odd = Work\n  1\nend\n", "def go(one)\n  @odd = \"\#{one}\"\n  1\nend\n", "def go\n  # It.\n  @odd = 1\n  1\nend\n", "def go\n  @odd = 1; work\nend\n",
+    "def go(one)\n  @odd = one\n  Fiddle.call(one)\nend\n", "def go(one)\n  @odd = one\n  FFI.call(one)\nend\n",
     "def go\n  work; @odd = 1\n  1\nend\n", "def go(one)\n  @odd = 1 if one\n  1\nend\n", "def go(one)\n  @odd, two = one\n  two\nend\n",
     "def go\n  @odd = <<~TEXT\n    a\n  TEXT\n  1\nend\n", "def go\n  @odd = 1\n  1\nend\n\ndef on\n  @odd = work\n  1\nend\n"
   ].freeze
@@ -372,6 +375,28 @@ class DeadTest < Minitest::Test
     ASSIGNING.each { |code| fixed({ "a.rb" => inside.(code) }) { |out, _, status, files| assert_equal [inside.(code), 1, 3], [files["a.rb"], out.lines.size, status] } }
     files = { "a.rb" => inside.("def go(one)\n  @odd = one\n  1\nend\n"), "b.rb" => inside.("def on(one)\n  @odd = one\n  2\nend\n") }
     fixed(files) { |_, _, status, left| assert_equal [0, inside.("def go(one)\n  1\nend\n"), inside.("def on(one)\n  2\nend\n")], [status, *left.values] }
+  end
+
+  def test_fix_needs_to_know_the_gems
+    code = { "a.rb" => "class Quince\n  private def odd_a = 1\n  def go = 1\nend\n" }
+    %w[Gemfile gems.rb quince.gemspec].each do |name|
+      fixed(code.merge(name => "")) do |out, err, status, files|
+        assert_equal ["", "declscope: dead --fix needs a Gemfile.lock, as a gem may use what is listed\n", 2, code["a.rb"]], [out, err, status, files["a.rb"]]
+      end
+    end
+    fixed(code.merge("Gemfile" => "", "Gemfile.lock" => "GEM\n  specs:\n")) { |_, _, status, files| assert_equal [0, "class Quince\n  def go = 1\nend\n"], [status, files["a.rb"]] }
+  end
+
+  def test_methods_that_rdoc_shows
+    code = "class Quince\n  private\n\n  def odd_a # :doc:\n  end\n\n  def odd_b(one) # It. :doc:\n  end\n\n  def odd_c # :nodoc:\n  end\n\n  def odd_d\n    # :doc:\n  end\nend\n"
+    assert_equal ["method Quince#odd_c", "method Quince#odd_d"], dead("a.rb" => code).first
+  end
+
+  def test_what_a_gem_defines_at_the_top_level
+    code = "def odd_a = 1\n"
+    files = { "quince.gemspec" => "", "lib/quince.rb" => code, "gems/pear/pear.gemspec" => "", "gems/pear/lib/pear.rb" => "def odd_b = 1\n", "test/lib/helper.rb" => "def odd_c = 1\n",
+              "gems/pear/lib/core.rb" => "class Core\n  private def odd_d = 1\nend\n" }
+    assert_equal ["method Core#odd_d", "method Object#odd_c"], dead(files).first.sort
   end
 
   def test_nothing_goes_when_the_rest_would_change
