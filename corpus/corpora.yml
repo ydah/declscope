@@ -9,8 +9,9 @@ discourse:
   repository: https://github.com/discourse/discourse.git
   commit: 2ac79af3b9fb14939d34bb3f7ae25262e368190f
 gitlab:
-  repository: https://gitlab.com/gitlab-org/gitlab.git
-  commit: 76ad39f8754f76753e98aab4710cf9aa5ed7b3f2
+  # The mirror of the free edition. gitlab.com refuses such a fetch from GitHub Actions.
+  repository: https://github.com/gitlabhq/gitlabhq.git
+  commit: d7b9a6176ab4e279465ba3ee09922cde2b74de47
 rubocop:
   repository: https://github.com/rubocop/rubocop.git
   commit: 653809ce3e19674a1fa62f91ae24919f476983a6
