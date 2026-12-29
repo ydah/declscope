@@ -3,15 +3,20 @@
 require "prism"
 
 module Declscope
-  # Edits that take unused methods out of their files, with the comments above them. A method stays
-  # when code around it may need it, or when a method that uses it stays.
+  # Edits that take unused methods out of their files, with the comments above them, and the assignments
+  # of unused variables. A method stays when code around it may need it, or when a method that uses it stays.
+  # A variable stays when one of its assignments does more than set it.
   class Removal
     # Calls without a block that say nothing about the method below them.
     PLAIN = %i[private protected public module_function private_class_method private_constant public_class_method
                include extend prepend attr_reader attr_writer attr_accessor require require_relative].freeze
     # Comments that also speak of the code below the method.
     SWITCHES = /rubocop:|standard:|steep:|:nocov:|@!/
-    private_constant :PLAIN, :SWITCHES
+    # Values that take no other code to compute.
+    HARMLESS = [Prism::NilNode, Prism::TrueNode, Prism::FalseNode, Prism::SelfNode, Prism::IntegerNode, Prism::FloatNode, Prism::StringNode,
+                Prism::SymbolNode, Prism::ArrayNode, Prism::HashNode, Prism::AssocNode, Prism::LocalVariableReadNode,
+                Prism::InstanceVariableReadNode, Prism::ClassVariableReadNode].freeze
+    private_constant :PLAIN, :SWITCHES, :HARMLESS
 
     def initialize(analysis)
       @analysis, @index = analysis, analysis.index
@@ -20,30 +25,50 @@ module Declscope
       @starts = {}
     end
 
-    # Give each finding about a method that can go the edits that take it out.
+    # Give each finding about a method or variable that can go the edits that take it out.
     def propose(findings)
-      spans = findings.to_h { |finding| [finding, span(finding.subject)] }.compare_by_identity.compact
+      spans = findings.to_h { |finding| [finding, spans(finding.subject)] }.compare_by_identity.compact
       loop do
         gone = spans.keys.map(&:subject)
         needed = spans.keys.reject do |finding|
-          finding.subject.uses.all? { |use| gone.any? { |other| other.holds?(use) } }
+          finding.subject.uses.all? { |use| use.via == :write || gone.any? { |other| other.holds?(use) } }
         end
         break if needed.empty?
 
         needed.each { |finding| spans.delete(finding) }
       end
       taken = Hash.new { |all, file| all[file] = Set.new }
-      spans.each { |finding, span| finding.edits = edits(finding.subject.file, span, taken[finding.subject.file]) }
+      spans.each { |finding, places| finding.edits = places.flat_map { |file, *span| edits(file, span, taken[file]) } }
       spans.each_key { |finding| finding.edits = [] } unless sound?(spans.keys)
     end
 
     private
 
-    # The first and last line of a method and the comments above it, counted from zero, and whether
-    # they come first in the module.
-    def span(subject)
+    # Where the declaration is written, as spans, or nil if it stays.
+    def spans(subject)
       decl = subject.decl
-      return unless decl.kind == :method && @index.visibility_sites(decl).empty?
+      case decl.kind
+      when :method then span(decl)&.then { |span| [span] }
+      when :ivar, :cvar
+        places = [decl, *subject.uses.select { |use| use.via == :write }].map { |site| assignment(site.file, site.location.start_offset) }
+        places.uniq if places.all?
+      end
+    end
+
+    # The file and line of an assignment, as span gives those of a method.
+    def assignment(file, offset)
+      node, before = @bodies[file][offset]
+      return unless node && alone?(node, @lines[file])
+
+      first = node.location.start_line - 1
+      # A comment may also speak of the lines below.
+      [file, first, node.location.end_line - 1, before.nil?] unless first.positive? && @lines[file][first - 1].match?(/\A\s*#/)
+    end
+
+    # The file, the first and last line of a method and the comments above it, counted from zero, and whether
+    # they come first in the module.
+    def span(decl)
+      return unless @index.visibility_sites(decl).empty?
 
       file, lines = decl.file, @lines[decl.file]
       node, before = @bodies[file][decl.start.start_offset]
@@ -52,15 +77,23 @@ module Declscope
       first = node.location.start_line - 1
       # Those at the top of a file are about the file.
       first -= 1 while (before || decl.owner != "Object") && lines[first - 1].match?(/\A\s*#/) && !lines[first - 1].match?(SWITCHES)
-      [first, node.location.end_line - 1, before.nil? && (first.zero? || !lines[first - 1].match?(/\A\s*#/))] unless bound?(before, first, lines)
+      [file, first, node.location.end_line - 1, before.nil? && (first.zero? || !lines[first - 1].match?(/\A\s*#/))] unless bound?(before, first, lines)
     end
 
-    # The methods right in the body of a module or a file, by offset, each with the statement before it.
+    # The methods right in the body of a module or a file, and assignments there or in a method that does not
+    # return them, by offset, each with the statement before it.
     def bodies(file)
       found = {}
       Prism.parse(file.content).value.breadth_first_search do |node|
-        body = node.is_a?(Prism::ProgramNode) ? node.statements : (node.body if module?(node))
-        body.body.each_with_index { |child, i| found[child.location.start_offset] = [child, (body.body[i - 1] if i.positive?)] if method?(child) } if body.is_a?(Prism::StatementsNode)
+        method = node.is_a?(Prism::DefNode)
+        body = node.is_a?(Prism::ProgramNode) ? node.statements : (node.body if method || module?(node))
+        next unless body.is_a?(Prism::StatementsNode)
+
+        body.body.each_with_index do |child, i|
+          next unless assignment?(child) ? !method || node.name == :initialize || child != body.body.last : method?(child)
+
+          found[child.location.start_offset] = [child, (body.body[i - 1] if i.positive?)]
+        end
         false
       end
       found
@@ -68,19 +101,23 @@ module Declscope
 
     def module?(node) = [Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].include?(node.class)
 
+    def assignment?(node) = (node.is_a?(Prism::InstanceVariableWriteNode) || node.is_a?(Prism::ClassVariableWriteNode)) && harmless?(node.value)
+
+    def harmless?(node) = HARMLESS.include?(node.class) && node.compact_child_nodes.all? { |child| harmless?(child) }
+
     # def name, or private def name.
     def method?(node)
       node.is_a?(Prism::DefNode) ||
         (node.is_a?(Prism::CallNode) && node.receiver.nil? && PLAIN.include?(node.name) && node.arguments&.arguments&.one? && node.arguments.arguments.first.is_a?(Prism::DefNode))
     end
 
-    # Whether nothing else is on the lines of the method, all of it is, and it defines no other.
+    # Whether nothing else is on the lines of the statement, all of it is, and it defines no other method.
     def alone?(node, lines)
       from, to = node.location.start_line - 1, node.location.end_line - 1
       return false unless lines[from].byteslice(0, node.location.start_column).strip.empty?
       return false unless lines[to].byteslice(node.location.end_column..).match?(/\A\s*(?:#.*)?\Z/)
 
-      method = node.is_a?(Prism::DefNode) ? node : node.arguments.arguments.first
+      method = node.is_a?(Prism::CallNode) ? node.arguments.arguments.first : node
       node.breadth_first_search do |part|
         # The text of a heredoc may go on below.
         (part.is_a?(Prism::DefNode) && part != method) || (part.respond_to?(:closing_loc) && part.closing_loc && part.closing_loc.end_offset > node.location.end_offset)

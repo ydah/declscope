@@ -318,6 +318,22 @@ class DeadTest < Minitest::Test
     "a class method" => ["class Quince\n  def go = 1\n  private_class_method def self.odd_a = 1\n  class << self\n    private\n    def odd_b = 1\n  end\nend\n",
                          "class Quince\n  def go = 1\n  class << self\n    private\n  end\nend\n"]
   }.freeze
+  # What is in a method of a class, and what dead --fix leaves of it.
+  ASSIGNED = {
+    "literals and other variables" => ["def go(one)\n  @odd = one\n  @odd = [1, nil, { a: true, b: :c }, \"d\", self, 1.5, false, @odd_too, @@odd_three] # so\n  1\nend\n", "def go(one)\n  1\nend\n"],
+    "the end of a constructor" => ["def initialize(one)\n  puts one\n\n  @odd = one\nend\n", "def initialize(one)\n  puts one\nend\n"],
+    "all of a constructor" => ["def initialize\n  @odd = {}\n\n  @odd_too = nil\nend\n", "def initialize\nend\n"],
+    "in a class" => ["@@odd = 1\n\ndef go = 1\n", "def go = 1\n"],
+    "in an unused method" => ["def go = 1\nprivate def odd\n  @odd = 1\n  2\nend\n", "def go = 1\n"],
+    "read in an unused method" => ["def go(one)\n  @odd = one\n  one\nend\nprivate def odd = @odd\n", "def go(one)\n  one\nend\n"]
+  }.freeze
+  # Assignments that do more than set the variable.
+  ASSIGNING = [
+    "def go\n  @odd = 1\nend\n", "def go = @odd = 1\n", "def initialize(one) = @odd = one\n", "def go\n  @odd = work\n  1\nend\n", "def go\n  @odd = [work]\n  1\nend\n",
+    "def go\n  @odd = Work\n  1\nend\n", "def go(one)\n  @odd = \"\#{one}\"\n  1\nend\n", "def go\n  # It.\n  @odd = 1\n  1\nend\n", "def go\n  @odd = 1; work\nend\n",
+    "def go\n  work; @odd = 1\n  1\nend\n", "def go(one)\n  @odd = 1 if one\n  1\nend\n", "def go(one)\n  @odd, two = one\n  two\nend\n",
+    "def go\n  @odd = <<~TEXT\n    a\n  TEXT\n  1\nend\n", "def go\n  @odd = 1\n  1\nend\n\ndef on\n  @odd = work\n  1\nend\n"
+  ].freeze
   # Unused methods that something around them may need.
   KEPT = [
     "class Quince; private def odd_a = 1; end\n", "class Quince\n  private def odd_a = 1; X = 1\nend\n", "class Quince\n  puts 1; private def odd_a = 1\nend\n",
@@ -348,6 +364,16 @@ class DeadTest < Minitest::Test
     fixed(used) { |out, _, status, files| assert_equal [used, 2, 3], [files, out.lines.size, status] }
   end
 
+  def test_fix_deletes_assignments_of_unused_variables
+    inside = ->(code) { "class Quince\n#{code.gsub(/^(?=.)/, "  ")}end\n" }
+    ASSIGNED.each do |name, (code, left)|
+      fixed({ "a.rb" => inside.(code) }) { |out, err, status, files| assert_equal [inside.(left), "", 0], [files["a.rb"], out, status], "#{name}: #{err}" }
+    end
+    ASSIGNING.each { |code| fixed({ "a.rb" => inside.(code) }) { |out, _, status, files| assert_equal [inside.(code), 1, 3], [files["a.rb"], out.lines.size, status] } }
+    files = { "a.rb" => inside.("def go(one)\n  @odd = one\n  1\nend\n"), "b.rb" => inside.("def on(one)\n  @odd = one\n  2\nend\n") }
+    fixed(files) { |_, _, status, left| assert_equal [0, inside.("def go(one)\n  1\nend\n"), inside.("def on(one)\n  2\nend\n")], [status, *left.values] }
+  end
+
   def test_nothing_goes_when_the_rest_would_change
     Dir.mktmpdir do |dir|
       File.write(File.join(dir, "a.rb"), "class Quince\n  private def odd_a = 1\n  def go = 1\nend\n")
@@ -361,7 +387,7 @@ class DeadTest < Minitest::Test
 
   def test_help_tells_what_fix_does
     help = ->(*args) { Open3.capture2(RbConfig.ruby, EXE, *args, "--help").first[/--fix +(.*)/, 1] }
-    assert_equal ["Delete unused methods", "Apply safe fixes"], [help.call("dead"), help.call("check")]
+    assert_equal ["Delete unused methods and variables", "Apply safe fixes"], [help.call("dead"), help.call("check")]
   end
 
   def test_a_preview_of_what_goes

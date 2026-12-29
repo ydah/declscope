@@ -24,7 +24,7 @@ module Declscope
         rename LOCATION NAME
                           Rename a private declaration and every use of it
         shrink            List public methods that could be private
-        dead              List private declarations that nothing refers to or reads, and delete methods with --fix
+        dead              List private declarations that nothing refers to or reads, and delete methods and variables with --fix
         snapshot, trace, doctor
                           Record and check runtime evidence
         server, lsp, mcp  Answer commands, editors and agents from memory
@@ -304,7 +304,7 @@ module Declscope
         end
         opts.on("--files", "Accepted for compatibility: check always reads its arguments as files") if @command == "check"
         if [nil, "check", "dead"].include?(@command)
-          opts.on("--fix", @command == "dead" ? "Delete unused methods" : "Apply safe fixes") { @fix = true }
+          opts.on("--fix", @command == "dead" ? "Delete unused methods and variables" : "Apply safe fixes") { @fix = true }
           opts.on("--diff", "Preview --fix without writing") { @diff = true }
         end
         opts.on("-v", "--version") { puts VERSION; @done = true }
