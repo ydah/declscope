@@ -599,6 +599,18 @@ class IndexTest < Minitest::Test
     assert_equal ["B"], callers("B", "foo")
   end
 
+  def test_methods_that_methods_define_are_public
+    code = "def top\n  def in_top = 1\nend\nclass A\n  private\n\n  def one\n    def in_one = 1\n  end\n\n  def two = 1\nend\nclass B\n  " \
+           "private def three\n    def in_three = 1\n  end\n  class << self\n    private\n\n    def four\n      def in_four = 1\n    end\n  end\nend\n"
+    build(code)
+    assert_equal({ "top" => :private, "in_top" => :public, "one" => :private, "in_one" => :public, "two" => :private, "three" => :private,
+                   "in_three" => :public, "four" => :private, "in_four" => :public },
+                 @index.declarations.select { |decl| decl.kind == :method }.to_h { |decl| [decl.name, decl.visibility] })
+    of_ruby = "top; A.new.send(:one); B.new.send(:three); B.send(:four); " \
+              "p [Object.new.in_top, A.new.in_one, B.new.in_three, B.in_four]"
+    assert_equal "[1, 1, 1, 1]\n", Open3.capture2(RbConfig.ruby, "-W0", "-e", code + of_ruby).first
+  end
+
   def test_an_alias_has_the_visibility_of_the_method_by_then
     code = <<~RUBY
       class Aliases

@@ -115,6 +115,8 @@ module Declscope
 
       def enter_method(node, level)
         @level = level
+        # A def that runs in a method defines a public one.
+        @visibility, @given = :public, nil
         node.locals.each { |name| @facts.reserve(name) }
         @method = node.name
         @included = nil
