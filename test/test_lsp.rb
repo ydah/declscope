@@ -43,6 +43,39 @@ class LSPTest < Minitest::Test
     end
   end
 
+  # On Windows a path starts with a drive, and text mode would change the line ends of a message.
+  def test_uris_and_messages_on_any_system
+    [false, true].each do |shared|
+      Dir.mktmpdir do |dir|
+        base = "file:///#{File.realpath(dir).delete_prefix("/").sub(":", "%3A")}"
+        { "Gemfile" => "", "a.rb" => "class A\n  private def work = 1\nend\n", "b.rb" => "class B < A; def run = work; end\n" }
+          .each { |name, text| File.binwrite(File.join(dir, name), text) }
+        env = { "DECLSCOPE_SERVER" => shared ? nil : "0" }
+        if shared
+          _, log, server = Open3.popen2e(env, RbConfig.ruby, EXE, "server", chdir: dir)
+          assert_match(/serving/, log.gets)
+        end
+        @stdin, @stdout, _, thread = Open3.popen3(env, RbConfig.ruby, EXE, "lsp", chdir: dir)
+        [@stdin, @stdout].each(&:binmode)
+        request(1, "initialize", { rootUri: base, capabilities: {} })
+        send_message(jsonrpc: "2.0", method: "textDocument/didSave", params: { textDocument: { uri: "#{base}/a.rb" } })
+        assert_equal 1, diagnostics_for("#{base}/a.rb").size
+        place = { textDocument: { uri: "#{base}/a.rb" }, position: { line: 1, character: 15 } }
+        assert_equal ["#{base}/b.rb"], request(2, "textDocument/references", place)["result"].map { |use| use["uri"] }
+        send_message(jsonrpc: "2.0", method: "exit")
+      ensure
+        @stdin&.close
+        # Windows deletes no directory that a process works in.
+        thread&.join
+        if server
+          Process.kill(:KILL, server.pid)
+          server.join
+          File.delete(Declscope::Client.socket_path(dir))
+        end
+      end
+    end
+  end
+
   def test_no_directive_inside_a_string
     Dir.mktmpdir do |dir|
       root = File.realpath(dir)

@@ -26,6 +26,7 @@ end
 require_relative "../lib/declscope/client"
 
 if ARGV.first == "lsp"
+  [$stdin, $stdout].each(&:binmode)
   exit if Declscope::Client.attach
 elsif (status = Declscope::Client.forward(ARGV))
   exit status

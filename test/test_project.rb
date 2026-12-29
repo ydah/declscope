@@ -21,7 +21,7 @@ class TestProject < Minitest::Test
   def write(path, content = "")
     file = File.join(@root, path)
     FileUtils.mkdir_p(File.dirname(file))
-    File.write(file, content)
+    File.binwrite(file, content)
     file
   end
 

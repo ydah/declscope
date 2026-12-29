@@ -56,7 +56,7 @@ module Declscope
 
     # A server that was killed leaves its socket, which refuses connections.
     def running?(path)
-      UNIXSocket.open(path) { true }
+      File.socket?(path) && UNIXSocket.open(path) { true }
     rescue Errno::ENOENT, Errno::ECONNREFUSED
       false
     end

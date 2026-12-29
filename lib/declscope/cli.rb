@@ -404,7 +404,7 @@ module Declscope
       return unless top && File.directory?(top)
 
       dir = Project.relative(@project.root, File.realpath(top))
-      dir unless dir == "." || dir.start_with?("/")
+      dir unless dir == "." || File.absolute_path?(dir)
     end
   end
 end

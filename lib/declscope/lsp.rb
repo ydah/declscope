@@ -413,19 +413,20 @@ module Declscope
     end
 
     # Files outside the project. Unsaved files and older versions of a file have schemes of their own.
-    def foreign?(uri) = uri && (!uri.start_with?("file:") || relative(uri).start_with?("/"))
+    def foreign?(uri) = uri && (!uri.start_with?("file:") || relative(uri).match?(Source::ROOT))
 
     def relative(uri) = path_of(uri).delete_prefix(File.join(@workspace.root, ""))
 
     def path_of(uri)
       path = URI.decode_uri_component(uri.sub(%r{\Afile:(?://[^/]*)?}, "")[/\A[^?#]*/])
+      path = path.sub(%r{\A/(?=[A-Za-z]:/)}, "") # On Windows it is /C:/.
       File.exist?(path) ? File.realpath(path) : File.join(File.realpath(File.dirname(path)), File.basename(path))
     rescue SystemCallError
       path
     end
 
     def uri_of(path)
-      "file://#{File.join(@workspace.root, path).split('/').map { |part| URI.encode_uri_component(part) }.join('/')}"
+      "file:///#{File.join(@workspace.root, path).delete_prefix('/').split('/').map { |part| URI.encode_uri_component(part) }.join('/')}"
     end
 
     def read

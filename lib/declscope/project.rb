@@ -287,9 +287,9 @@ module Declscope
       TEMPLATES.include?(extension) || RUBY_FILES.include?(extension) || %w[Gemfile Rakefile].include?(name)
     end
 
-    # An executable such as bin/setup, which only its first line tells to be Ruby.
+    # An executable such as bin/setup, which only its first line tells to be Ruby. Windows does not tell what is one.
     def script?(name, path, stat)
-      !name.include?(".") && stat.executable? && stat.readable? && File.binread(path, 100).to_s.match?(/\A#!.*\bruby/n)
+      !name.include?(".") && (stat.executable? || File::ALT_SEPARATOR) && stat.readable? && File.binread(path, 100).to_s.match?(/\A#!.*\bruby/n)
     end
 
     def discover(dir, names, candidates)

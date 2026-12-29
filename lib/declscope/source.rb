@@ -12,6 +12,8 @@ module Declscope
     # What generators such as Racc and protoc write at the top of a file.
     GENERATED = /DO NOT (?:EDIT|MODIFY)|auto(?:matically |-)generated/i
     private_constant :LIBRARY, :TESTS, :GENERATED
+    # What an absolute path starts with, on Windows a drive.
+    ROOT = %r{\A(?:[A-Za-z]:)?/}
     # The byte order mark that some editors put at the start of a file.
     BOM = "\xEF\xBB\xBF".b.freeze
     # What reading one file yields. It holds plain data, so a worker process can send it back.
@@ -148,7 +150,7 @@ module Declscope
           before, found, after = "/#{directory}/".partition("/#{from}/")
           next [] if found.empty?
 
-          targets.map { |target| File.expand_path(File.join("/", before, target, after)).delete_prefix("/") }
+          targets.map { |target| File.expand_path(File.join("/", before, target, after)).sub(ROOT, "") }
         end
         # A name such as pr-upload differs from its namespace.
         names = [Namespace.stem(path, true), reading.identity.last].uniq
