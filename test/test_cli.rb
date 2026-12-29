@@ -447,6 +447,31 @@ class CLITest < Minitest::Test
     assert_empty workspace.project.skipped
   end
 
+  # Linux allows such names. Elsewhere only git and an editor can tell of them.
+  def test_paths_that_are_not_utf8
+    git = ->(*args, **options) { Open3.capture2("git", "-C", @dir, *args, **options).tap { |_, status| assert status.success? }.first }
+    write("b.rb", "class B < A; def run = work; end\n")
+    # What is as it was needs a look at the earlier files.
+    write("old.rb", "class Old\n  # declscope:shared(nobody)\n  private def own = 1\nend\n")
+    git.call("init", "-q")
+    git.call("add", ".")
+    blob = git.call("hash-object", "-w", "--stdin", stdin_data: "class C < A; def run = work; end\n").strip
+    names = %W[caf\xE9.rb caf\xE9/c.rb caf\xE9.png caf\xE9.erb]
+    names.each { |name| git.call("update-index", "--add", "--cacheinfo", "100644,#{blob},#{name}") }
+    git.call("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "init")
+    write("b.rb", "class B < A; def run = [work]; end\n")
+    out = cli(3, "--since", "HEAD")
+    assert_includes out, "A#work"
+    refute_includes out, "old.rb"
+
+    workspace = Declscope::Workspace.new(root: File.realpath(@dir))
+    names.each { |name| workspace.open(name, "class C < A; def run = work; end\n") }
+    project = workspace.project
+    assert_equal ["caf?.rb: the path is not in UTF-8", "caf?/c.rb: the path is not in UTF-8"], project.skipped.values.sort
+    assert_equal %w[a.rb b.rb old.rb], project.sources.map(&:path)
+    assert_includes project.excluded_names, "work"
+  end
+
   def test_wrong_arguments
     { %w[server --config x.yaml] => [2, "server takes no arguments"], %w[mcp --root] => [2, "mcp takes only --root DIR"],
       %w[mcp --root nowhere] => [1, "No such file or directory: nowhere"],

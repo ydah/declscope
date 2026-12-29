@@ -561,7 +561,7 @@ module Declscope
 
     # Files that are left out, such as those with a syntax error, have the namespaces that their paths give.
     def namespace?(identity)
-      @outside ||= @project.excluded.keys.flat_map do |path|
+      @outside ||= @project.excluded.keys.select(&:valid_encoding?).flat_map do |path|
         [true, false].map { |test| [File.dirname(path), Namespace.from_path(path, test)] }
       end.to_set
       @identities.include?(identity) || @outside.include?(identity)

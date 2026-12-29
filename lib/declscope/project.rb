@@ -330,9 +330,15 @@ module Declscope
       packs = @packs[config] ||= Packs.for(settings, root)
       patterns = settings.dig("tests", "patterns")
       each_source_path(dir, within, listing, config, baseline) do |path, relative, template, stat|
+        content = @overlay.fetch(relative) { read(relative, path, stat) }
+        # No namespace or output can come from such a path.
+        unless relative.valid_encoding?
+          skipped[relative] = "#{relative.scrub("?")}: the path is not in UTF-8" unless template
+          next remember_names(relative, content)
+        end
+
         test = test?(relative, patterns)
         paths << path
-        content = @overlay.fetch(relative) { read(relative, path, stat) }
         next remember_names(relative, content) if template || (test && !@tests)
 
         packages[within] ||= config
@@ -372,7 +378,7 @@ module Declscope
       @unsaved.fetch(within, []).each do |relative|
         name = File.basename(relative)
         path = File.join(@root, relative)
-        inner = path.delete_prefix(File.join(dir, "")).split("/")[..-2]
+        inner = path.delete_prefix(File.join(dir, "")).scrub("?").split("/")[..-2]
         next if (inner.empty? && listing.names.include?(name)) || !source?(name) || inner.each_index.any? { |i| skipped?(inner[i], File.join(within, *inner[...i])) }
 
         yield path, relative, template?(name), nil
