@@ -32,6 +32,8 @@ module Declscope
       # Small batches in turn keep every process busy, whatever the sizes of the files.
       batches = items.each_slice([items.size / (workers * 8), 1].max).to_a
       loaded = Array.new(batches.size)
+      # Else each process sweeps the garbage of this one, and with that copies the memory they share.
+      GC.start
       pipes = Array.new(workers) { |worker| fork_reader(batches, worker, workers, &work) }
       open = pipes.to_h { |reader, _| [reader, nil] }
       until open.empty?
