@@ -14,6 +14,23 @@ module Declscope
   # What went wrong, without the C function that Ruby names in system errors.
   def self.reason(error) = error.message.sub(/ @ \w+ - /, ": ")
 
+  # Write a file at once, so that nobody sees half of it and a failure leaves it as it was.
+  def self.replace(path, text)
+    require "tempfile"
+    path = File.realpath(path) if File.exist?(path)
+    mode = File.exist?(path) ? File.stat(path).mode & 0o777 : 0o666 & ~File.umask
+    Tempfile.create(".declscope", File.dirname(path)) do |temp|
+      temp.binmode
+      temp.write(text)
+      temp.chmod(mode)
+      temp.close
+      File.rename(temp.path, path)
+    end
+  rescue SystemCallError => e
+    # Ruby names the temporary file.
+    raise e.class, path
+  end
+
   Result = Data.define(:checksum, :sources, :findings)
   Diagnostic = Data.define(:line, :column, :rule, :message, :edit)
   DirectiveEdit = Data.define(:start, :finish, :text)

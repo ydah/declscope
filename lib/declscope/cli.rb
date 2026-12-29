@@ -376,21 +376,11 @@ module Declscope
     end
 
     def write(changes)
-      require "tempfile"
       changes.each_key do |file|
         path = File.join(@project.root, file.path)
         raise Error, "#{path} changed during analysis" unless File.binread(path) == file.content.b
       end
-      changes.each do |file, text|
-        path = File.join(@project.root, file.path)
-        Tempfile.create(".declscope", File.dirname(path)) do |temp|
-          temp.binmode
-          temp.write(text)
-          temp.chmod(File.stat(path).mode & 0o777)
-          temp.close
-          File.rename(temp.path, path)
-        end
-      end
+      changes.each { |file, text| Declscope.replace(File.join(@project.root, file.path), text) }
     end
 
     def display(analysis, results)

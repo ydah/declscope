@@ -52,7 +52,6 @@ module Declscope
 
     # others: the package and namespace of each file outside the run, whose entries stay.
     def write(targets, packages, merge:, others: [], prune: false, shrink: true)
-      require "tempfile"
       require "yaml"
       documents = targets.to_h do |path, keys|
         keys &= load(path) if prune
@@ -69,16 +68,7 @@ module Declscope
         end
         [path, YAML.dump("packages" => tree)]
       end
-      documents.each do |path, yaml|
-        path = File.realpath(path) if File.exist?(path)
-        mode = File.exist?(path) ? File.stat(path).mode & 0o777 : 0o666 & ~File.umask
-        Tempfile.create(".baseline", File.dirname(path)) do |file|
-          file.write(yaml)
-          file.chmod(mode)
-          file.close
-          File.rename(file.path, path)
-        end
-      end
+      documents.each { |path, yaml| Declscope.replace(path, yaml) }
     end
   end
 end
