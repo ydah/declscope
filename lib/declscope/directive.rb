@@ -140,6 +140,7 @@ module Declscope
       rescue ArgumentError => e
         return e.message
       end
+      return "malformed # declscope:shared #{argument}: write # declscope:shared(#{argument})" if name == "shared" && argument.match?(/\A[^\s,()]+(?:\s*,\s*[^\s,()]+)*\z/)
       return "# declscope:#{name} takes no argument" unless argument.empty?
       if !scope.classic? && @source.config["compat"] == "declscope"
         return "# declscope:#{name} is not available with compat: declscope (use private, shared(test) or shared)"

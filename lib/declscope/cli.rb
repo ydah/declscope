@@ -88,7 +88,7 @@ module Declscope
       @project.empty_internal.each { |dir| $stderr.puts "declscope: internal: #{dir} is no directory with source files" } if @shrink
       baseline ? record(results) : report(analysis, results)
     rescue OptionParser::ParseError, ArgumentError => e
-      $stderr.puts "declscope: #{e.message}"
+      $stderr.puts "declscope: #{e.message}#{" (want one of #{@formats.join(", ")})" if e.is_a?(OptionParser::InvalidArgument)}"
       2
     rescue Errno::EPIPE
       # Ruby ends quietly when the reader of standard output has gone, as in declscope | head.
@@ -302,12 +302,12 @@ module Declscope
           opts.on("--merge", "Preserve packages outside the selection") { @merge = true }
           opts.on("--prune", "Drop entries that are resolved and add none") { @prune = true }
         else
-          formats = if measuring? then %w[markdown json]
-                    elsif @command == "map" then %w[text]
-                    elsif QUESTIONS.include?(@command) || @command == "doctor" then %w[text json]
-                    else Report::FORMATS
-                    end
-          opts.on("--format FORMAT", formats, formats.join(", ")) { |v| @format = v }
+          @formats = if measuring? then %w[markdown json]
+                     elsif @command == "map" then %w[text]
+                     elsif QUESTIONS.include?(@command) || @command == "doctor" then %w[text json]
+                     else Report::FORMATS
+                     end
+          opts.on("--format FORMAT", @formats, @formats.join(", ")) { |v| @format = v }
         end
         opts.on("--packs", "Also compare pack claims with the snapshot") { @packs = true } if @command == "doctor"
         unless measuring? || %w[baseline rename].include?(@command) || QUESTIONS.include?(@command) || EVIDENCE.include?(@command)

@@ -83,7 +83,7 @@ class CLITest < Minitest::Test
   def test_version_and_help
     assert_equal "#{Declscope::VERSION}\n", cli(0, "--version")
     assert_match(/\AUsage: declscope \[COMMAND\] \[options\] \[paths\]\n.*^Options:\n.*--fix/m, cli(0, "--help"))
-    ["explain A#work", "doctor", "inspect ."].each { |command| assert_includes cli(2, *command.split, "--format", "sarif"), "invalid argument: --format sarif" }
+    ["explain A#work", "doctor", "inspect ."].each { |command| assert_includes cli(2, *command.split, "--format", "sarif"), "invalid argument: --format sarif (want one of #{command.start_with?("inspect") ? "markdown" : "text"}, json)" }
   end
 
   def test_a_line_with_several_declarations

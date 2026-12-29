@@ -461,6 +461,8 @@ class AnalysisTest < Minitest::Test
       "class A; end # declscope:core" => "declscope:core must appear before the first statement",
       "# declscope:core\n# declscope:namespace base\n\nclass A; end" => "conflicting namespace directives: a core file's namespace is the core",
       "class A\n  private def work = 1 # declscope:private work\nend" => "# declscope:private takes no argument",
+      "class A\n  private def work = 1 # declscope:shared used by fixtures\nend" => "# declscope:shared takes no argument",
+      "class A\n  private def work = 1 # declscope:shared ../my-lib/b, test\nend" => "malformed # declscope:shared ../my-lib/b, test: write # declscope:shared(../my-lib/b, test)",
       "Other.attr_reader :size # declscope:shared" => "misplaced declscope:shared: no declaration here for it to bind to" }.each do |text, message|
       assert_equal [message], analyze("a.rb" => text).map(&:message), text
     end
