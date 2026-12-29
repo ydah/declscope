@@ -342,7 +342,7 @@ class DeadTest < Minitest::Test
     "class Quince; private def odd_a = 1; end\n", "class Quince\n  private def odd_a = 1; X = 1\nend\n", "class Quince\n  puts 1; private def odd_a = 1\nend\n",
     "class Quince\n  def odd_a = 1\n  private :odd_a\nend\n", "class Quince\n  private def odd_a = <<~TEXT\n    raise\n  TEXT\nend\n",
     "class Quince\n  sig { void }\n\n  private def odd_a = 1\nend\n", "class Quince\n  override\n  # It.\n  private def odd_a = 1\nend\n",
-    "class Quince\n  private def odd_a\n    def go = 1\n  end\nend\n", "class Quince\n  if X\n    private def odd_a = 1\n  end\nend\n", "class Quince\n  X = 1\n  private def odd_a = odd_b\n  private def odd_b = 1; Y = 1\nend\n"
+    "class Quince\n  private def odd_a\n    def go = 1\n  end\nend\n", "class Quince\n  private def odd_a\n    class << self; X = 1; end\n  end\nend\n", "class Quince\n  if X\n    private def odd_a = 1\n  end\nend\n", "class Quince\n  X = 1\n  private def odd_a = odd_b\n  private def odd_b = 1; Y = 1\nend\n"
   ].freeze
 
   def fixed(files, *args)
@@ -428,6 +428,27 @@ class DeadTest < Minitest::Test
       assert_equal 1, count.call
       assert_equal 0, analysis.stub(:applied, analysis) { count.call }
       assert_equal 0, analysis.stub(:applied, ->(_) { raise Declscope::Error }) { count.call }
+    end
+  end
+
+  def test_a_file_whose_rest_would_change_keeps_no_other_from_a_fix
+    Dir.mktmpdir do |dir|
+      { "a.rb" => "class Quince < Pear\n  private def odd_a = odd_b\n  def go = 1\nend\n", "b.rb" => "class Pear\n  private def odd_b = 1\n  private def odd_c = 1\nend\n" }
+        .each { |path, code| File.write(File.join(dir, path), code) }
+      analysis = Declscope::Analysis.new(Declscope::Project.new(root: File.realpath(dir)), dead: true)
+      applied = analysis.method(:applied)
+      emptied = ->(changes) { applied.call(changes.to_h { |file, text| [file, file.path == "a.rb" ? "" : text] }) }
+      found = analysis.diagnostics
+      analysis.stub(:applied, emptied) { analysis.remove(found) }
+      # What odd_a uses stays with it.
+      assert_equal %w[odd_c], found.reject { |finding| finding.edits.empty? }.map { |finding| finding.subject.decl.name }
+    end
+  end
+
+  def test_a_method_that_defines_more_keeps_no_other_from_a_fix
+    ["def go = 1", "class << self; X = 1; end"].each do |inner|
+      code = "class Quince\n  private def odd_a\n    #{inner}\n  end\n%send\n"
+      fixed({ "a.rb" => code % "\n  private def odd_b = 1\n" }) { |out, _, _, files| assert_equal [1, code % ""], [out.lines.size, files["a.rb"]] }
     end
   end
 

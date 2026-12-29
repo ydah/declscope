@@ -34,20 +34,33 @@ module Declscope
       # One about a directive has no declaration.
       spans = findings.select(&:subject).to_h { |finding| [finding, spans(finding.subject)] }.compare_by_identity.compact
       loop do
+        keep_needed(spans)
+        taken = Hash.new { |all, file| all[file] = Set.new }
+        spans.each { |finding, places| finding.edits = places.flat_map { |file, *span| edits(file, span, taken[file]) } }
+        paths = changed(spans.keys)
+        return if paths.empty?
+
+        # Give up the edits to these files only, or every edit if they had none.
+        spans.each_key { |finding| finding.edits = [] }
+        rest = spans.reject { |_, places| places.any? { |file, *| paths.include?(file.path) } }
+        rest.size < spans.size ? spans = rest : return
+      end
+    end
+
+    private
+
+    # Take out what a declaration that stays uses.
+    def keep_needed(spans)
+      loop do
         gone = spans.keys.map(&:subject)
         needed = spans.keys.reject do |finding|
           finding.subject.uses.all? { |use| use.via == :write || gone.any? { |other| other.holds?(use) } }
         end
-        break if needed.empty?
+        return if needed.empty?
 
         needed.each { |finding| spans.delete(finding) }
       end
-      taken = Hash.new { |all, file| all[file] = Set.new }
-      spans.each { |finding, places| finding.edits = places.flat_map { |file, *span| edits(file, span, taken[file]) } }
-      spans.each_key { |finding| finding.edits = [] } unless sound?(spans.keys)
     end
-
-    private
 
     # Where the declaration is written, as spans, or nil if it stays.
     def spans(subject)
@@ -89,7 +102,7 @@ module Declscope
     # return them, by offset, each with the statement before it and the line of the first one.
     def bodies(file)
       found = {}
-      Prism.parse(file.content).value.breadth_first_search do |node|
+      Source.parse(file.content).value.breadth_first_search do |node|
         method = node.is_a?(Prism::DefNode)
         body = node.is_a?(Prism::ProgramNode) ? node.statements : (node.body if method || module?(node))
         next unless body.is_a?(Prism::StatementsNode)
@@ -116,7 +129,7 @@ module Declscope
         (node.is_a?(Prism::CallNode) && node.receiver.nil? && PLAIN.include?(node.name) && node.arguments&.arguments&.one? && node.arguments.arguments.first.is_a?(Prism::DefNode))
     end
 
-    # Whether nothing else is on the lines of the statement, all of it is, and it defines no other method.
+    # Whether nothing else is on the lines of the statement, all of it is, and it defines nothing else.
     def alone?(node, lines)
       from, to = node.location.start_line - 1, node.location.end_line - 1
       return false unless lines[from].byteslice(0, node.location.start_column).strip.empty?
@@ -125,7 +138,7 @@ module Declscope
       method = node.is_a?(Prism::CallNode) ? node.arguments.arguments.first : node
       node.breadth_first_search do |part|
         # The text of a heredoc may go on below.
-        (part.is_a?(Prism::DefNode) && part != method) || (part.respond_to?(:closing_loc) && part.closing_loc && part.closing_loc.end_offset > node.location.end_offset)
+        (part.is_a?(Prism::DefNode) && part != method) || part.is_a?(Prism::SingletonClassNode) || (part.respond_to?(:closing_loc) && part.closing_loc && part.closing_loc.end_offset > node.location.end_offset)
       end.nil?
     end
 
@@ -156,17 +169,21 @@ module Declscope
       gone.map { |at| Edit.new(file, starts[at], starts[at + 1], "") }
     end
 
-    # Whether every other method and module is still there after the edits.
-    def sound?(findings)
-      return true if findings.empty?
+    # The paths of files where another method or module is no longer as it was after the edits.
+    def changed(findings)
+      return [] if findings.empty?
 
       gone = findings.to_set { |finding| finding.subject.decl }.compare_by_identity
       left = names(@index.declarations.reject { |decl| gone.include?(decl) })
-      left == names(@analysis.applied(Fix.changes(findings)).index.declarations)
+      after = names(@analysis.applied(Fix.changes(findings)).index.declarations)
+      (left.keys | after.keys).reject { |path| left[path] == after[path] }
     rescue Error
-      false
+      [nil]
     end
 
-    def names(declarations) = declarations.select { |decl| %i[method constant].include?(decl.kind) }.map { |decl| [decl.owner, decl.level, decl.name, decl.visibility] }.tally
+    def names(declarations)
+      declarations.select { |decl| %i[method constant].include?(decl.kind) }.group_by { |decl| decl.file.path }
+                  .transform_values { |own| own.map { |decl| [decl.owner, decl.level, decl.name, decl.visibility] }.tally }
+    end
   end
 end

@@ -391,7 +391,7 @@ module Declscope
     def literal_lines(file, name, open)
       known, word = mentions(name), /(?<![\w@$])#{Regexp.escape(name)}(?!\w)/
       named, worded = [], []
-      Prism.parse(file.content).value.breadth_first_search do |node|
+      Source.parse(file.content).value.breadth_first_search do |node|
         case node
         when Prism::CallNode
           named << node if (open || node.receiver.nil?) && node.name.name == name && !known.include?([file.path, node.message_loc&.start_offset])

@@ -23,6 +23,14 @@ module Declscope
     NO_BINDINGS = {}.freeze
     private_constant :NO_DIRECTIVES, :NO_BINDINGS
 
+    # Later Rubies reject some code that a released one runs.
+    def self.parse(content, **)
+      latest = Prism.parse(content, version: "latest", **)
+      return latest if latest.success?
+
+      %w[3.3.0 4.0.0].lazy.map { |version| Prism.parse(content, version:, **) }.find(&:success?) || latest
+    end
+
     attr_reader :root, :config_paths, :path, :config, :content, :result, :identity, :packs
 
     # reading: the outcome of Source.read for the same arguments, if another process already has it.
@@ -149,12 +157,7 @@ module Declscope
     end
 
     def read(naming)
-      @result = Prism.parse(content, filepath: path, version: "latest")
-      # Later Rubies reject some code that the oldest supported one runs.
-      if @result.failure?
-        oldest = Prism.parse(content, filepath: path, version: "3.3.0")
-        @result = oldest if oldest.success?
-      end
+      @result = Source.parse(content, filepath: path)
       @content = result.source.source
       encoding = @content.encoding
       first = result.value.statements.body.first&.start_line || Float::INFINITY

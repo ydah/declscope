@@ -131,6 +131,12 @@ class TestProject < Minitest::Test
   def test_code_that_only_an_older_ruby_accepts
     write "a.rb", "class A\n  private def go = 1\n  def set(x) = x[0, k: 1] = go\nend"
     assert_includes project.sources.map(&:path), "a.rb"
+    # Only Ruby 3.4 and 4.0 run this, which not every Prism knows.
+    code = "class B\n  def set(x) = 1\n  def go = self[set 1 do end]\nend"
+    return unless Prism.parse_success?(code, version: "4.0.0")
+
+    write "b.rb", code
+    assert_includes project.sources.map(&:path), "b.rb"
   end
 
   def test_syntax_error
