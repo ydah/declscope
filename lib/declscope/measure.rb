@@ -131,7 +131,7 @@ module Declscope
         { namespace: label(dir, members.first), core: members.first.core?,
           files: members.map { |file| File.basename(file.path) }.sort,
           declarations: targets.size, qualifyTargets: targets.count(&:qualify) }
-      end.sort_by { |row| [row[:core] ? 0 : 1, row[:namespace]] }
+      end.sort_by { |row| row[:namespace] }
       names = []
       edges = []
       sites.each do |site|
@@ -200,7 +200,7 @@ module Declscope
       boundary[:declared] = pkg[:edges].select { |e| e[:state] == :declared }
                                       .uniq { |e| e.values_at(:to, :declaration) }.size
       qualify[:exempt] = pkg[:names].count { |name| name[:state] == :exempt }
-      worst = qualify_rows(pkg).select { |r| r[:failing].positive? && r[:targets].positive? }
+      worst = qualify_rows(pkg).select { |r| r[:failing].positive? }
                                .max_by { |r| [r[:failing], -r[:targets]] }
       qualify[:worst] = worst.slice(:namespace, :failing, :targets) if worst
       core = pkg[:namespaces].sum { |ns| ns[:core] ? ns[:files].size : 0 }

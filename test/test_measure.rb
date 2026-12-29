@@ -96,6 +96,10 @@ class MeasureTest < Minitest::Test
   def test_the_diagram_draws_only_the_largest_crossings
     Dir.mktmpdir do |dir|
       names = (1..31).map { |i| "m#{i}" }
+      few = names.first(30)
+      measured({ "a.rb" => "class A\n#{few.map { |name| "  private def #{name} = 1\n" }.join}end\n" }.merge(few.to_h { |name| ["#{name}.rb", "class A\n  def go = #{name}\nend\n"] })) do |measure|
+        assert_equal [30, false], measure.inspect_package("markdown").then { |text| [text.scan("==>").size, text.include?("The diagram shows")] }
+      end
       File.write(File.join(dir, "a.rb"), "class A\n#{names.map { |name| "  private def #{name} = 1\n" }.join}  private def more = 1\nend\n")
       names.each { |name| File.write(File.join(dir, "#{name}.rb"), "class A\n  def use_#{name} = #{name}#{' + more' if name == 'm31'}\nend\n") }
       project = Declscope::Project.new(root: dir)
@@ -318,7 +322,7 @@ class MeasureTest < Minitest::Test
       assert_equal %w[A/open/constant A#one/declared/method A#three/reported/method A#two/ignored/method],
                    data[:edges].select { |edge| edge[:from] == "b" }.map { |edge| edge.values_at(:declaration, :state, :kind).join("/") }
       assert_equal [{ namespace: "c", file: "c.rb", declaration: "A#low", kind: "method", exported: true, state: "reported", fixable: false }], data[:names]
-      assert_equal [1, 0], data[:crossings].first.values_at(:ignored, :unchecked)
+      assert_equal [[1, 0], [1, 0], [0, 0]], data[:crossings].map { |row| row.values_at(:ignored, :unchecked) }
     end
   end
 
@@ -347,7 +351,7 @@ class MeasureTest < Minitest::Test
 
   def test_a_package_without_files
     files = { ".declscope.yaml" => "filter: {only: [a.rb]}\n", "app/a.rb" => "class A; end\n" }
-    %w[none other].each { |dir| files.merge!("#{dir}/.declscope.yaml" => "filter: {only: ['*.rb']}\n", "#{dir}/x.rb" => "class X; end\n") }
+    %w[none other others].each { |dir| files.merge!("#{dir}/.declscope.yaml" => "filter: {only: ['*.rb']}\n", "#{dir}/x.rb" => "class X; end\n") }
     measured(files, packages: ["none"], only: "none") do |measure|
       assert_equal <<~TEXT.chomp, measure.inspect_package("markdown")
         # none
@@ -378,6 +382,18 @@ class MeasureTest < Minitest::Test
       files = (0...count).to_h { |i| ["t#{i}/test/m.rb", "module M#{i}\n  private def help = 1\nend\n"] }
       count.times { |i| files["use#{i}.rb"] = "class U#{i}\n  include M#{i}\n  def go = help\nend\n" }
       measured(files) { |measure| assert_includes measure.survey("markdown"), expected }
+    end
+  end
+
+  def test_what_has_nothing_to_name
+    files = { ".declscope.yaml" => "rules: {naming: {qualify: always}}\n", "a.rb" => "# declscope:core\n\nclass A\n  private def base = 1\nend\n",
+              "b.rb" => "class A\n  private def b_own = base\n  def go = b_own\nend\n" }
+    measured(files) do |measure|
+      text = measure.inspect_package("markdown")
+      assert_includes text, "Table of crossings (1)"
+      refute_includes text, "Most-reached"
+      assert_equal [["(core)", "-", "-", "-", "-"], ["b", "0", "0", "0", "0 of 1"]], tables(text)["Qualify"]
+      assert_match(/## Packages — qualify\n\n1 package with nothing to show\.\z/, measure.survey("markdown"))
     end
   end
 

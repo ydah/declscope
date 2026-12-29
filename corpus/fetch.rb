@@ -16,7 +16,11 @@ threads = corpora.map do |name, corpus|
   Thread.new do
     root = File.join(dir, name)
     FileUtils.mkdir_p(root)
-    git = ->(*args) { system("git", "-C", root, *args, exception: true) }
+    git = lambda do |*args|
+      # A host may refuse for a moment.
+      [20, 60].each { |pause| system("git", "-C", root, *args) ? return : sleep(pause) }
+      system("git", "-C", root, *args, exception: true)
+    end
     git.call("init", "-q")
     git.call("sparse-checkout", "set", "--no-cone", *PATTERNS)
     git.call("fetch", "-q", "--depth", "1", "--filter=blob:none", corpus.fetch("repository"), corpus.fetch("commit"))

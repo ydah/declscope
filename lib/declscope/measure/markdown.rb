@@ -14,7 +14,7 @@ module Declscope
       cells = [headers, *rows].map do |row|
         row.map { |c| c.to_s.gsub("|") { "\\|" }.tr("\r\n", " ") }
       end
-      widths = cells.transpose.map { |col| [3, col.map(&:size).max].max }
+      widths = cells.transpose.map { |col| col.map(&:size).max }
       cells.insert(1, widths.map { |width| "-" * width })
       cells.map { |row| "| #{row.zip(widths).map { |cell, w| cell.ljust(w) }.join(' | ')} |" }.join("\n")
     end
