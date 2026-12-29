@@ -1141,6 +1141,7 @@ class ResolverTest < Minitest::Test
   PATHS = {
     "a class around the code before what it inherits" => [%w[Kid Base Kid::M Base::M], [["Kid", :superclass, "Base", []], ["Kid::In", :include, "M", ["Kid"]]], "Kid::In", %w[Kid::In Kid::M]],
     "what the class around the code inherits" => [%w[Kid Base Base::M M], [["Kid", :superclass, "Base", []], ["Kid::In", :include, "M", ["Kid"]]], "Kid::In", %w[Kid::In Base::M]],
+    "an outer class around the code before what the inner one inherits" => [%w[Kid Base Out Out::M Base::M], [["Kid", :superclass, "Base", []], ["Kid::In", :include, "M", %w[Kid Out]]], "Kid::In", %w[Kid::In Out::M]],
     "a superclass of the same name" => [%w[Kid Base Base::M M], [["Kid", :superclass, "Base", []], ["Base::M", :superclass, "M", ["Kid"]]], "Base::M", %w[Base::M M]],
     "a superclass of the same name in an ancestor" => [%w[Kid Base Base::M Kid::M], [["Kid", :superclass, "Base", []], ["Kid::M", :superclass, "M", ["Kid"]]], "Kid::M", %w[Kid::M Base::M]]
   }.freeze
