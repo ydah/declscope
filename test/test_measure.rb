@@ -153,4 +153,251 @@ class MeasureTest < Minitest::Test
       assert_includes text, "1 package with nothing to show."
     end
   end
+
+  PACKAGES = {
+    ".declscope.yaml" => "rules: {naming: {qualify: always, public: true, fix: true}}\n",
+    "app/a.rb" => "class A\n  # declscope:shared(descendants)\n  private def one = 1\n  # declscope:ignore boundary\n  private def two = 2\n" \
+                  "  private def three = three\n  def four = 4\nend\n",
+    "app/b.rb" => "class B < A\n  def go = one + two\n  def on = three\nend\n",
+    "app/c.rb" => "class A\n  def low = three + two\nend\nclass C < A; def a = one; end\n",
+    "app/core.rb" => "# declscope:core\n\nclass A\n  private def base = 1\n  def all = base\nend\n",
+    "app/d.rb" => "class A; def dd = base; end\n",
+    "all/x.rb" => "# declscope:core\n\nclass X; end\n",
+    "bad/x.rb" => "class (\n",
+    "low/.declscope.yaml" => "rules: {boundary: off, surplus: off, unused: off, naming: {qualify: never}}\n",
+    "low/p.rb" => "class P\n  private def lone = 1\nend\n",
+    "low/q.rb" => "class P\n  def go = lone\nend\n",
+    "a|b/z.rb" => "class Z\n  private def zed = 1\nend\n",
+    "a|b/y.rb" => "class Z\n  def go = zed\nend\n"
+  }.freeze
+
+  def measured(files = PACKAGES, only: nil, packages: [])
+    Dir.mktmpdir do |dir|
+      files.each do |path, text|
+        FileUtils.mkdir_p(File.dirname(File.join(dir, path)))
+        File.write(File.join(dir, path), text)
+      end
+      project = Declscope::Project.new(root: dir, allow_errors: :package)
+      sources = only ? project.sources.select { |file| File.dirname(file.path) == only } : project.sources
+      yield Declscope::Measure.new(Declscope::Analysis.new(project), sources, packages:)
+    end
+  end
+
+  def test_the_whole_survey
+    measured(packages: %w[bad low]) do |measure|
+      assert_equal <<~TEXT.chomp, measure.survey("markdown")
+        ## Checks in force
+
+        | check  | value                                                                   | packages |
+        | ------ | ----------------------------------------------------------------------- | -------- |
+        | config | `.declscope.yaml`                                                       | 3        |
+        | rules  | boundary on, qualify always, public, fix, surplus strict, unused strict | 3        |
+        | config | `.declscope.yaml` → `low/.declscope.yaml`                               | 1        |
+        | rules  | boundary off, qualify never, public, fix, surplus off, unused off       | 1        |
+        | parse  | 4 packages ok                                                           |          |
+
+        ## Failed packages
+
+        - bad
+
+        ## Findings
+
+        | rule        | found | ignored | baselined | reported |
+        | ----------- | ----- | ------- | --------- | -------- |
+        | `boundary`  | 4     | 1       | 0         | 3        |
+        | `qualify`   | 3     | 0       | 0         | 3        |
+        | `surplus`   | 0     | 0       | 0         | 0        |
+        | `unused`    | 0     | 0       | -         | 0        |
+        | `directive` | 0     | 0       | -         | 0        |
+        | `filter`    | 0     | 0       | -         | 0        |
+
+        ## What the boundary findings need
+
+        | scope                                 | reported |
+        | ------------------------------------- | -------- |
+        | other files                           | 2        |
+        | `shared(descendants)` and other files | 1        |
+
+        ## Packages — boundary
+
+        | package | reported | baselined | declared | largest crossing       |
+        | ------- | -------- | --------- | -------- | ---------------------- |
+        | `app`   | 2        | 0         | 1        | b → a (3 declarations) |
+        | `a\\|b`  | 1        | 0         | 0        | y → z (1 declaration)  |
+        | `low`   | -        | -         | -        | q → p (1 declaration)  |
+
+        1 package with nothing to show.
+
+        ## Packages — qualify
+
+        | package | reported | baselined | exempt | worst namespace |
+        | ------- | -------- | --------- | ------ | --------------- |
+        | `app`   | 1        | 0         | 0      | c 1 of 2        |
+        | `a\\|b`  | 2        | 0         | 0      | y 2 of 2        |
+
+        2 packages with nothing to show.
+      TEXT
+      data = JSON.parse(measure.survey("json"), symbolize_names: true)
+      on = { boundary: true, qualify: "always", exported: true, fix: true, surplus: "strict", unused: "strict" }
+      off = { boundary: false, qualify: "never", exported: true, fix: true, surplus: "off", unused: "off" }
+      assert_equal({ typeCheck: { packages: 4, failed: ["bad"] }, baselines: [],
+                     configs: [{ chain: [".declscope.yaml"], packages: 3, rules: on },
+                               { chain: [".declscope.yaml", "low/.declscope.yaml"], packages: 1, rules: off }] }, data[:checks])
+      assert_equal %i[boundary qualify surplus], data[:totals].select { |_, row| row[:keyable] }.keys
+      assert_equal [true], data[:totals].values.map { |row| row[:asked] }.uniq
+      assert_equal [["app", 5, 1, false], ["a|b", 2, 0, false], ["all", 1, 1, true], ["low", 2, 0, false]],
+                   data[:packages].map { |row| row.values_at(:package, :namespaces, :coreFiles, :allCore) }
+      assert_equal({ package: "low", namespaces: 2, coreFiles: 0, allCore: false, boundary: { asked: false, reported: 0, baselined: 0, declared: 0 },
+                     qualify: { asked: false, reported: 0, baselined: 0, exempt: 0 }, largest: { from: "q", to: "p", reached: 1, uses: 1 } }, data[:packages].last)
+    end
+  end
+
+  def test_the_whole_inspection
+    measured(only: "app") do |measure|
+      assert_equal <<~TEXT.chomp, measure.inspect_package("markdown")
+        # app
+
+        Config files: `.declscope.yaml`
+
+        ## Crossings
+
+        ```mermaid
+        graph LR
+          n0["b"]
+          n1["a"]
+          n2["c"]
+          n3["d"]
+          n4["(core)"]
+          n0 ==>|3| n1
+          n2 ==>|3| n1
+          n3 ==>|1| n4
+        ```
+
+        <details>
+        <summary>Table of crossings (3)</summary>
+
+        | crossing   | mutual | declared | declared(test) | baselined | reported | clears | reached | uses |
+        | ---------- | ------ | -------- | -------------- | --------- | -------- | ------ | ------- | ---- |
+        | b → a      |        | 1        | 0              | 0         | 1        | 0      | 3 of 5  | 3    |
+        | c → a      |        | 1        | 0              | 0         | 1        | 0      | 3 of 5  | 3    |
+        | d → (core) |        | 0        | 0              | 0         | 1        | 1      | 1 of 2  | 1    |
+
+        </details>
+
+        Left out: 2 edges that the default scopes admit.
+
+        ## Most-reached declarations except `(core)`
+
+        | declaration | namespace | reached from | state    |
+        | ----------- | --------- | ------------ | -------- |
+        | `A#one`     | a         | 2 namespaces | declared |
+        | `A#three`   | a         | 2 namespaces | reported |
+        | `A#two`     | a         | 2 namespaces | ignored  |
+
+        ## Qualify
+
+        | namespace | exempt | baselined | reported | saturation |
+        | --------- | ------ | --------- | -------- | ---------- |
+        | (core)    | -      | -         | -        | -          |
+        | a         | 0      | 0         | 0        | 0 of 1     |
+        | b         | 0      | 0         | 0        | 0 of 1     |
+        | c         | 0      | 0         | 1        | 1 of 2     |
+        | d         | 0      | 0         | 0        | 0 of 1     |
+
+        ## Namespaces
+
+        | namespace | files     | declarations | qualify targets |
+        | --------- | --------- | ------------ | --------------- |
+        | (core)    | `core.rb` | 2            | -               |
+        | a         | `a.rb`    | 5            | 1               |
+        | b         | `b.rb`    | 3            | 1               |
+        | c         | `c.rb`    | 3            | 2               |
+        | d         | `d.rb`    | 1            | 1               |
+      TEXT
+      data = JSON.parse(measure.inspect_package("json"), symbolize_names: true)
+      assert_equal %w[A/open/constant A#one/declared/method A#three/reported/method A#two/ignored/method],
+                   data[:edges].select { |edge| edge[:from] == "b" }.map { |edge| edge.values_at(:declaration, :state, :kind).join("/") }
+      assert_equal [{ namespace: "c", file: "c.rb", declaration: "A#low", kind: "method", exported: true, state: "reported", fixable: false }], data[:names]
+      assert_equal [1, 0], data[:crossings].first.values_at(:ignored, :unchecked)
+    end
+  end
+
+  def test_an_inspection_without_checks_or_crossings
+    measured(only: "low") do |measure|
+      text = measure.inspect_package("markdown")
+      assert_includes text, "# low\n\nConfig files: `.declscope.yaml` → `low/.declscope.yaml`\n\n## Crossings\n"
+      assert_includes text, "  n0 -.->|1| n1\n"
+      tables = tables(text)
+      assert_equal [["q → p", "", "-", "-", "-", "-", "-", "1 of 2", "1"]], tables["Table of crossings (1)</summary>"]
+      assert_equal [["`P#lone`", "p", "1 namespace", "unchecked"]], tables["Most-reached declarations except `(core)`"]
+      data = JSON.parse(measure.inspect_package("json"))
+      assert_equal %w[directive filter], data["findings"].select { |_, row| row["asked"] }.keys
+    end
+    measured(only: "all") do |measure|
+      assert_includes measure.inspect_package("markdown"), "> Every file is in the core namespace.\n\n## Crossings\n\nNothing crosses a namespace in this package.\n"
+    end
+    measured({ "a.rb" => "class A; end\n", "b.rb" => "class B < A; end\n" }) do |measure|
+      text = measure.inspect_package("markdown")
+      assert_includes text, "# .\n\n## Crossings\n\nThe default scopes admit every crossing."
+      refute_match(/nothing to show/, text)
+      assert_match(/^\| config \| defaults /, measure.survey("markdown"))
+    end
+    measured { |measure| assert_equal "inspect requires one package", assert_raises(ArgumentError) { measure.inspect_package("json") }.message }
+  end
+
+  def test_a_package_without_files
+    files = { ".declscope.yaml" => "filter: {only: [a.rb]}\n", "app/a.rb" => "class A; end\n" }
+    %w[none other].each { |dir| files.merge!("#{dir}/.declscope.yaml" => "filter: {only: ['*.rb']}\n", "#{dir}/x.rb" => "class X; end\n") }
+    measured(files, packages: ["none"], only: "none") do |measure|
+      assert_equal <<~TEXT.chomp, measure.inspect_package("markdown")
+        # none
+
+        Config files: `.declscope.yaml` → `none/.declscope.yaml`
+
+        > No files were analyzed in this package.
+
+        ## Crossings
+
+        Nothing crosses a namespace in this package.
+
+        ## Namespaces
+
+        | namespace | files | declarations |
+        | --------- | ----- | ------------ |
+      TEXT
+      data = JSON.parse(measure.inspect_package("json"))
+      assert_equal [false, 1], [data["allCore"], data.dig("findings", "filter", "found")]
+      assert_equal [], data.values_at("namespaces", "crossings", "edges", "names").flatten
+      assert_equal [{ "package" => "none", "namespaces" => 0, "coreFiles" => 0, "allCore" => false }],
+                   JSON.parse(measure.survey("json"))["packages"].map { |row| row.except("boundary", "qualify") }
+    end
+  end
+
+  def test_no_more_than_the_first_directories_of_tests
+    { 3 => "`t0/test` (1), `t1/test` (1), `t2/test` (1). If", 4 => "`t0/test` (1), `t1/test` (1), `t2/test` (1), 1 more. If" }.each do |count, expected|
+      files = (0...count).to_h { |i| ["t#{i}/test/m.rb", "module M#{i}\n  private def help = 1\nend\n"] }
+      count.times { |i| files["use#{i}.rb"] = "class U#{i}\n  include M#{i}\n  def go = help\nend\n" }
+      measured(files) { |measure| assert_includes measure.survey("markdown"), expected }
+    end
+  end
+
+  def test_what_is_settled_by_ancestors_and_by_another_namespace
+    measured({ "a.rb" => "class A\n  def go = below\nend\n", "b.rb" => "class B < A\n  private def below = 1\nend\n" }) do |measure|
+      assert_equal [{ "relations" => ["ancestors"], "files" => false, "reported" => 1 }], JSON.parse(measure.survey("json"))["needs"]
+      assert_includes measure.survey("markdown"), "| `shared(ancestors)` | 1        |"
+    end
+  end
+
+  def test_the_order_of_crossings_and_declarations
+    names = (1..11).map { |i| format("m%02d", i) }
+    files = { "a.rb" => "class A\n#{names.map { |name| "  private def #{name} = 1\n" }.join}end\n",
+              "p.rb" => "class A\n  def p = [m01, m01, m02]\nend\n", "q.rb" => "class A\n  def q = [m02, m03, m04]\nend\n",
+              "r.rb" => "class A\n  def r = [#{names.join(", ")}]\nend\n", "s.rb" => "class A\n  def s = [m02, m03]\nend\n" }
+    measured(files) do |measure|
+      tables = tables(measure.inspect_package("markdown"))
+      assert_equal ["r → a", "q → a", "p → a", "s → a"], tables["Table of crossings (4)</summary>"].map(&:first)
+      assert_equal %w[m02 m03 m01 m04 m05 m06 m07 m08 m09 m10], tables["Most-reached declarations except `(core)`"].map { |row| row.first[/m\d+/] }
+      assert_equal "7", tables["Table of crossings (4)</summary>"].first[6]
+    end
+  end
 end
