@@ -4,10 +4,10 @@ module Declscope
   class Resolver
     # What Ruby gives every object. Code that calls one does not mean a method that a class below defines.
     BUILTIN = %w[
-      Array Complex Float Hash Integer Pathname Rational String abort at_exit autoload binding caller caller_locations
-      catch eval exec exit exit! fail fork format gets global_variables lambda load local_variables loop open p pp print
-      printf proc putc puts raise rand readline readlines require require_relative select sleep spawn sprintf srand
-      syscall system test throw trap warn
+      Array Complex Float Hash Integer Pathname Rational String abort at_exit autoload autoload_relative binding
+      caller caller_locations catch eval exec exit exit! fail fork format gets global_variables lambda load
+      local_variables loop open p pp print printf proc putc puts raise rand readline readlines require
+      require_relative select sleep spawn sprintf srand syscall system test throw trap warn
     ].to_set.freeze
 
     # Direct relations of each [module, level], from the syntax.
