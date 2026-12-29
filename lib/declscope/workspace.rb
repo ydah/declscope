@@ -23,6 +23,7 @@ module Declscope
     # Analyze unsaved content in place of the file on disk, by project-relative path.
     def open(path, content) = @overlay[path] = content
     def close(path) = @overlay.delete(path)
+    def open?(path) = @overlay.key?(path)
 
     def project(allow_errors: false)
       Project.new(root:, config: @config, tests: @tests, allow_errors:, cache: @cache, overlay: @overlay.dup)

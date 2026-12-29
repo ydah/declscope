@@ -128,6 +128,10 @@ start to exit, took 78 ms after an edit on Mastodon at the median of ten and
 90 ms at most. Starting Ruby alone takes 37 ms of that. `declscope --format json`
 on GitLab took 26 s with a peak of 2.2 GB in the main process.
 
+On 2026-12-29 the language server stopped looking at every file when a client that watches files saves,
+opens or closes one. On Discourse a save took 125 ms before and none since, opening a file 14 ms instead
+of 130 ms, and closing it 29 ms instead of 140 ms, at the median of 15 files.
+
 Fixes are verified only for `--fix` and for the `json` and `rdjson` formats, which tell whether a
 finding has one. On 2026-12-25 a run with text output took 3.5 s on Rails, 4.8 s on Discourse and
 0.9 s on Mastodon. With verification it took 5.1 s, 5.5 s and 1.1 s.

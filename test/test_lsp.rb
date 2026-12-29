@@ -408,6 +408,52 @@ class LSPAnswersTest < Minitest::Test
     assert_equal 3, ask("textDocument/definition", at("b.rb", 1, 24)).dig("result", 0, "range", "start", "line")
   end
 
+  def test_only_what_the_client_tells_of_is_read_again_when_it_watches
+    start(WATCHES)
+    tell("initialized", {})
+    assert_equal 2, published.size
+    changed = ->(*paths, type: 2) { tell("workspace/didChangeWatchedFiles", { changes: paths.map { |path| { uri: uri(path), type: } } }) }
+    apart, crossing = "class B; end\n", "class B < A; def run = work; end\n"
+    # The client would tell of b.rb. Until then, none of these has a reason to look at it.
+    write("b.rb", apart)
+    type("a.rb", A, method: "didOpen")
+    # What the client has open counts instead of the file.
+    write("a.rb", "class A; end\n")
+    tell("textDocument/didSave", { textDocument: { uri: uri("a.rb") } })
+    changed.(*["a.rb"] * 20)
+    assert_empty published
+    write("a.rb", A)
+    tell("textDocument/didClose", { textDocument: { uri: uri("a.rb") } })
+    assert_empty published
+    changed.("b.rb")
+    assert_equal({ "a.rb" => [], "b.rb" => [] }, published)
+    # A question right after the change is answered from the new content.
+    write("b.rb", crossing)
+    changed.("b.rb")
+    assert_equal 1, ask("textDocument/definition", at("b.rb", 0, 24))["result"].size
+    assert_equal 2, published.size
+
+    [["b.rb", { type: 1 }], ["b.rb", { type: 3 }], ["b.rb", "gone.rb", {}], ["a.rb", ".declscope.yaml", {}], ["a.rb"] * 21, []].each do |*paths, last|
+      paths, options = last.is_a?(Hash) ? [paths, last] : [[*paths, last].compact, {}]
+      write("b.rb", apart)
+      changed.(*paths, **options)
+      assert_equal({ "a.rb" => [], "b.rb" => [] }, published, paths.inspect)
+      write("b.rb", crossing)
+      changed.("b.rb")
+      assert_equal 2, published.size
+    end
+    type("b.rb", apart, method: "didOpen")
+    assert_equal({ "a.rb" => [], "b.rb" => [] }, published)
+    tell("textDocument/didClose", { textDocument: { uri: uri("b.rb") } })
+    assert_equal 2, published.size
+    type("b.rb", apart, method: "didOpen")
+    File.delete(File.join(@root, "b.rb"))
+    published
+    tell("textDocument/didClose", { textDocument: { uri: uri("b.rb") } })
+    assert_empty published
+    assert_nil ask("textDocument/hover", at("b.rb", 0, 6))["result"]
+  end
+
   def test_files_that_nobody_watches_are_read_again
     start(WATCHES)
     tell("initialized", {})

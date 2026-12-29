@@ -13,6 +13,10 @@ module Declscope
                "**/.declscope*.{yaml,yml}", "**/{Gemfile.lock,gems.locked}", "**/tmp/declscope/*.json"].freeze
 
     FIX_ALL = "source.fixAll.declscope"
+    # The type of a change to a file that was there before and still is.
+    CHANGED = 2
+    MANY = 20
+    private_constant :CHANGED, :MANY
 
     # workspaces: returns a workspace for a root. lock: held while handling a message, for a
     # workspace that shares its state.
@@ -45,7 +49,11 @@ module Declscope
                  @watches = false if message["error"]
                  return
                when "$/cancelRequest", "exit" then return
-               when "textDocument/didSave", "workspace/didChangeWatchedFiles" then return outdate
+               when "textDocument/didSave" then return reread([params["textDocument"]])
+               when "workspace/didChangeWatchedFiles"
+                 changes = params["changes"]
+                 # Another file or many files, as after a branch switch, take a look at all of them.
+                 return changes.size.between?(1, MANY) && changes.all? { |change| change["type"] == CHANGED } ? reread(changes) : outdate
                when "shutdown" then nil
                when "textDocument/didOpen", "textDocument/didChange", "textDocument/didClose"
                  document(method, params)
@@ -91,9 +99,22 @@ module Declscope
     # The files on disk need another look unless only the text of path changed and the client watches them.
     def outdate(path = nil, text = nil)
       @query = nil
-      path && @watches ? @edits[path] = text : @project = nil
+      text && @watches ? @edits[path] = text : @project = nil
       @outdated = true
       nil
+    end
+
+    # The content of the documents on disk changed. What the client has open counts instead of its file.
+    def reread(documents)
+      paths = documents.map { |document| relative(document["uri"]) }
+      paths.each { |path| outdate(path, saved(path)) unless @watches && @workspace.open?(path) }
+      nil
+    end
+
+    def saved(path)
+      File.binread(File.join(@workspace.root, path))
+    rescue SystemCallError
+      # Gone in the meantime.
     end
 
     def watch
@@ -131,14 +152,13 @@ module Declscope
     def document(method, params)
       path = relative(params.dig("textDocument", "uri"))
       @versions[path] = params.dig("textDocument", "version")
-      case method
-      when "textDocument/didClose" then @workspace.close(path)
-      when "textDocument/didOpen" then @workspace.open(path, params.dig("textDocument", "text"))
+      if method == "textDocument/didClose"
+        @workspace.close(path)
+        text = saved(path)
       else
-        text = @workspace.open(path, params["contentChanges"].last.fetch("text"))
-        return outdate(path, text)
+        text = @workspace.open(path, method == "textDocument/didOpen" ? params.dig("textDocument", "text") : params["contentChanges"].last.fetch("text"))
       end
-      outdate
+      outdate(path, text)
     end
 
     # Positions are worked out only for findings that changed or lie in changed files.
