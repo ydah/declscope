@@ -70,6 +70,19 @@ class ShrinkTest < Minitest::Test
     end
   end
 
+  def test_only_public_methods
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "item.rb"), "class Item\n  LIMIT = 1\n  def open = 1\n  private def shut = LIMIT\n  private def lent = 2\n  def run = open + shut + (@seen ||= lent)\nend\n")
+      File.write(File.join(dir, "sub.rb"), "class Sub < Item; def other = run + lent; end\n")
+      found = lambda do |*args|
+        out, err, = Open3.capture3(RbConfig.ruby, EXE, *args, "--format", "json", chdir: dir)
+        JSON.parse(out).fetch("findings").map { |d| [d["rule"], d["declaration"]] }.tap { assert_empty err }
+      end
+      assert_equal [["overpublic", "method Item#open"]], found.call("shrink")
+      assert_equal [["boundary", "method Item#lent"]], found.call
+    end
+  end
+
   def test_how_to_make_a_class_method_private
     Dir.mktmpdir do |dir|
       code = "class Item\n  def self.build = made\n  def self.made = 1\n  class << self\n    def run = step\n    def step = 1\n  end\nend\nItem.build\nItem.run\n"
