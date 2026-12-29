@@ -31,7 +31,8 @@ module Declscope
 
     # Give each finding about a method or variable that can go the edits that take it out.
     def propose(findings)
-      spans = findings.to_h { |finding| [finding, spans(finding.subject)] }.compare_by_identity.compact
+      # One about a directive has no declaration.
+      spans = findings.select(&:subject).to_h { |finding| [finding, spans(finding.subject)] }.compare_by_identity.compact
       loop do
         gone = spans.keys.map(&:subject)
         needed = spans.keys.reject do |finding|

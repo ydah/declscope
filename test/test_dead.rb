@@ -377,6 +377,13 @@ class DeadTest < Minitest::Test
     fixed(files) { |_, _, status, left| assert_equal [0, inside.("def go(one)\n  1\nend\n"), inside.("def on(one)\n  2\nend\n")], [status, *left.values] }
   end
 
+  def test_fix_leaves_an_ignore_that_hides_nothing
+    ignore = "class Pear\n  # declscope:ignore unreferenced\n  private def used = 1\n  def go = used\nend\n"
+    fixed({ "a.rb" => ignore, "b.rb" => "class Quince\n  private def odd_a = 1\n  def go = 1\nend\n" }) do |out, _, status, files|
+      assert_equal [1, 3, { "a.rb" => ignore, "b.rb" => "class Quince\n  def go = 1\nend\n" }], [out.lines.size, status, files]
+    end
+  end
+
   def test_fix_needs_to_know_the_gems
     code = { "a.rb" => "class Quince\n  private def odd_a = 1\n  def go = 1\nend\n" }
     %w[Gemfile gems.rb quince.gemspec].each do |name|
@@ -390,6 +397,20 @@ class DeadTest < Minitest::Test
   def test_methods_that_rdoc_shows
     code = "class Quince\n  private\n\n  def odd_a # :doc:\n  end\n\n  def odd_b(one) # It. :doc:\n  end\n\n  def odd_c # :nodoc:\n  end\n\n  def odd_d\n    # :doc:\n  end\nend\n"
     assert_equal ["method Quince#odd_c", "method Quince#odd_d"], dead("a.rb" => code).first
+  end
+
+  def test_formats_tell_what_fix_would_delete
+    code = "class Quince\n  def go = 1\n\n  # It.\n  private def odd_a = 1\n  private def odd_b = 2; X = 1\nend\n"
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "a.rb"), code)
+      run = ->(format) { JSON.parse(Open3.capture2(RbConfig.ruby, EXE, "dead", "--format", format, chdir: dir, err: File::NULL).first) }
+      assert_equal [true, false], run.("json")["findings"].map { |finding| finding["fix"] }
+      range = { "start" => { "line" => 4, "column" => 1 }, "end" => { "line" => 6, "column" => 1 } }
+      assert_equal [[{ "range" => range, "text" => "" }], nil], run.("rdjson")["diagnostics"].map { |finding| finding["suggestions"] }
+      assert_equal code, File.read(File.join(dir, "a.rb"))
+      File.write(File.join(dir, "Gemfile"), "")
+      assert_equal [false, false], run.("json")["findings"].map { |finding| finding["fix"] }
+    end
   end
 
   def test_what_a_gem_defines_at_the_top_level

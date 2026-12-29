@@ -75,10 +75,8 @@ module Declscope
         $stderr.puts "declscope: left out #{Declscope.count(unknown, "declaration")} that a gem that is not installed or not locked may use"
       end
       if @command == "dead" && results.any? && Packs.lockfile(@project.root).empty?
-        names = @fix ? Dir.children(@project.root) : []
-        if names.grep(/\A(?:Gemfile|gems\.rb|.+\.gemspec)\z/).any? && (names & %w[Gemfile.lock gems.locked]).empty?
-          raise ArgumentError, "dead --fix needs a Gemfile.lock, as a gem may use what is listed"
-        end
+        raise ArgumentError, "dead --fix needs a Gemfile.lock, as a gem may use what is listed" if @fix && unlocked?
+
         $stderr.puts "declscope: without a Gemfile.lock no gem was read, and one may use what is listed"
       end
       if @command == "shrink" && (published = analysis.published.select { |file| selected?(file.path) }).any?
@@ -248,10 +246,8 @@ module Declscope
 
     def report(analysis, results)
       # Only these tell whether a finding has a fix.
-      if @command == "dead"
-        analysis.remove(results) if @fix
-      elsif @fix || %w[json rdjson].include?(@format)
-        analysis.verify(results)
+      if @fix || %w[json rdjson].include?(@format)
+        @command == "dead" ? (analysis.remove(results) unless unlocked?) : analysis.verify(results)
       end
       if @fix
         apply(results)
@@ -263,6 +259,12 @@ module Declscope
         $stderr.puts "declscope: #{Declscope.count(results.size, "finding")} #{where}"
       end
       results.empty? ? 0 : 3
+    end
+
+    # Whether the project has gems but no lockfile that tells which.
+    def unlocked?
+      names = Dir.children(@project.root)
+      names.grep(/\A(?:Gemfile|gems\.rb|.+\.gemspec)\z/).any? && (names & %w[Gemfile.lock gems.locked]).empty?
     end
 
     def measuring? = %w[survey inspect].include?(@command)

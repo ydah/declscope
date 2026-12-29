@@ -103,4 +103,18 @@ class ReportTest < Minitest::Test
       assert_equal({ "line" => 1, "column" => 1 }, start)
     end
   end
+
+  def test_rdjson_suggests_a_fix_of_one_file_only
+    suggested = lambda do |*places|
+      code = render("rdjson") do |findings|
+        files = findings.first.subject.file.then { |file| { "a.rb" => file, "b, c.rb" => file.dup.tap { |copy| copy.define_singleton_method(:path) { "b, c.rb" } } } }
+        findings.first.edits = places.map { |path, from, to, text| Declscope::Edit.new(files.fetch(path), from, to, text) }
+        findings.first(1)
+      end
+      JSON.parse(code).dig("diagnostics", 0, "suggestions")&.map { |s| [*s["range"].values.flat_map(&:values), s["text"]] }
+    end
+    # Parts that touch are one suggestion, whatever their order.
+    assert_equal [[1, 1, 3, 1, "xy"], [4, 1, 4, 3, "z"]], suggested.(["a.rb", 8, 45, "y"], ["a.rb", 66, 68, "z"], ["a.rb", 0, 8, "x"], ["a.rb", 0, 8, "x"])
+    assert_nil suggested.(["a.rb", 0, 8, "x"], ["b, c.rb", 0, 8, "x"])
+  end
 end

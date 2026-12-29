@@ -106,9 +106,11 @@ module Declscope
       diagnostics = findings.map do |d|
         diagnostic = { message: d.message, severity: "ERROR", code: { value: d.rule },
                        location: { path: d.path, range: { start: { line: d.line, column: d.column } } } }
-        suggestions = d.edits.filter_map do |edit|
-          content = sources.fetch(edit.file.path, edit.file.content)
-          { range: { start: position(content, edit.start), end: position(content, edit.finish) }, text: edit.text }
+        # A suggestion can only be about the file of the finding, and part of a fix may break the code.
+        edits = d.edits.all? { |edit| edit.file.path == d.path } ? d.edits.uniq.sort_by(&:start) : []
+        suggestions = edits.slice_when { |a, b| a.finish != b.start }.map do |part|
+          content = sources.fetch(d.path, part.first.file.content)
+          { range: { start: position(content, part.first.start), end: position(content, part.last.finish) }, text: part.map(&:text).join }
         end
         diagnostic[:suggestions] = suggestions unless suggestions.empty?
         diagnostic
