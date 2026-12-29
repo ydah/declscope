@@ -30,27 +30,31 @@ module Declscope
     end
 
     # Give each finding about a method or variable that can go the edits that take it out.
+    # Returns why the others stay, by finding.
     def propose(findings)
       # One about a directive has no declaration.
-      spans = findings.select(&:subject).to_h { |finding| [finding, spans(finding.subject)] }.compare_by_identity.compact
+      spans = findings.select(&:subject).to_h { |finding| [finding, spans(finding.subject)] }.compare_by_identity
+      kept, spans = spans.partition { |_, places| places.is_a?(String) }.map { |part| part.to_h.compare_by_identity }
       loop do
-        keep_needed(spans)
+        keep_needed(spans, kept)
         taken = Hash.new { |all, file| all[file] = Set.new }
         spans.each { |finding, places| finding.edits = places.flat_map { |file, *span| edits(file, span, taken[file]) } }
         paths = changed(spans.keys)
-        return if paths.empty?
+        return kept if paths.empty?
 
         # Give up the edits to these files only, or every edit if they had none.
         spans.each_key { |finding| finding.edits = [] }
-        rest = spans.reject { |_, places| places.any? { |file, *| paths.include?(file.path) } }
-        rest.size < spans.size ? spans = rest : return
+        odd = spans.select { |_, places| places.any? { |file, *| paths.include?(file.path) } }
+        odd = spans if odd.empty?
+        odd.each_key { |finding| kept[finding] = "without it other declarations would change" }
+        spans = spans.reject { |finding, _| kept.key?(finding) }
       end
     end
 
     private
 
-    # Take out what a declaration that stays uses.
-    def keep_needed(spans)
+    # Move what a declaration that stays uses from spans to kept.
+    def keep_needed(spans, kept)
       loop do
         gone = spans.keys.map(&:subject)
         needed = spans.keys.reject do |finding|
@@ -58,44 +62,53 @@ module Declscope
         end
         return if needed.empty?
 
-        needed.each { |finding| spans.delete(finding) }
+        needed.each do |finding|
+          spans.delete(finding)
+          kept[finding] = "code that stays uses it"
+        end
       end
     end
 
-    # Where the declaration is written, as spans, or nil if it stays.
+    # Where the declaration is written, as spans, or why it stays.
     def spans(subject)
       decl = subject.decl
       case decl.kind
-      when :method then span(decl)&.then { |span| [span] }
+      when :method then span(decl).then { |span| span.is_a?(String) ? span : [span] }
       when :ivar, :cvar
         places = [decl, *subject.uses.select { |use| use.via == :write }].map { |site| assignment(site.file, site.location.start_offset) }
-        places.uniq if places.all?
+        places.find { |place| place.is_a?(String) } || places.uniq
+      else "it is a constant"
       end
     end
 
-    # The file and lines of an assignment, as span gives those of a method.
+    # The file and lines of an assignment, as span gives those of a method, or why it stays.
     def assignment(file, offset)
       node, _, opening = @bodies[file][offset]
-      return unless node && alone?(node, @lines[file]) && !file.content.match?(NATIVE)
+      return "an assignment does more than store a literal or another variable" unless node
+      return "an assignment shares a line with other code" unless alone?(node, @lines[file])
+      return "native code may need the object" if file.content.match?(NATIVE)
 
       first = node.location.start_line - 1
-      # A comment may also speak of the lines below.
-      [file, first, node.location.end_line - 1, opening] unless first.positive? && @lines[file][first - 1].match?(COMMENT)
+      # It may also speak of the lines below.
+      return "an assignment has a comment above" if first.positive? && @lines[file][first - 1].match?(COMMENT)
+
+      [file, first, node.location.end_line - 1, opening]
     end
 
     # The file, the first and last line of a method and the comments above it, counted from zero, and the line
-    # where the module's body opens.
+    # where the module's body opens, or why the method stays.
     def span(decl)
-      return unless @index.visibility_sites(decl).empty?
+      return "another call names it" unless @index.visibility_sites(decl).empty?
 
       file, lines = decl.file, @lines[decl.file]
       node, before, opening = @bodies[file][decl.start.start_offset]
-      return unless node && alone?(node, lines)
+      return "it is not a def right in a class, module or file" unless node
+      return "it shares a line with other code or defines more" unless alone?(node, lines)
 
       first = node.location.start_line - 1
       # Those at the top of a file are about the file.
       first -= 1 while (before || decl.owner != "Object") && lines[first - 1].match?(COMMENT) && !lines[first - 1].match?(SWITCHES)
-      [file, first, node.location.end_line - 1, opening] unless bound?(before, first, lines)
+      bound?(before, first, lines) ? "the call above may be about it" : [file, first, node.location.end_line - 1, opening]
     end
 
     # The methods right in the body of a module or a file, and assignments there or in a method that does not

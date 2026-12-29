@@ -367,6 +367,48 @@ class DeadTest < Minitest::Test
     fixed(used) { |out, _, status, files| assert_equal [used, 2, 3], [files, out.lines.size, status] }
   end
 
+  def test_fix_tells_why_something_stays
+    code = <<~CODE
+      class Quince
+        ODD = 1
+        private_constant :ODD
+        X = 1; private def odd_a = odd_b
+        private def odd_b = 1
+        private def odd_c
+          def go = 1
+        end
+
+        sig { void }
+        private def odd_d = 1
+        def odd_e = 1
+        private :odd_e
+        if X
+          private def odd_f = 1
+        end
+
+        def initialize(one)
+          @odd_g = work(one)
+          @odd_h = 1; work(one)
+          # It.
+          @odd_i = 1
+          one
+        end
+        # declscope:ignore unreferenced
+        def on = go
+      end
+    CODE
+    native = "class Pear\n  def initialize(one)\n    @odd_j = one\n    FFI.go(one)\n  end\nend\n"
+    shares, stores = "it shares a line with other code or defines more", "an assignment does more than store a literal or another variable"
+    fixed({ "a.rb" => code, "b.rb" => native }) do |out, _, _, files|
+      assert_equal [code, native], files.values
+      reasons = out.lines.grep_v(/unused # declscope/).to_h { |line| line.match(/[#:](@?odd\w*)\. Kept, as (.*)$/i).captures }
+      assert_equal({ "ODD" => "it is a constant", "odd_a" => shares, "odd_b" => "code that stays uses it", "odd_c" => shares,
+                     "odd_d" => "the call above may be about it", "odd_e" => "another call names it", "odd_f" => "it is not a def right in a class, module or file",
+                     "@odd_g" => stores, "@odd_h" => "an assignment shares a line with other code", "@odd_i" => "an assignment has a comment above",
+                     "@odd_j" => "native code may need the object" }, reasons)
+    end
+  end
+
   def test_fix_deletes_assignments_of_unused_variables
     inside = ->(code) { "class Quince\n#{code.gsub(/^(?=.)/, "  ")}end\n" }
     ASSIGNED.each do |name, (code, left)|
@@ -439,7 +481,8 @@ class DeadTest < Minitest::Test
       applied = analysis.method(:applied)
       emptied = ->(changes) { applied.call(changes.to_h { |file, text| [file, file.path == "a.rb" ? "" : text] }) }
       found = analysis.diagnostics
-      analysis.stub(:applied, emptied) { analysis.remove(found) }
+      kept = analysis.stub(:applied, emptied) { analysis.remove(found) }
+      assert_equal({ "odd_a" => "without it other declarations would change", "odd_b" => "code that stays uses it" }, kept.to_h { |finding, reason| [finding.subject.decl.name, reason] })
       # What odd_a uses stays with it.
       assert_equal %w[odd_c], found.reject { |finding| finding.edits.empty? }.map { |finding| finding.subject.decl.name }
     end

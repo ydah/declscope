@@ -142,6 +142,7 @@ module Declscope
     end
 
     # Edits that take out the unused methods and variables among the findings, apart from those that something may still need.
+    # Returns why these stay, by finding.
     def remove(selected)
       require_relative "removal"
       Removal.new(self).propose(selected)

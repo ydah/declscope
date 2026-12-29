@@ -247,11 +247,12 @@ module Declscope
     def report(analysis, results)
       # Only these tell whether a finding has a fix.
       if @fix || %w[json rdjson].include?(@format)
-        @command == "dead" ? (analysis.remove(results) unless unlocked?) : analysis.verify(results)
+        @command == "dead" ? (kept = analysis.remove(results) unless unlocked?) : analysis.verify(results)
       end
       if @fix
         apply(results)
         results.reject! { |d| d.edits.any? }
+        results = results.map { |d| (reason = kept&.fetch(d, nil)) ? d.dup.tap { |own| own.message = "#{d.message}. Kept, as #{reason}" } : d }
       end
       display(analysis, results) unless @diff
       if results.any? && (@diff || @format == "text")
