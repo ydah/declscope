@@ -38,6 +38,7 @@ module Declscope
 
       def visit_program_node(node)
         node.locals.each { |name| @facts.reserve(name) }
+        @global = node.statements.body.filter_map { |child| child.name.name if child.is_a?(Prism::DefNode) && child.receiver.nil? }
         super
       end
 
@@ -471,10 +472,14 @@ module Declscope
         name = name.is_a?(Symbol) ? name.name : -name
         # A constant is looked up in the modules around it, whatever self is. Code outside them cannot
         # reach a private one, and tests have many such blocks.
-        return @facts.possible_use(name) if (@unknown && (kind != :constant || @nesting.empty?)) || includers?(kind, level)
+        return @facts.possible_use(name) if (@unknown && (kind != :constant || @nesting.empty?) && !global?(name)) || includers?(kind, level)
 
         @facts.use(kind, @owner, name, level, via, kind == :constant ? @nesting : nil, location)
       end
+
+      # Whether every object has the method, as the file defines it at the top level. A block of a Rakefile
+      # calls it whatever self is.
+      def global?(name) = @owner == "Object" && @global.include?(name)
 
       # Whether the variable is one of the module that takes the mixin, which its ClassMethods may read.
       def includers?(kind, level) = @included && kind == :ivar && level == :singleton

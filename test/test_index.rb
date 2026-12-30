@@ -68,6 +68,8 @@ class IndexTest < Minitest::Test
     "class A; retry_on Err, if: :help; discard_on Err, unless: :more; end" => { uses: ["A#help symbol", "A#more symbol"] },
     "class A; skip_before_action :work, if: :help; end" => { uses: ["A#work symbol", "A#help symbol"] },
     "class A; set_callback :save, :before, :work, if: :help; end" => { uses: ["A#work symbol", "A#help symbol"] },
+    "def work = 1; def self.help = 1; task(:x) { work; help; more; @work }" => { uses: ["Object#work"], possible: %w[help more @work], no: { possible: %w[work] } },
+    "def work = 1; class A; run { work }; end" => { possible: %w[work], no: { uses: ["A.work"] } },
     "class A; setup :work; teardown :help; end" => { uses: ["A#work symbol", "A#help symbol"] },
     "class A; within { register(:work) { register :help; before_save :more } }; end" => { uses: ["A#work symbol", "A#help symbol"], possible: %w[more], no: { uses: ["A#more symbol"] } },
     "class A; expose(:x) { work }; expose :y, if: -> { help }, as: name; expose(proc { more }); end" => { uses: ["A#work block", "A#help block", "A.name", "A#more block"] },
