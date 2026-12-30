@@ -824,7 +824,7 @@ module Declscope
       def symbol_use(arg, level)
         if arg.is_a?(Prism::SymbolNode)
           use(:method, arg.unescaped, literal_location(arg), level, :symbol)
-        elsif level == :instance && (code = lambda_of(arg))
+        elsif (code = lambda_of(arg))
           # In place of a method's name, a lambda runs on the object too.
           dup.enter_bound(code)
         else
