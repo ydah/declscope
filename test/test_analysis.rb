@@ -477,7 +477,7 @@ class AnalysisTest < Minitest::Test
       found = analyze(use.merge("a.rb" => code, ".declscope.yaml" => "rules: {surplus: off, unused: #{mode}}"))
       assert_equal ["unused # declscope:shared: it already has shared scope"] * count, found.map(&:message), mode
     end
-    assert_equal ["unused # declscope:shared: it reaches no declaration"], analyze("a.rb" => "items.each do\n  # declscope:shared\n  def work = 1\nend\n").map(&:message)
+    assert_equal ["unused # declscope:shared: it reaches no declaration"], analyze("a.rb" => "run do\n  # declscope:shared\n  def work = 1\nend\n").map(&:message)
   end
 
   def test_an_ignore_beside_a_name_that_does_not_exist

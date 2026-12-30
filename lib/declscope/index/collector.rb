@@ -230,7 +230,16 @@ module Declscope
       # A block that receives each module of a literal list.
       def enter_listed(block, modules)
         @listed = { block.parameters.parameters.requireds.first.name => modules }
-        enter_block(block, false)
+        enter_same(block)
+      end
+
+      # A block that runs on the same object. In the body of a class it goes on with the body.
+      def enter_same(block)
+        return enter_block(block, false) if @method
+
+        block.locals.each { |name| @facts.reserve(name) }
+        visit(block.parameters)
+        visit(block.body)
       end
 
       def unknown(node)
@@ -704,7 +713,7 @@ module Declscope
 
         self_is = @packs.block(node.name, node.receiver && constant_path(node.receiver))
         if self_is == :same
-          dup.enter_block(block, false)
+          dup.enter_same(block)
         elsif self_is == :instance && !defined_elsewhere?(node)
           dup.enter_bound(block)
         elsif (self_is && self_is != :instance) || node.name == :define_method || @packs.rebind?(node.name)
