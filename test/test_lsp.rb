@@ -534,6 +534,11 @@ class LSPAnswersTest < Minitest::Test
     hint = sent.first["params"]["diagnostics"]
     assert_equal [[4, [1], "unreferenced", "nothing refers to private method Quince#spare"]], hint.map { |found| found.values_at("severity", "tags", "code", "message") }
     assert_equal({ "start" => { "line" => 1, "character" => 14 }, "end" => { "line" => 1, "character" => 19 } }, hint.first["range"])
+    type("c.rb", "\n#{text}", method: "didOpen")
+    # Without a look at the changes first.
+    assert_equal [["Remove method Quince#spare", [{ "range" => { "start" => { "line" => 2, "character" => 0 }, "end" => { "line" => 3, "character" => 0 } }, "newText" => "" }]]],
+                 actions("c.rb", 2).map { |action| [action["title"], action.dig("edit", "changes", uri("c.rb"))] }
+    assert_equal [[], []], [actions("c.rb", 3), actions("a.rb", 2)]
     # It moves with the text and goes at the first use, without another search.
     type("c.rb", text, method: "didOpen")
     type("c.rb", "\n#{text}")
@@ -545,6 +550,16 @@ class LSPAnswersTest < Minitest::Test
     assert_empty published
     @server.search
     assert_empty sent
+  end
+
+  def test_no_edits_in_a_file_with_a_syntax_error
+    start
+    type("a.rb", A, method: "didOpen")
+    refute_empty actions("a.rb", 1)
+    type("a.rb", "# x\n#{A}def (")
+    assert_empty actions("a.rb", 1)
+    type("a.rb", "# x\n#{A}")
+    refute_empty actions("a.rb", 2)
   end
 
   def test_a_client_that_watches_is_told_what_a_new_server_tells

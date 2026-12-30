@@ -25,6 +25,13 @@ module Declscope
     def close(path) = @overlay.delete(path)
     def open?(path) = @overlay.key?(path)
 
+    # The content of a file as it is now, or nil if it is gone.
+    def text(path)
+      @overlay.fetch(path) { File.binread(File.join(root, path)) }
+    rescue SystemCallError
+      nil
+    end
+
     def project(allow_errors: false)
       Project.new(root:, config: @config, tests: @tests, allow_errors:, cache: @cache, overlay: @overlay.dup)
     end

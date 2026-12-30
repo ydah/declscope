@@ -81,9 +81,9 @@ module Declscope
     def publish
       @outdated = false
       attempt do
-        analysis = refresh.analysis
-        @unused = analysis.dead(@unused.filter_map { |finding| still_unused(analysis, finding.subject) })
-        send_changes(analysis)
+        refresh
+        @unused = still_unused
+        send_changes(query.analysis)
         @unsearched = @fades
       end
     end
@@ -108,9 +108,12 @@ module Declscope
       @trouble = e.message
     end
 
-    # The declaration as it is now, unless the changes gave it a use.
-    def still_unused(analysis, old)
-      analysis.sites_in(old.file.path).find { |site| site.label == old.label && site.idle? == old.idle? }
+    # The unused declarations as they are now, without those that the changes gave a use.
+    def still_unused
+      analysis = query.analysis
+      analysis.dead(@unused.map(&:subject).filter_map do |old|
+        analysis.sites_in(old.file.path).find { |site| site.label == old.label && site.idle? == old.idle? }
+      end)
     end
 
     # A failure must not end the session. Editors keep what goes to standard error.
@@ -134,14 +137,8 @@ module Declscope
     # The content of the documents on disk changed. What the client has open counts instead of its file.
     def reread(documents)
       paths = documents.map { |document| relative(document["uri"]) }
-      paths.each { |path| outdate(path, saved(path)) unless @watches && @workspace.open?(path) }
+      paths.each { |path| outdate(path, @workspace.text(path)) unless @watches && @workspace.open?(path) }
       nil
-    end
-
-    def saved(path)
-      File.binread(File.join(@workspace.root, path))
-    rescue SystemCallError
-      # Gone in the meantime.
     end
 
     def watch
@@ -182,7 +179,7 @@ module Declscope
       @versions[path] = params.dig("textDocument", "version")
       if method == "textDocument/didClose"
         @workspace.close(path)
-        text = saved(path)
+        text = @workspace.text(path)
       else
         text = @workspace.open(path, method == "textDocument/didOpen" ? params.dig("textDocument", "text") : params["contentChanges"].last.fetch("text"))
       end
@@ -341,7 +338,7 @@ module Declscope
       path = relative(params.dig("textDocument", "uri"))
       only = params.dig("context", "only")
       asked = ->(kind) { only.any? { |wanted| wanted.empty? || "#{kind}.".start_with?("#{wanted}.") } }
-      [*(quick_fixes(path, params) if only.nil? || asked.call("quickfix")), *(fix_all(path) if only && asked.call(FIX_ALL))]
+      [*(quick_fixes(path, params) if only.nil? || asked.call("quickfix")), *(fix_all(path) if only && asked.call(FIX_ALL))].compact
     end
 
     # Every fix in one file but those that admit a use, which someone should decide on.
@@ -359,7 +356,13 @@ module Declscope
         (d.path == path && lines.cover?(d.line)) || d.related.any? { |use| use[:path] == path && lines.cover?(use[:line]) }
       end
       verify if findings.any? { |finding| finding.rule != Rule::BOUNDARY && finding.edits.any? }
-      findings.flat_map { |finding| finding.rule == Rule::BOUNDARY ? sharing(finding.subject) : fixes(finding) }
+      unused = still_unused.select { |finding| finding.path == path && lines.cover?(finding.line) }
+      findings.flat_map { |finding| finding.rule == Rule::BOUNDARY ? sharing(finding.subject) : fixes(finding) } + unused.flat_map { |finding| removal(finding) }
+    end
+
+    def removal(finding)
+      query.analysis.remove([finding])
+      finding.edits.empty? ? [] : [action("Remove #{finding.subject.label}", finding.edits)]
     end
 
     # Drop the edits that would cause other findings, once for each set of findings.
@@ -393,7 +396,10 @@ module Declscope
       [action(text.empty? ? "Remove the #{finding.rule} directive" : "Add #{text}", finding.edits, isPreferred: true)]
     end
 
+    # nil if the places are not those in the text as it is now, as in a file with a syntax error.
     def action(title, edits, kind: "quickfix", **options)
+      return unless edits.map(&:file).uniq.all? { |file| @workspace.text(file.path)&.b == file.content.b }
+
       { title:, kind:, **options, edit: { changes: text_edits(edits) } }
     end
 
