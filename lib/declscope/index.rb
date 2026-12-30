@@ -67,7 +67,7 @@ module Declscope
       return Set.new if changed.empty? && possible.empty?
 
       @identities = @files.transform_values(&:identity)
-      @blocked = @ties = @reserved = @variables = @strays = @lost = @scattered = @declarations = nil
+      @blocked = @ties = @reserved = @variables = @strays = @adrift = @lost = @scattered = @declarations = nil
       @loose, @computed, @opposites = {}, {}, {}
       dirty = changed.to_set
       relink = changed.to_set
@@ -352,7 +352,12 @@ module Declscope
     end
 
     # Whether a mixin whose objects nothing here shows uses a member of that name.
-    def adrift?(name) = strays && @adrift.include?(name)
+    def adrift?(name)
+      @adrift ||= @missed.each_value.with_object(Set.new) do |references, names|
+        references.each { |ref| names << ref.base if loose?(ref.owner) }
+      end
+      @adrift.include?(name)
+    end
 
     # Whether a macro in a related module takes the variable's name, as pattr_initialize :user does.
     def tied?(decl, name = "@#{decl.name.delete("@")}")
@@ -368,11 +373,10 @@ module Declscope
     def strays
       return @strays if @strays
 
-      @lost, @adrift = Set.new, Set.new
+      @lost = Set.new
       @strays = @missed.each_value.with_object(Set.new) do |references, names|
         references.each do |ref|
           @lost << ref.base
-          @adrift << ref.base if loose?(ref.owner)
           names << ref.base if stray?(ref)
         end
       end

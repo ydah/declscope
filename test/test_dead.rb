@@ -5,6 +5,7 @@ require "json"
 require "minitest/mock"
 require "declscope"
 require "declscope/unreferenced"
+require "declscope/workspace"
 
 class DeadTest < Minitest::Test
   parallelize_me!
@@ -628,21 +629,40 @@ class UnreferencedTest < Minitest::Test
         attr_accessor :kept
         attr_writer :lost
       CODE
-      ask = ->(*names) { Declscope::Unreferenced.installed([dir], names.to_set(&:b)) }
+      ask = ->(*names, at: dir) { Declscope::Unreferenced.installed([at]) { names.to_set(&:b) } }
       Declscope::Packs.stub(:installed, [path]) do
         found, modules = ask.call("@seen", "@found", "@kept", "@lost", "class_name")
         assert_equal [1, 1, 1, 0, 1], ["@seen", "@found", "@kept", "@lost", "class_name"].map { |name| found.count(name) }
         assert_equal %w[Deep Inner::Deep Last Outer Outer::Inner::Deep Outer::Top Top], modules.sort
         # The code is not read again, except for a name that was not asked for.
         File.write(path, "module M\n class N; end\nend\nclass_name; class_name; other_name")
-        assert_equal [1, 2], [ask.call("class_name").first.count("class_name"), ask.call("class_name", "other_name").first.count("class_name")]
-        assert_equal %w[M M::N N], ask.call("other_name").last.sort
+        both = ask.call("class_name", "other_name")
+        assert_equal [1, 1], both.first.then { |words| %w[class_name other_name].map { |name| words.count(name) } }
+        assert_equal [0, 1], %w[third_name class_name].map { |name| ask.call(name).first.count(name) }
+        told = nil
+        Declscope::Unreferenced.installed([dir]) { |known| (told = known) && Set.new }
+        assert_equal [modules, modules], [both.last, told]
+        assert_equal %w[M M::N N], ask.call("other_name", at: "other").last.sort
         { " module M\n  class N; end\n end\n class P; end" => %w[M M::N N P], "module M; end\nclass P; end" => %w[M P],
           "#class Quoted\nmodule M\n class N; end\nend" => %w[M M::N N] }.each_with_index do |(code, names), i|
           File.write(path, code)
-          assert_equal names, ask.call("another_name#{i}").last.sort, code
+          assert_equal names, ask.call("work", at: i.to_s).last.sort, code
         end
       end
+    end
+  end
+
+  def test_a_name_of_a_gem_that_an_edit_brings
+    Dir.mktmpdir do |dir|
+      code = "class Quince < Prism::Visitor\n  private def spare = 1\nend\n"
+      { "Gemfile" => "", "Gemfile.lock" => "GEM\n  specs:\n    prism (#{Prism::VERSION})\n", "a.rb" => code }.each { |name, text| File.write(File.join(dir, name), text) }
+      workspace = Declscope::Workspace.new(root: dir)
+      found = -> { workspace.analysis.dead.map { |finding| finding.subject.key } }
+      assert_equal ["Quince#spare"], found.call
+      workspace.open("a.rb", code.sub("spare", "compact_child_nodes"))
+      assert_empty found.call
+      workspace.open("a.rb", code.sub("spare", "sparer"))
+      assert_equal ["Quince#sparer"], found.call
     end
   end
 
@@ -657,6 +677,9 @@ class UnreferencedTest < Minitest::Test
     assert_equal [2, 2], count.call([a, c], "work", "rest")
     assert_equal [2, 1], count.call([a, c], "work", "last")
     assert_equal [2, 2, 1], count.call([a, c], "work", "rest", "last")
+    d, e = file.call("work; later"), file.call("work; later")
+    assert_equal [2], count.call([d, e], "work")
+    assert_equal [2, 2], count.call([d, e], "work", "later")
     assert_equal [0], count.call([b], "other")
   end
 end

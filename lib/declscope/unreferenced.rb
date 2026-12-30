@@ -32,7 +32,8 @@ module Declscope
       # A copy looks for the same names in other text.
       def initialize_copy(_) = clear
 
-      def read(text)
+      # parts: also look for the parts of names, which do not depend on the names.
+      def read(text, parts: true)
         text = text.b
         # Looking for each name costs more than reading every word if there are many.
         if @words.size > 80 || @words.any? { |word| text.include?(word) }
@@ -45,6 +46,8 @@ module Declscope
             text.scan(LABEL) { |(label)| @counts["#{label}="] = Float::INFINITY if @names.include?("#{label}=") }
           end
         end
+        return unless parts
+
         text.scan(PREFIX_END) do
           finish = $~.begin(0)
           start = (text.rindex(/[^\w\x80-\xff]/n, finish) || -1) + 1
@@ -82,39 +85,48 @@ module Declscope
       old, known = @mentioned
       old, known = Set.new, {} unless old&.intersect?(names)
       all, further = Words.new(old | names), Words.new(names - old)
-      stale = old.superset?(names) ? sources.reject { |file| known.key?(file) } : sources
+      more = !old.superset?(names)
+      stale = sources.reject { |file| known.key?(file) }
       fresh = Readers.share(stale, Readers.count(stale.sum { |file| file.content.bytesize })) do |files|
-        files.map { |file| (known.key?(file) ? further : all).dup.tap { |words| words.read(file.content) } }
+        files.map { |file| all.dup.tap { |words| words.read(file.content) } }
       end
       fresh = stale.zip(fresh.flatten(1)).to_h.compare_by_identity
       read = sources.each_with_object({}.compare_by_identity) do |file, words|
-        own, more = known[file], fresh[file]
-        words[file] = own && more ? all.dup.tap { |sum| [own, more].each { |part| sum.add(part) } } : own || more
+        words[file] = fresh[file] || known[file]
+        further.read(file.content, parts: false) if more && !fresh.key?(file)
+        next if further.counts.empty?
+
+        words[file] = all.dup.tap { |sum| [known[file], further].each { |part| sum.add(part) } }
+        further = further.dup
       end
       @mentioned = [old | names, read]
       read.each_value.with_object(Words.new(names)) { |own, words| words.add(own) }
     end
 
     # The words and modules of gems and the standard library. The last answer is kept, because
-    # installed code stays the same while the project is edited.
-    def self.installed(directories, names)
-      return @installed.last if @installed&.first == directories && @installed[1].superset?(names)
+    # installed code stays the same while the project is edited, and reads on for names that are new.
+    # The block returns the names that count, given the modules if they are known.
+    def self.installed(directories)
+      @installed = nil unless @installed&.first == directories
+      names = yield @installed&.last
+      _, paths, known, words, modules = @installed || [directories, Packs.installed(directories), Set.new, Words.new(names), Set.new]
+      return [words, modules] if @installed && known.superset?(names)
 
-      words, modules = Words.new(names), Set.new
-      Readers.share(Packs.installed(directories)) { |paths| survey(paths, names) }.each do |more, others|
+      Readers.share(paths) { |some| survey(some, names - known, @installed.nil?) }.each do |more, others|
         words.add(more)
         modules.merge(others)
       end
-      @installed = [directories, names, [words, modules]]
-      @installed.last
+      @installed = [directories, paths, known | names, words, modules]
+      [words, modules]
     end
 
-    def self.survey(paths, names)
+    # whole: also what does not depend on the names.
+    def self.survey(paths, names, whole)
       paths.each_with_object([Words.new(names), Set.new]) do |path, (words, modules)|
         text = File.binread(path)
-        words.read(text)
+        words.read(text, parts: whole)
         text.scan(READER) { |(list)| list.scan(/[\w\x80-\xff]+/n) { |name| words.counts["@#{name}"] += 1 if names.include?("@#{name}") } }
-        next if path.match?(Packs::CARRIERS)
+        next if !whole || path.match?(Packs::CARRIERS)
 
         # The indentation tells what a module is in. Each is known by the ends of its full name.
         around = []
@@ -141,7 +153,9 @@ module Declscope
       # Whoever uses a gem may call what it defines at the top level.
       @published = analysis.project.paths.filter_map { |path| File.join(File.dirname(path), "lib", "") if path.end_with?(".gemspec") }
       @ran = (analysis.evidence&.calls || []).group_by(&:first)
-      found = unmentioned(closed(analysis.sites.select { |site| candidate?(site.decl) && !ran?(site.decl) }), analysis.sources)
+      # Most have a use, which takes less time to see than the rest.
+      found = closed(analysis.sites.select { |site| site.decl.visibility == :private })
+      found = unmentioned(closed(found.select { |site| candidate?(site.decl) && !ran?(site.decl) }), analysis.sources)
       @sites = closed(unexpected(found)).to_set.compare_by_identity
     end
 
@@ -150,7 +164,7 @@ module Declscope
     private
 
     def candidate?(decl)
-      decl.visibility == :private && decl.name.match?(/\A@{0,2}[\w[^\x00-\x7F]]+[!?=]?\z/) &&
+      decl.name.match?(/\A@{0,2}[\w[^\x00-\x7F]]+[!?=]?\z/) &&
         !(decl.owner == "Object" && (decl.file.path.match?(TASKS) || File.join(@root, decl.file.path).start_with?(*@published) || decl.file.content.b.match?(CONSOLE))) &&
         !@index.uncertain?(decl) && !@index.overrides?(decl) && !@index.shares?(decl) && !@index.unknown_host?(decl) && !calls_super?(decl) && !kept?(decl) && !documented?(decl) &&
         !(decl.kind == :ivar && @index.adrift?(decl.name))
@@ -218,12 +232,11 @@ module Declscope
       gems = Packs.gems(@root)
       directories = gems.values.compact
       missing = gems.filter_map { |gem, dir| gem.delete("-_").downcase unless dir }
-      words, modules = Unreferenced.installed(directories, sites.to_set { |site| site.decl.name.b })
-      left = sites.reject do |site|
-        name = site.decl.name.b
-        (words.count(name).positive? || words.built?(name)) &&
-          (@index.unknown_ancestors(site.decl).any? || reopens?(site.decl, modules))
+      exposed = lambda do |modules|
+        sites.select { |site| modules.nil? || @index.unknown_ancestors(site.decl).any? || reopens?(site.decl, modules) }
       end
+      words, modules = Unreferenced.installed(directories) { |known| exposed.call(known).to_set { |site| site.decl.name.b } }
+      left = sites - exposed.call(modules).select { |site| words.count(site.decl.name.b).positive? || words.built?(site.decl.name.b) }
       readable = missing.empty? && directories.any?
       @unknown, known = left.partition do |site|
         missing.include?(site.decl.owner[/\A[^:]+/].downcase) ||
