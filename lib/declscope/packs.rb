@@ -92,6 +92,7 @@ module Declscope
       end
       @packs = (BUNDLED - disable + (external.keys & enable)).map { |name| Pack.registry.fetch(name) }
       @packs << custom(callbacks) unless callbacks.empty?
+      @configured = callbacks.to_set(&:to_sym)
       versions = root ? Packs.lockfile(root) : {}
       @warnings = @packs.filter_map do |pack|
         locked = versions[pack.gem]
@@ -114,6 +115,8 @@ module Declscope
     end
 
     def hook?(name) = @hooks.include?(name)
+    # Whether the configuration, not a pack, says that the macro takes names of methods.
+    def configured?(name) = @configured.include?(name)
     def rebind?(name) = @rebinds.include?(name)
     def evaluates?(name) = @evaluators.include?(name)
     def ancestry(name) = @ancestry.fetch(name, [])

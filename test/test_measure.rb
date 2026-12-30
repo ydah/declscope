@@ -111,6 +111,48 @@ class MeasureTest < Minitest::Test
     end
   end
 
+  def test_survey_points_out_macros_that_take_names_of_methods
+    code = <<~CODE
+      class Work
+        within { step :one }
+        step :two, :three
+        model :two, :other
+        few :one, :two
+        open :go, :run, :stop
+        known :used, :used, :used
+        expose :ONE, :ONE, :ONE
+        option :one, :two, :three, :four, :five, :six
+        before_save :never
+        def self.go = later(:one, :two, :three)
+        def go = 1
+        def run = 1
+        def stop = 1
+        ONE = 1
+        private_constant :ONE
+        def one = 1
+        private :one
+        private_class_method :one, :two, :three
+        obj.later(:one, :two, :three)
+        private
+        def two = 1
+        def three = used
+        def used = 1
+      end
+    CODE
+    Dir.mktmpdir do |dir|
+      survey = lambda do |config = "{}"|
+        { "Gemfile" => "", "work.rb" => code, "work_test.rb" => code.gsub("step", "tested").sub("Work", "WorkTest"), ".declscope.yaml" => config }.each { |path, text| File.write(File.join(dir, path), text) }
+        project = Declscope::Project.new(root: dir)
+        Declscope::Measure.new(Declscope::Analysis.new(project), project.sources)
+      end
+      assert_equal [{ "macro" => "step", "methods" => 3 }], JSON.parse(survey.call.survey("json"))["callbacks"]
+      assert_equal [["`step`", "3"]], tables(survey.call.survey("markdown"))["Macros that seem to take names of private methods"]
+      listed = survey.call("uses: {callbacks: [step]}")
+      assert_empty JSON.parse(listed.survey("json"))["callbacks"]
+      refute_includes listed.survey("markdown"), "Macros"
+    end
+  end
+
   def test_survey_points_out_helpers_of_tests
     Dir.mktmpdir do |dir|
       files = { "lib/test/a.rb" => 1, "test/support/b.rb" => 2, "core/spec/c.rb" => 1, "x/tests/d.rb" => 1, "y/test/e.rb" => 1 }

@@ -104,7 +104,8 @@ The index models inheritance, mixins, self calls and super. Knowledge packs
 describe what frameworks add: hooks the runtime calls by name, blocks that
 change self, macros whose symbols name methods and methods that macros generate.
 declscope bundles the `ruby`, `activesupport`, `rails`, `rspec` and `minitest` packs.
-Add custom positional symbol macros to uses.callbacks.
+Add custom positional symbol macros to uses.callbacks, also those called in blocks of the class body.
+`declscope survey` lists macros that seem to belong there.
 
 ```yaml
 packs:

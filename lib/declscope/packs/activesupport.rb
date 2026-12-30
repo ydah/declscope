@@ -11,7 +11,7 @@ Declscope::Pack.define("activesupport", version: 1) do
   %i[set_callback rescue_from test setup teardown].each { |name| block name, self_is: :instance }
 
   macro(/\A(?:(?:skip|prepend|append)_)?(?:before|after|around)_/, uses: { positional: true, keywords: %i[if unless] })
-  macro :set_callback, uses: { positional: true, keywords: %i[if unless] }
+  %i[set_callback setup teardown].each { |name| macro name, uses: { positional: true, keywords: %i[if unless] } }
   macro :with_options, uses: { keywords: %i[if unless] }
   macro :rescue_from, uses: { keywords: %i[with] }
   macro :delegate, uses: { keywords: %i[to] }, defines: { names: :positional, private_if: :private }

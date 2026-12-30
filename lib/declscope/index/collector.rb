@@ -139,6 +139,7 @@ module Declscope
         case node.receiver
         when nil, Prism::SelfNode
           return if !@method && !@block && class_macro(node, args)
+          return dup.configured(node, args) if !@method && !@anonymous && @packs.configured?(node.name)
 
           scatter(args) if !plain && MIXINS.include?(node.name)
           args = local_call(node, args, plain)
@@ -225,6 +226,13 @@ module Declscope
       def enter_anonymous(block)
         @anonymous = true
         enter_block(block, true)
+      end
+
+      # A macro of uses.callbacks in a block such as transaction do. Whatever runs the block, it names methods of the class.
+      def configured(node, args)
+        @unknown = false
+        callback(node, @packs.macro(node.name), args)
+        handle_block(node) if node.block
       end
 
       # A block that receives each module of a literal list.
