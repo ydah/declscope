@@ -64,8 +64,9 @@ module Declscope
     def source(path) = @index.file(path)
     def sites = sources.flat_map { |file| sites_in(file.path) }
 
-    # The findings of dead, which a check does not have, about these declarations.
-    def dead(sites = Unreferenced.new(self).sites)
+    # The findings of dead, which a check does not have, about these declarations. By default these are
+    # all that are unused, or none without a locked gem, as any gem may use them.
+    def dead(sites = Packs.lockfile(project.root).empty? ? [] : Unreferenced.new(self).sites)
       @found, @used = [], {}.compare_by_identity
       sites.each { |site| report_unreferenced(site) }
       ordered(@found.select { |finding| finding.state == :reported })

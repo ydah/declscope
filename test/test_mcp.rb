@@ -3,6 +3,7 @@
 require "minitest/autorun"
 require "tmpdir"
 require "json"
+require "prism"
 
 begin
   require "mcp"
@@ -62,6 +63,14 @@ class MCPTest < Minitest::Test
       assert_includes check["proposedDiff"], "+  # declscope:shared(descendants)"
       refute check["findings"].first.key?("moreUses")
       File.write(File.join(root, "b.rb"), "class B < A\n  def run = [#{(["work"] * 30).join(", ")}]\nend\n")
+      refute check.key?("unused")
+      File.write(File.join(root, "Gemfile.lock"), "GEM\n  specs:\n    prism (#{Prism::VERSION})\n")
+      File.write(File.join(root, "c.rb"), "class Quince\n  private def spare = 1\nend\n")
+      unused = ->(file) { call.call("check", { files: [file] }).values_at("unused", "moreUnused") }
+      assert_equal [[["c.rb:2:15: nothing refers to private method Quince#spare"], nil], [nil, nil]], [unused.call("c.rb"), unused.call("b.rb")]
+      File.write(File.join(root, "c.rb"), "class Quince\n  private\n\n#{(1..23).map { |i| "  def spare#{i} = 1\n" }.join}end\n")
+      assert_equal([20, 3], unused.call("c.rb").then { |some, more| [some.size, more] })
+      File.write(File.join(root, "c.rb"), "class C; end\n")
       brief = ->(file) { call.call("check", { files: [file] })["findings"].first.then { |d| [d["related"].size, d["moreUses"]] } }
       assert_equal [[20, 10], [1, 29]], [brief.call("b.rb"), brief.call("a.rb")]
       names = ->(files) { call.call("check", { files: }).then { |d| [d["findings"].size, d["notChecked"]] } }

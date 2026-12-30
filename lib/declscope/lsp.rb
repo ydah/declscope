@@ -88,11 +88,11 @@ module Declscope
       end
     end
 
-    # Publish the unused declarations too. Any may be used by a gem if none is locked.
+    # Publish the unused declarations too.
     def search
       @unsearched = false
       attempt do
-        @unused = Packs.lockfile(@workspace.root).empty? ? [] : query.analysis.dead
+        @unused = query.analysis.dead
         send_changes(query.analysis)
       end
     end

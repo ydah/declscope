@@ -51,7 +51,7 @@ module Declscope
     end
 
     # paths: files and directories as asked for, with their project-relative paths. notChecked lists those without
-    # a source, for which an empty list of findings would mislead.
+    # a source, for which an empty list of findings would mislead. unused lists what an edit may have left behind.
     def check(query, paths)
       sources = query.analysis.sources.map(&:path)
       found = paths.transform_values { |path| sources.select { |file| path == "." || file == path || file.start_with?("#{path}/") } }
@@ -62,7 +62,12 @@ module Declscope
       end
       edits = findings.flat_map(&:edits).group_by(&:file).map { |file, group| Fix.diff(file, group) }.join
       data = { version: Report::JSON_VERSION, findings: findings.map { |d| brief(d.as_json, files) }, proposedDiff: edits }
-      unknown.empty? ? data : data.merge(notChecked: unknown)
+      data[:notChecked] = unknown if unknown.any?
+      unused = query.analysis.dead.select { |d| files.include?(d.path) }
+      return data if unused.empty?
+
+      data[:moreUnused] = unused.size - 20 if unused.size > 20
+      data.merge(unused: unused.first(20).map { |d| "#{d.path}:#{d.line}:#{d.column}: #{d.message}" })
     end
 
     # Uses that the scope does not admit come first.
