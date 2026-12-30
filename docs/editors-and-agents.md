@@ -10,6 +10,8 @@ editor can apply the latter with `source.fixAll`, which never admits a crossing.
 It also explains a use or declaration on hover, finds definitions and cross-file uses,
 and renames private declarations when no reference could be missed. If one could, an editor that
 can ask for confirmation shows the edits with the places to check, and others show why not.
+When you stop typing, an editor that can fade unused code does so with the private declarations
+that [`dead`](usage.md#unused-code) lists, if the project has a `Gemfile.lock`.
 Diagnostics follow changes made outside the editor, such as a branch switch, when the client
 can watch files, and otherwise after the next save.
 Point any LSP client at the command with the project as its root.

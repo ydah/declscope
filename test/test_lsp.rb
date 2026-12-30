@@ -143,6 +143,24 @@ class LSPTest < Minitest::Test
     end
   end
 
+  def test_unused_declarations_are_looked_for_once_the_client_is_quiet
+    [{}, LSPAnswersTest::FADES].each do |capabilities|
+      Dir.mktmpdir do |dir|
+        root = File.realpath(dir)
+        { "Gemfile" => "", "Gemfile.lock" => LSPAnswersTest::LOCK, "a.rb" => "class Quince\n  private def work = 1\nend\n" }
+          .each { |name, text| File.write(File.join(root, name), text) }
+        @stdin, @stdout, _, thread = Open3.popen3(RbConfig.ruby, EXE, "lsp", chdir: root)
+        request(1, "initialize", { rootUri: "file://#{root}", capabilities: })
+        send_message(jsonrpc: "2.0", method: "textDocument/didSave", params: { textDocument: { uri: "file://#{root}/a.rb" } })
+        assert_equal !capabilities.empty?, !@stdout.wait_readable(capabilities.empty? ? 2 : 20).nil?
+        assert_equal ["unreferenced"], receive.dig("params", "diagnostics").map { |found| found["code"] } unless capabilities.empty?
+      ensure
+        @stdin&.close
+        thread&.join
+      end
+    end
+  end
+
   def test_questions_about_a_deleted_file
     Dir.mktmpdir do |dir|
       root = File.realpath(dir)
@@ -423,7 +441,7 @@ class LSPAnswersTest < Minitest::Test
     # What a person did wrong is no failure of the server.
     _, log = capture_io { answer = ask("textDocument/rename", at("a.rb", 0, 0, newName: "x")) }
     assert_equal ["", { "code" => -32_603, "message" => "no private declaration here" }], [log, answer["error"]]
-    _, log = capture_io { @server.stub(:send_changes, -> { raise "odd" }) { 2.times { @server.publish } } }
+    _, log = capture_io { @server.stub(:send_changes, ->(_) { raise "odd" }) { 2.times { @server.publish } } }
     assert_equal [1, 2], [sent.size, log.scan("odd (RuntimeError)").size]
   end
 
@@ -503,6 +521,32 @@ class LSPAnswersTest < Minitest::Test
 
   # What a client that sees every change is told equals what a new server tells about the same state.
   # DECLSCOPE_SEEDS=1..200 runs more sequences than the default.
+  FADES = { textDocument: { publishDiagnostics: { tagSupport: { valueSet: [1, 2] } } } }.freeze
+  LOCK = "GEM\n  remote: https://rubygems.org/\n  specs:\n    prism (#{Prism::VERSION})\n\nDEPENDENCIES\n  prism\n"
+
+  def test_unused_declarations_fade
+    write("Gemfile.lock", LOCK)
+    text = "class Quince\n  private def spare = 1\n  private def odd = 1 # declscope:ignore unreferenced\nend\n"
+    write("c.rb", text)
+    start(FADES)
+    assert_equal %w[a.rb b.rb], published.keys.sort
+    @server.search
+    hint = sent.first["params"]["diagnostics"]
+    assert_equal [[4, [1], "unreferenced", "nothing refers to private method Quince#spare"]], hint.map { |found| found.values_at("severity", "tags", "code", "message") }
+    assert_equal({ "start" => { "line" => 1, "character" => 14 }, "end" => { "line" => 1, "character" => 19 } }, hint.first["range"])
+    # It moves with the text and goes at the first use, without another search.
+    type("c.rb", text, method: "didOpen")
+    type("c.rb", "\n#{text}")
+    assert_equal({ "c.rb" => [[2, 14, 4]] }, published)
+    type("c.rb", text.sub("class Quince\n", "class Quince\n  def go = spare\n"))
+    assert_equal({ "c.rb" => [] }, published)
+    File.delete(File.join(@root, "Gemfile.lock"))
+    type("c.rb", text)
+    assert_empty published
+    @server.search
+    assert_empty sent
+  end
+
   def test_a_client_that_watches_is_told_what_a_new_server_tells
     first, last = ENV.fetch("DECLSCOPE_SEEDS", "1..4").split("..").map { |n| Integer(n) }
     told = 0

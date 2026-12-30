@@ -64,6 +64,13 @@ module Declscope
     def source(path) = @index.file(path)
     def sites = sources.flat_map { |file| sites_in(file.path) }
 
+    # The findings of dead, which a check does not have, about these declarations.
+    def dead(sites = Unreferenced.new(self).sites)
+      @found, @used = [], {}.compare_by_identity
+      sites.each { |site| report_unreferenced(site) }
+      ordered(@found.select { |finding| finding.state == :reported })
+    end
+
     # Subjects for the declarations in one file.
     def sites_in(path)
       @sites[path] ||= begin
@@ -393,8 +400,10 @@ module Declscope
 
     def check_unreferenced(site)
       @unreferenced ||= Unreferenced.new(self)
-      return unless @unreferenced.include?(site)
+      report_unreferenced(site) if @unreferenced.include?(site)
+    end
 
+    def report_unreferenced(site)
       verb = %i[ivar cvar].include?(site.decl.kind) ? "reads" : "refers to"
       report(site, UNREFERENCED, "#{site.idle? ? "nothing" : "only unused code"} #{verb} private #{site.label}")
     end

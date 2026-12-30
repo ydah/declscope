@@ -132,8 +132,8 @@ module Declscope
     end
     private_class_method :survey
 
-    # Declarations left out because gems that cannot be read may use them.
-    attr_reader :unknown
+    # unknown: declarations left out because gems that cannot be read may use them.
+    attr_reader :sites, :unknown
 
     def initialize(analysis)
       @index = analysis.index

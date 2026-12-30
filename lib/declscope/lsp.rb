@@ -13,9 +13,13 @@ module Declscope
                "**/.declscope*.{yaml,yml}", "**/{Gemfile.lock,gems.locked}", "**/tmp/declscope/*.json"].freeze
 
     FIX_ALL = "source.fixAll.declscope"
+    # The tag of a diagnostic about unused code, which editors show faded.
+    UNNECESSARY = 1
     # With more changes than this, as after a branch switch, a look at all files takes less time.
     MANY = 20
-    private_constant :MANY
+    # Seconds without a message before a search for unused declarations, which takes longer than the rest.
+    PAUSE = 0.5
+    private_constant :MANY, :PAUSE
 
     # workspaces: returns a workspace for a root. lock: held while handling a message, for a
     # workspace that shares its state.
@@ -24,6 +28,7 @@ module Declscope
       @published = {}
       @edits = {}
       @lines = {}
+      @unused = []
     end
 
     def run
@@ -33,6 +38,7 @@ module Declscope
         break if message["method"] == "exit"
 
         @lock.synchronize { publish } if @outdated && !@input.wait_readable(0)
+        @lock.synchronize { search } if @unsearched && !@input.wait_readable(PAUSE)
       end
     end
 
@@ -74,7 +80,27 @@ module Declscope
     # Send the diagnostics of each file where they changed.
     def publish
       @outdated = false
-      send_changes
+      attempt do
+        analysis = refresh.analysis
+        @unused = analysis.dead(@unused.filter_map { |finding| still_unused(analysis, finding.subject) })
+        send_changes(analysis)
+        @unsearched = @fades
+      end
+    end
+
+    # Publish the unused declarations too. Any may be used by a gem if none is locked.
+    def search
+      @unsearched = false
+      attempt do
+        @unused = Packs.lockfile(@workspace.root).empty? ? [] : query.analysis.dead
+        send_changes(query.analysis)
+      end
+    end
+
+    private
+
+    def attempt
+      yield
       @trouble = nil
     rescue StandardError => e
       log(e)
@@ -82,7 +108,10 @@ module Declscope
       @trouble = e.message
     end
 
-    private
+    # The declaration as it is now, unless the changes gave it a use.
+    def still_unused(analysis, old)
+      analysis.sites_in(old.file.path).find { |site| site.label == old.label && site.idle? == old.idle? }
+    end
 
     # A failure must not end the session. Editors keep what goes to standard error.
     def log(error)
@@ -138,6 +167,7 @@ module Declscope
       @watches = params.dig("capabilities", "workspace", "didChangeWatchedFiles", "dynamicRegistration")
       @confirms = params.dig("capabilities", "textDocument", "rename", "honorsChangeAnnotations") &&
                   params.dig("capabilities", "workspace", "workspaceEdit", "documentChanges")
+      @fades = params.dig("capabilities", "textDocument", "publishDiagnostics", "tagSupport", "valueSet")&.include?(UNNECESSARY)
       @versions = {}
       { capabilities: { positionEncoding: @utf8 ? "utf-8" : "utf-16",
                         textDocumentSync: { openClose: true, change: 1, save: true },
@@ -160,10 +190,10 @@ module Declscope
     end
 
     # Positions are worked out only for findings that changed or lie in changed files.
-    def send_changes
+    def send_changes(analysis)
       @lines.clear
       groups = Hash.new { |hash, path| hash[path] = [] }
-      refresh.analysis.diagnostics.each do |finding|
+      [*analysis.diagnostics, *@unused].each do |finding|
         groups[finding.path] << [finding]
         finding.related.each { |use| groups[use[:path]] << [finding, use] unless use[:path] == finding.path }
       end
@@ -197,6 +227,8 @@ module Declscope
     end
 
     def diagnostic(finding)
+      return { range: token(finding.path, finding.line, finding.column), severity: 4, tags: [UNNECESSARY], source: "declscope", code: finding.rule, message: finding.message } if finding.rule == Rule::UNREFERENCED
+
       related = finding.related.map { |use| { location: place(use[:path], use[:line], use[:column]), message: use[:message] } }
       { range: token(finding.path, finding.line, finding.column), severity: 1, source: "declscope", code: finding.rule,
         message: finding.message, relatedInformation: related }
