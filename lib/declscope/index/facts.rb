@@ -109,7 +109,8 @@ module Declscope
       def possible_use(name) = @possible << -name
       # A call on some object, which reaches no private method.
       def call_on_object(name) = @called[name.name] += 1
-      def dynamic_use(owner, kind) = @dynamic << [owner, kind]
+      # ends: what the computed name starts and ends with, if known.
+      def dynamic_use(owner, kind, *ends) = @dynamic << [owner, kind, *ends]
       def block_rename(owner, name) = @blocked << [owner, -name]
 
       # A pack macro claims to generate a method with this visibility.

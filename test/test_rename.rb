@@ -56,7 +56,7 @@ class RenameTest < Minitest::Test
     seen = "module Client\n  def go = @seen = 1\nend\nclass User\n  include Client\n  def run = @seen\nend\n"
     {
       [method, "read", "cache_read"] => ["def run(other) = other.cache_read\n", "class Other\n  def run = cache_read\nend\n", "class Other < Client\n  public :read\nend\n",
-                                         "class Other\n  before_save { read }\nend\n"],
+                                         "class Other\n  before_save { read }\nend\n", "class Client\n  def run(name) = send(\"cache\#{name}\")\nend\n"],
       [limit, "LIMIT", "CACHE_LIMIT"] => ["CACHE_LIMIT = 2\n", "class Other\n  LIMIT = 2\nend\n"],
       [mixin, "read", "cache_read"] => ["class Other\n  def run = read\nend\n", "class Other\n  def run = read\n  private def read = 2\nend\n"]
     }.each do |(code, old, new), others|
@@ -449,6 +449,7 @@ class RenameTest < Minitest::Test
     refused.call(/v.erb may also refer to it/, v_erb: "<%= work %>")
     refused.call(/v.c may also refer to it/, v_c: 'rb_funcall(self, rb_intern("work"), 0);')
     refused.call(/names it computes/, "class A; def z(n) = send(n); end")
+    refused.call(/computes names such as tidy/, "class A; def z(n) = send(\"ti\#{n}\"); end")
     refused.call(/A already has run/, "", "run")
     refused.call(/already uses arg/, "", "arg")
     refused.call(/already uses tidy/, "class B < A; def z = tidy; end")

@@ -76,6 +76,15 @@ class DeadTest < Minitest::Test
     end
   end
 
+  def test_a_name_with_known_ends_is_another_one
+    { "send(:\"fetch_\#{name}\")" => 1, "send(\"\#{name}_ripe\")" => 1, "send(\"stew_\#{name}\")" => 0, "send(\"\#{name}_quince\")" => 0, "send(\"\#{name}\")" => 0 }.each do |call, count|
+      found, = dead("widget.rb" => "class Harvester\n  def run(name) = #{call}\n  private def stew_quince = 1\nend\n")
+      assert_equal count, found.size, call
+    end
+    japanese = "class Harvester\n  def run(name) = send(\"煮\#{name}\")\n  private def 煮る = 1\n  private def 焼く = 2\nend\n"
+    assert_equal ["method Harvester#焼く"], dead("widget.rb" => japanese).first
+  end
+
   def test_what_ruby_calls_on_an_object_though_it_is_private
     names = %w[to_ary to_str inspect instance_variables_to_inspect coerce backtrace stew_quince]
     found, = dead("widget.rb" => "class Harvester\n  private\n#{names.map { |name| "  def #{name} = nil\n" }.join}end\n")

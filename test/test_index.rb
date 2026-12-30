@@ -110,7 +110,9 @@ class IndexTest < Minitest::Test
     "class A; before_save { class << self; def go = work; end }; end" => { possible: %w[work], no: { uses: ["A.work", "A#work"] } },
     "class A; def self.go; class << self; private; def run = 1; end; end; end" => { declared: ["public .A", "public A.go", "private A.run"] },
     "class A; def go; def self.run = 1; end; end" => { possible: %w[run], no: { declared: ["public A.run"] } },
-    "class A; def method_missing(...) = 1; end" => { dynamic: [["A", :all]] },
+    "class A; def method_missing(...) = 1; end" => { no: { dynamic: [["A", :all]] } },
+    'class A; def go(x) = send("get_#{x}") + send(:"#{x}!") + send("#{x}") + public_send("a#{x}b#{x}c"); end' =>
+      { dynamic: [["A", :method, "get_", ""], ["A", :method, "", "!"], ["A", :method], ["A", :public_method, "a", "c"]] },
     "def self.run = 1" => { declared: ["public Object.run"], no: { possible: %w[run] } },
     "class A; def go(x = work) = 1; end" => { uses: ["A#work"], reserved: %w[x] },
     "class A; def go; alias a b; end; end" => { uses: ["A#b symbol"], no: { declared: ["public A#a"] } },

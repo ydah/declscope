@@ -67,7 +67,7 @@ module Declscope
       return Set.new if changed.empty? && possible.empty?
 
       @identities = @files.transform_values(&:identity)
-      @blocked = @ties = @reserved = @variables = @strays = @adrift = @lost = @scattered = @declarations = nil
+      @blocked = @ties = @reserved = @computing = @variables = @strays = @adrift = @lost = @scattered = @declarations = nil
       @loose, @computed, @opposites = {}, {}, {}
       dirty = changed.to_set
       relink = changed.to_set
@@ -150,7 +150,7 @@ module Declscope
     # Declarations of other files, or of its own, that a file uses.
     def targets(path) = @targets.fetch(path, [])
 
-    def dynamic?(owner) = %i[all method public_method ivar cvar constant].any? { |kind| @dynamic.key?([owner, kind]) }
+    def dynamic?(owner) = %i[all method public_method ivar cvar constant].any? { |kind| computing.key?([owner, kind]) }
 
     def uncertain?(decl)
       @possible.key?(decl.name) || (@called.key?(decl.name) && open?(decl)) || computed?(decl)
@@ -162,16 +162,17 @@ module Declscope
       decl.visibility != :private || (decl.kind == :method && @resolver.related(decl).any? { |owner, _| @dynamic.key?([owner, :visibility]) })
     end
 
-    # Whether code in the declaring module or a related one builds names at run time.
-    def computed?(decl)
+    # Whether code in the declaring module or a related one builds names at run time that may be this one.
+    def computed?(decl, name = decl.name)
       return false if @dynamic.empty?
 
       open = decl.kind == :method && decl.visibility == :public
-      @computed.fetch([decl.owner, decl.level, decl.kind, open]) do |key|
+      ends = @computed.fetch([decl.owner, decl.level, decl.kind, open]) do |key|
         # public_send reaches neither private nor protected methods.
         kinds = [:all, decl.kind, *(:public_method if open)]
-        @computed[key] = @resolver.related(decl).any? { |owner, _| kinds.any? { |kind| @dynamic.key?([owner, kind]) } }
+        @computed[key] = @resolver.related(decl).flat_map { |owner, _| kinds.flat_map { |kind| computing.fetch([owner, kind], []) } }.uniq
       end
+      ends.any? { |first, last| first.nil? || (name.b.start_with?(first) && name.b.end_with?(last)) }
     end
 
     # How often the project calls the name on some object, which reaches no private method.
@@ -224,7 +225,7 @@ module Declscope
     end
 
     def renamable?(decl, new_name)
-      return false if uncertain?(decl) || @possible.key?(new_name) || @called.key?(new_name) || blocked.include?(decl.name)
+      return false if uncertain?(decl) || computed?(decl, new_name) || @possible.key?(new_name) || @called.key?(new_name) || blocked.include?(decl.name)
       return false if reserved.include?(new_name) || @resolver.unknown(decl).any? || builtin?(decl)
       return false if @evidence&.defined_names(decl.owner)&.include?(new_name)
       return false if two_sided?(decl) || twin(decl) || restated(decl) || strays.include?(decl.name)
@@ -296,6 +297,8 @@ module Declscope
       if decl.kind == :method && (builtin.method_defined?(new_name) || builtin.private_method_defined?(new_name))
         return "Ruby defines #{new_name} for every object"
       end
+
+      return "code in #{decl.owner} or a related module computes names such as #{new_name}" if !computed?(decl) && computed?(decl, new_name)
 
       twin = relative(decl)
       return "#{twin.owner} defines it too" if twin
@@ -383,6 +386,9 @@ module Declscope
     end
 
     private
+
+    # The ends of the names that code computes, by owner and kind.
+    def computing = @computing ||= @dynamic.keys.group_by { |key| key.first(2) }.transform_values { |keys| keys.map { |key| key.drop(2) } }
 
     def builtin?(decl) = decl.kind == :method && Resolver::BUILTIN.include?(decl.name)
 

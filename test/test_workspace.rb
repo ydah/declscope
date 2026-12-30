@@ -281,6 +281,11 @@ class WorkspaceTest < Minitest::Test
         "b.rb" => "B.class_eval { define_method(:x) { |y| send(y) } }" },
       { "z.rb" => "class B < A; end" }
     ],
+    "a class with calls of names that start alike appears below one of several files" => [
+      { "a.rb" => "class A; end", "a1.rb" => "class A\n  # declscope:shared\n  private def mine = 1\nend", "a2.rb" => "class A; end",
+        "b.rb" => "B.class_eval { define_method(:x) { |y| send(\"mi\#{y}\") } }" },
+      { "z.rb" => "class B < A; end" }
+    ],
     "a class appears that joins a mixin to its superclass" => [
       { "a.rb" => "class A; def go = k; end", "m.rb" => "module M; private def k = 1; end" }, { "z.rb" => "class B < A; include M; end" }
     ],

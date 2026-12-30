@@ -90,7 +90,6 @@ module Declscope
 
         level = node.receiver ? :singleton : @def_level
         visibility ||= node.receiver ? :public : @given || @visibility
-        @facts.dynamic_use(@owner, :all) if node.name == :method_missing
         unless @packs.hook?(node.name)
           declare(:method, node.name, level, visibility, node.name_loc, start)
         end
@@ -770,9 +769,17 @@ module Declscope
           args.drop(1)
         else
           kind = :public_method if node.name == :public_send || (node.name == :respond_to? && args.one?)
-          @facts.dynamic_use(@owner, kind) unless first.is_a?(Prism::StringNode)
+          @facts.dynamic_use(@owner, kind, *ends(first)) unless first.is_a?(Prism::StringNode)
           args
         end
+      end
+
+      # What a name put together as in "fetch_#{model}!" starts and ends with, if the text shows either.
+      def ends(node)
+        return unless node.is_a?(Prism::InterpolatedStringNode) || node.is_a?(Prism::InterpolatedSymbolNode)
+
+        ends = [node.parts.first, node.parts.last].map { |part| part.is_a?(Prism::StringNode) ? -part.unescaped.b : "" }
+        ends unless ends.all?(&:empty?)
       end
 
       def callback(node, macro, args)
