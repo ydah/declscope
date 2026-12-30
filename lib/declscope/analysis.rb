@@ -359,6 +359,9 @@ module Declscope
       check_qualify(site)
     end
 
+    # Ruby and its standard library call these on an object that code hands to them, but not if they are private.
+    PROTOCOL = %w[== === =~ <=> eql? to_h to_json to_sym deconstruct deconstruct_keys encode_with full_message succ write].freeze
+
     # How calls without an object are written. A private method answers them.
     PLAIN = [nil, :block].freeze
 
@@ -368,6 +371,7 @@ module Declscope
       return unless site.uses.all? { |use| PLAIN.include?(use.via) && use.owner == decl.owner }
       # Without any caller in sight, a framework is the likely one.
       return if @index.uncertain?(decl) || site.idle? || !internal?(site.file)
+      return if [PROTOCOL, Unreferenced::IMPLICIT].any? { |names| names.include?(decl.name) }
       # A library that has the overridden method may call it too.
       return if @index.overrides_unseen?(decl)
       # So may the module that has it, with public_send.

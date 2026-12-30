@@ -83,6 +83,15 @@ class ShrinkTest < Minitest::Test
     end
   end
 
+  def test_what_ruby_calls_on_an_object
+    Dir.mktmpdir do |dir|
+      names = %w[to_s each to_h deconstruct succ step]
+      File.write(File.join(dir, "item.rb"), "class Item\n  def run = [#{names.join(", ")}]\n#{names.map { |name| "  def #{name} = 1\n" }.join}end\nItem.new.run\n")
+      out, = Open3.capture3(RbConfig.ruby, EXE, "shrink", "--format", "json", chdir: dir)
+      assert_equal ["method Item#step"], JSON.parse(out)["findings"].map { |d| d["declaration"] }
+    end
+  end
+
   def test_how_to_make_a_class_method_private
     Dir.mktmpdir do |dir|
       code = "class Item\n  def self.build = made\n  def self.made = 1\n  class << self\n    def run = step\n    def step = 1\n  end\nend\nItem.build\nItem.run\n"
