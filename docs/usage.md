@@ -98,6 +98,10 @@ It leaves the following and says why:
   returns, or has a comment above
 - variables in files that mention `FFI` or `Fiddle`, as native code may need the object
 
+With `--since REV`, `dead` lists and deletes only what the changes since then left without a use or
+added without one. In a pull request, `dead --since HEAD^ --format github` does so as in the
+workflow [above](#pull-requests).
+
 It cannot see code that reads every variable of an object, as `Marshal` and `to_json` do.
 In a project with a Gemfile or a gemspec, `--fix` needs the `Gemfile.lock`.
 

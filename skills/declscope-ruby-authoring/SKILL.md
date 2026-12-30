@@ -23,8 +23,8 @@ Ruby visibility stays unchanged. A class directive also affects its body.
 Run `bundle exec declscope --fix --diff path`. Check all referenced paths before
 applying a rename. A Ruby method may be reached by a framework, generated code or
 reflection. Run the project's tests after applying fixes, then run declscope again.
-Run `bundle exec declscope dead path` after removing calls, and delete the private
-helpers that your change left without a use.
+After removing calls, run `bundle exec declscope dead --since HEAD` before the commit. It
+lists the private helpers that your change left without a use. Delete these.
 Resolve unused directives and stale sharing at the source. Preserve existing
 baseline entries while working on unrelated features. Ask before broadening a
 baseline or suppressing new violations.
