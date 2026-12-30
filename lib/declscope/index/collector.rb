@@ -824,12 +824,20 @@ module Declscope
       def symbol_use(arg, level)
         if arg.is_a?(Prism::SymbolNode)
           use(:method, arg.unescaped, literal_location(arg), level, :symbol)
-        elsif arg.is_a?(Prism::LambdaNode) && level == :instance
+        elsif level == :instance && (code = lambda_of(arg))
           # In place of a method's name, a lambda runs on the object too.
-          dup.enter_bound(arg)
+          dup.enter_bound(code)
         else
           visit(arg)
         end
+      end
+
+      # The code of -> { }, proc { } or Proc.new { }.
+      def lambda_of(node)
+        return node if node.is_a?(Prism::LambdaNode)
+        return unless node.is_a?(Prism::CallNode) && node.block.is_a?(Prism::BlockNode)
+
+        node.block if node.receiver ? node.name == :new && constant_path(node.receiver)&.delete_prefix("::") == "Proc" : %i[proc lambda].include?(node.name)
       end
     end
   end

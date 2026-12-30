@@ -60,7 +60,11 @@ class IndexTest < Minitest::Test
     # What the bundled packs say.
     "class A; validate :work, if: :help; end" => { uses: ["A#work symbol", "A#help symbol"] },
     "class A; validates :name, unless: :help; end" => { uses: ["A#help symbol"], possible: %w[name], no: { uses: ["A#name symbol"] } },
-    "class A; helper_method :work; end" => { uses: ["A#work symbol"] },
+    "class A; helper_method :work; layout :help; periodically :more, every: 1; end" => { uses: ["A#work symbol", "A#help symbol", "A#more symbol"] },
+    "class A; rate_limit to: :work, by: -> { help }, with: :more; allow_browser block: :rest; end" => { uses: ["A#work symbol", "A#help block", "A#more symbol", "A#rest symbol"] },
+    "class A; default from: -> { work }, to: proc { help }, cc: lambda { more }, bcc: ::Proc.new { rest }; end" => { uses: ["A#work block", "A#help block", "A#more block", "A#rest block"] },
+    "class A; default from: Other.new { work }, to: proc(&help), cc: Proc.wrap { more }, bcc: run { rest }; end" => { possible: %w[work more rest], no: { uses: ["A#work block", "A#more block", "A#rest block"] } },
+    "class A; etag { work }; initializer(:x) { help }; queue_as { more }; end" => { uses: ["A#work block", "A#help block", "A#more block"] },
     "class A; retry_on Err, if: :help; discard_on Err, unless: :more; end" => { uses: ["A#help symbol", "A#more symbol"] },
     "class A; skip_before_action :work, if: :help; end" => { uses: ["A#work symbol", "A#help symbol"] },
     "class A; set_callback :save, :before, :work, if: :help; end" => { uses: ["A#work symbol", "A#help symbol"] },
