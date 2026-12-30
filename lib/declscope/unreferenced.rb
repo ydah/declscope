@@ -75,11 +75,6 @@ module Declscope
     TASKS = %r{(?:\A|/)bake(?:/|\.rb\z)}
     # A person calls the methods that such a script defines.
     CONSOLE = /\b(?:IRB|Pry)\.start\b/n
-    # Ruby calls these on an object even if they are private: conversions, operators, and what it shows of an object or error.
-    IMPLICIT = %w[
-      to_a to_ary to_c to_f to_hash to_i to_int to_io to_open to_path to_proc to_r to_regexp to_s to_str coerce each hash
-      begin end inspect instance_variables_to_inspect exception message detailed_message backtrace set_backtrace
-    ].freeze
     # What such a macro names, it reads from a variable that another class may set.
     READER = /attr_(?:reader|accessor)\b((?:[^\n]*,[ \t]*\n)*[^\n]*)/n
     MODULE = /(?:class|module)[ \t]+([\w:]+)/
@@ -171,7 +166,7 @@ module Declscope
     def candidate?(decl)
       decl.name.match?(/\A@{0,2}[\w[^\x00-\x7F]]+[!?=]?\z/) &&
         !(decl.owner == "Object" && (decl.file.path.match?(TASKS) || File.join(@root, decl.file.path).start_with?(*@published) || decl.file.content.b.match?(CONSOLE))) &&
-        !IMPLICIT.include?(decl.name) && !@index.uncertain?(decl) && !@index.overrides?(decl) && !@index.shares?(decl) && !@index.unknown_host?(decl) && !calls_super?(decl) && !kept?(decl) && !documented?(decl) &&
+        !@index.implicit?(decl) && !@index.uncertain?(decl) && !@index.overrides?(decl) && !@index.shares?(decl) && !@index.unknown_host?(decl) && !calls_super?(decl) && !kept?(decl) && !documented?(decl) &&
         !(decl.kind == :ivar && @index.adrift?(decl.name))
     end
 

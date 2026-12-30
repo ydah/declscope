@@ -70,6 +70,25 @@ class RenameTest < Minitest::Test
     end
   end
 
+  def test_what_ruby_calls_by_its_name_keeps_it
+    code = "class Client%s\n  def go = [%s]\n  private def %s = 1\nend\n"
+    { ["", "to_str"] => false, ["", "message"] => true, [" < StandardError", "message"] => false, ["", "step"] => true }.each do |(base, name), renamed|
+      source = format(code, base, name, name)
+      assert_equal (renamed ? [source.gsub(name, "cache_#{name}")] : []), changes(source), [base, name]
+      result = rename(name, "other", "client.rb" => source)
+      renamed ? assert_kind_of(Hash, result) : assert_equal("Ruby itself calls #{name}", result)
+    end
+  end
+
+  def test_no_other_name_is_asked_of_what_ruby_calls
+    found = Dir.mktmpdir do |root|
+      File.write(File.join(root, ".declscope.yaml"), "rules: {naming: {qualify: always}}")
+      File.write(File.join(root, "cache.rb"), "class Client\n  def go = [to_str, step]\n  private def to_str = 1\n  private def step = 1\nend\n")
+      Declscope::Analysis.new(Declscope::Project.new(root:)).diagnostics.map(&:message)
+    end
+    assert_equal ['method Client#step does not include namespace "cache"'], found
+  end
+
   def test_a_method_called_from_a_pattern_in_a_string_is_not_renamed
     code = <<~CODE
       class Client

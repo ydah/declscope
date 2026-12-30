@@ -86,7 +86,7 @@ class DeadTest < Minitest::Test
   end
 
   def test_what_ruby_calls_on_an_object_though_it_is_private
-    names = %w[to_ary to_str inspect instance_variables_to_inspect coerce backtrace stew_quince]
+    names = %w[to_ary to_str inspect instance_variables_to_inspect coerce stew_quince]
     found, = dead("widget.rb" => "class Harvester\n  private\n#{names.map { |name| "  def #{name} = nil\n" }.join}end\n")
     assert_equal ["method Harvester#stew_quince"], found
   end

@@ -89,6 +89,9 @@ class ShrinkTest < Minitest::Test
       File.write(File.join(dir, "item.rb"), "class Item\n  def run = [#{names.join(", ")}]\n#{names.map { |name| "  def #{name} = 1\n" }.join}end\nItem.new.run\n")
       out, = Open3.capture3(RbConfig.ruby, EXE, "shrink", "--format", "json", chdir: dir)
       assert_equal ["method Item#step"], JSON.parse(out)["findings"].map { |d| d["declaration"] }
+      %w[Item Wrong].zip(["", " < StandardError"]) { |name, base| File.write(File.join(dir, "#{name.downcase}.rb"), "class #{name}#{base}\n  def run = message\n  def message = 1\nend\n#{name}.new.run\n") }
+      out, = Open3.capture3(RbConfig.ruby, EXE, "shrink", "--format", "json", chdir: dir)
+      assert_equal ["method Item#message"], JSON.parse(out)["findings"].map { |d| d["declaration"] }
     end
   end
 

@@ -371,7 +371,7 @@ module Declscope
       return unless site.uses.all? { |use| PLAIN.include?(use.via) && use.owner == decl.owner }
       # Without any caller in sight, a framework is the likely one.
       return if @index.uncertain?(decl) || site.idle? || !internal?(site.file)
-      return if [PROTOCOL, Unreferenced::IMPLICIT].any? { |names| names.include?(decl.name) }
+      return if @index.implicit?(decl) || PROTOCOL.include?(decl.name)
       # A library that has the overridden method may call it too.
       return if @index.overrides_unseen?(decl)
       # So may the module that has it, with public_send.
@@ -452,6 +452,7 @@ module Declscope
       return false if naming[QUALIFY] == "never" || !site.namespace.match?(/\A[a-z_]/)
       return false if naming[QUALIFY] == "ondemand" && !@multiple[site.file.test?].include?(site.file.directory)
       return false unless site.decl.visibility == :private || naming["public"]
+      return false if @index.implicit?(site.decl)
 
       owner = site.decl.owner.rpartition("::").last
       owner == "Object" || Namespace.normalize(owner) != site.namespace ||

@@ -156,6 +156,17 @@ module Declscope
       @possible.key?(decl.name) || (@called.key?(decl.name) && open?(decl)) || computed?(decl)
     end
 
+    # Ruby calls these on an object even if they are private, the second list on errors.
+    IMPLICIT = %w[
+      to_a to_ary to_c to_f to_hash to_i to_int to_io to_open to_path to_proc to_r to_regexp to_s to_str
+      coerce each hash inspect instance_variables_to_inspect
+    ].to_set.freeze
+    ERROR = %w[exception message detailed_message backtrace set_backtrace].to_set.freeze
+    private_constant :IMPLICIT, :ERROR
+
+    # Whether Ruby itself may call the method.
+    def implicit?(decl) = IMPLICIT.include?(decl.name) || (ERROR.include?(decl.name) && unknown_ancestors(decl).any?)
+
     # Whether a call on some object may reach it, as it is not private or a related module makes methods public
     # whose names it computes.
     def open?(decl)
@@ -286,6 +297,7 @@ module Declscope
       related = @resolver.related(decl)
       return "both #{decl.owner} and what includes it have #{old}, and they may be the same variable" if two_sided?(decl)
       return "Ruby defines #{old} for every object, and a call may mean either" if builtin?(decl)
+      return "Ruby itself calls #{old}" if implicit?(decl)
       return "it is a class or module" if decl.kind == :constant && @modules.key?([decl.owner, old].reject(&:empty?).join("::"))
 
       key = [decl.owner, decl.kind == :constant ? :constant : decl.level, old]
