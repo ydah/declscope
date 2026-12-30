@@ -156,7 +156,11 @@ module Declscope
           accessor_variables(node, args)
           evaluated_names(args.first) if EVALS.include?(node.name)
         end
-        args.each { |argument| visit(argument) }
+        if node.receiver.nil? && @packs.runs?(node.name)
+          bind_lambdas(args)
+        else
+          args.each { |argument| visit(argument) }
+        end
         handle_block(node) if node.block
       end
 
@@ -829,6 +833,14 @@ module Declscope
           dup.enter_bound(code)
         else
           visit(arg)
+        end
+      end
+
+      # A macro of uses.blocks runs lambdas on the instance too, as in expose :name, if: -> { shown? }.
+      def bind_lambdas(args)
+        args.flat_map { |arg| arg.is_a?(Prism::KeywordHashNode) ? arg.elements : [arg] }.each do |arg|
+          code = lambda_of(arg.is_a?(Prism::AssocNode) ? arg.value : arg)
+          code ? dup.enter_bound(code) : visit(arg)
         end
       end
 

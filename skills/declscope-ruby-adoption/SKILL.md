@@ -14,9 +14,10 @@ description: Introduce declscope to a Ruby repository, measure namespace crossin
    for instance_variables and private_constants where it applies.
    `tests` counts the crossings declared in each directory of tests. If the team
    shares such helpers freely, set all three to `shared` in a `.declscope.yaml`
-   there. `callbacks` lists macros that seem to take names of private methods.
-   Confirm that in the source and list them under `uses.callbacks` first, as
-   crossings through them are not reported until then.
+   there. `macros` lists those that seem to take names of private methods, for
+   `uses.callbacks`, or to run blocks on an instance, for `uses.blocks`. Confirm
+   that in the source and configure them first, as crossings through them are not
+   reported until then.
 2. Choose a package with reported crossings and run
    `bundle exec declscope inspect path/to/package`. Use the edges to distinguish
    inheritance, a shared mixin and two halves of the same concern. Investigate

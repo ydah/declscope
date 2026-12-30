@@ -60,10 +60,12 @@ module Declscope
         sections << "Declared in directories of tests: #{places.join(", ")}. If tests share these helpers, a " \
                     "`.declscope.yaml` in the directory can admit that with `defaults`."
       end
-      if report[:callbacks].any?
-        sections << "## Macros that seem to take names of private methods" <<
-          table(%w[macro methods], report[:callbacks].map { |row| ["`#{row[:macro]}`", row[:methods]] }) <<
-          "Nothing else uses these methods. List the macros under `uses.callbacks` in `.declscope.yaml` to count them as uses."
+      { callbacks: "take names of private methods", blocks: "run blocks on an instance" }.each do |key, what|
+        next if report[:macros][key].empty?
+
+        sections << "## Macros that seem to #{what}" <<
+          table(%w[macro methods], report[:macros][key].map { |row| ["`#{row[:macro]}`", row[:methods]] }) <<
+          "Nothing else uses these methods. List the macros under `uses.#{key}` in `.declscope.yaml` to count them as uses."
       end
       boundary = []
       qualify = []

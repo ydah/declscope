@@ -78,21 +78,21 @@ module Declscope
     def self.for(config, root = nil)
       enable = config.dig("packs", "enable") || []
       disable = config.dig("packs", "disable") || []
-      callbacks = config.dig("uses", "callbacks") || []
+      uses = %w[callbacks blocks].map { |key| config.dig("uses", key) || [] }
       @cache ||= {}
       # Without a root there is no lockfile. Otherwise a changed lockfile may bring other packs.
-      @cache[[root, root && lockfile(root), enable, disable, callbacks]] ||= new(root, enable, disable, callbacks)
+      @cache[[root, root && lockfile(root), enable, disable, uses]] ||= new(root, enable, disable, *uses)
     end
 
-    def initialize(root, enable, disable, callbacks)
+    def initialize(root, enable, disable, callbacks, blocks)
       external = root ? Packs.locked(root) : {}
       known = BUNDLED + external.keys
       (enable + disable).each do |name|
         raise ArgumentError, "packs: unknown pack #{name.inspect} (available: #{known.join(', ')})#{Declscope.suggest(name, known)}" unless known.include?(name)
       end
       @packs = (BUNDLED - disable + (external.keys & enable)).map { |name| Pack.registry.fetch(name) }
-      @packs << custom(callbacks) unless callbacks.empty?
-      @configured = callbacks.to_set(&:to_sym)
+      @packs << custom(callbacks, blocks) unless callbacks.empty? && blocks.empty?
+      @configured, @running = [callbacks, blocks].map { |names| names.to_set(&:to_sym) }
       versions = root ? Packs.lockfile(root) : {}
       @warnings = @packs.filter_map do |pack|
         locked = versions[pack.gem]
@@ -117,6 +117,8 @@ module Declscope
     def hook?(name) = @hooks.include?(name)
     # Whether the configuration, not a pack, says that the macro takes names of methods.
     def configured?(name) = @configured.include?(name)
+    # Whether the configuration says that its block and lambdas run on an instance.
+    def runs?(name) = @running.include?(name)
     def rebind?(name) = @rebinds.include?(name)
     def evaluates?(name) = @evaluators.include?(name)
     def ancestry(name) = @ancestry.fetch(name, [])
@@ -150,8 +152,9 @@ module Declscope
 
     private
 
-    def custom(callbacks)
+    def custom(callbacks, blocks)
       pack = Pack.new("callbacks", 1)
+      blocks.each { |name| pack.block(name.to_sym, self_is: :instance) }
       callbacks.each { |name| pack.macro(name.to_sym, uses: { positional: true }) }
       pack
     end

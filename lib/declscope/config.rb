@@ -20,7 +20,7 @@ module Declscope
       "filter" => { "only" => [], "omit" => [] },
       "tests" => { "patterns" => %w[**/*_test.rb **/*_spec.rb test_*.rb **/{test,tests,spec}/**/test_*.rb],
                    "roots" => { "spec" => %w[app lib .], "test" => %w[app lib .] } },
-      "uses" => { "callbacks" => [] },
+      "uses" => { "callbacks" => [], "blocks" => [] },
       "packs" => { "enable" => [], "disable" => [] },
       "snapshot" => { "require" => [], "eager_load" => true, "timeout" => 300 },
       "internal" => [],

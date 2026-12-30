@@ -145,11 +145,48 @@ class MeasureTest < Minitest::Test
         project = Declscope::Project.new(root: dir)
         Declscope::Measure.new(Declscope::Analysis.new(project), project.sources)
       end
-      assert_equal [{ "macro" => "step", "methods" => 3 }], JSON.parse(survey.call.survey("json"))["callbacks"]
+      assert_equal [{ "macro" => "step", "methods" => 3 }], JSON.parse(survey.call.survey("json")).dig("macros", "callbacks")
       assert_equal [["`step`", "3"]], tables(survey.call.survey("markdown"))["Macros that seem to take names of private methods"]
       listed = survey.call("uses: {callbacks: [step]}")
-      assert_empty JSON.parse(listed.survey("json"))["callbacks"]
+      assert_empty JSON.parse(listed.survey("json")).dig("macros", "callbacks")
       refute_includes listed.survey("markdown"), "Macros"
+    end
+  end
+
+  def test_survey_points_out_macros_that_run_blocks_on_an_instance
+    code = <<~CODE
+      class Entity
+        shown { one }
+        shown if: -> { two + two }
+        included { shown { outer { shown { three } } } }
+        few { one + two }
+        inner { included { one + two + three } }
+        other.each { one + two + three }
+        later { [inner { one }, one, two, three] }
+        open { go + run + stop }
+        built { from_a + from_b + from_c }
+        def go = 1
+        def run = 1
+        def stop = 1
+        private
+        def one = 1
+        def two = 1
+        def three = 1
+        def self.from_a = 1
+        def self.from_b = 1
+        def self.from_c = 1
+        private_class_method :from_a, :from_b, :from_c
+      end
+    CODE
+    top = "def four = 1\ndef five = 1\ndef six = 1\ntask { four + five + six }\n"
+    Dir.mktmpdir do |dir|
+      survey = lambda do |config = "{}"|
+        { "Gemfile" => "", "entity.rb" => code, "top.rb" => top, ".declscope.yaml" => config }.each { |path, text| File.write(File.join(dir, path), text) }
+        project = Declscope::Project.new(root: dir)
+        JSON.parse(Declscope::Measure.new(Declscope::Analysis.new(project), project.sources).survey("json")).dig("macros", "blocks")
+      end
+      assert_equal [%w[later 3], %w[shown 3]], survey.call.map { |row| row.values.map(&:to_s) }
+      assert_empty survey.call("uses: {blocks: [shown]}")
     end
   end
 

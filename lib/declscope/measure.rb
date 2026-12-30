@@ -29,7 +29,7 @@ module Declscope
         total = %i[found reported ignored baselined].to_h { |key| [key, counts.sum { |count| count[key] }] }
         [rule, total.merge(asked: counts.any? { |count| count[:asked] }, keyable: keyable?(rule))]
       end
-      report = { checks: checks, totals:, needs:, tests:, callbacks: callbacks, packages: rows }
+      report = { checks: checks, totals:, needs:, tests:, macros:, packages: rows }
       format == "json" ? JSON.pretty_generate(report) : survey_markdown(report)
     end
 

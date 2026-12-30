@@ -21,7 +21,7 @@ The Go executable and Ruby executable share a name. Use Bundler to select this o
 | `--fix` | Apply edits after rechecking the proposed changes in memory. With `dead`, delete unused methods and variables |
 | `--fix --diff` | Print a unified diff that `git apply` accepts, without changing files |
 | `--allow-errors` | Leave out files with syntax errors. `survey` leaves out their packages and lists them. `rename` and `baseline` need every file and refuse it |
-| `survey [paths]` | Summarize packages, enabled rules, crossings, the scopes that these need, suppressions, and macros to list in [`uses.callbacks`](configuration.md#knowledge-packs) |
+| `survey [paths]` | Summarize packages, enabled rules, crossings, the scopes that these need, suppressions, and macros to list under [`uses`](configuration.md#knowledge-packs) |
 | `inspect DIR` | Show namespace edges and declarations in one directory. Both reports accept `--format json` or `--format markdown` |
 | `shrink` | Suggest public methods to review for private visibility: those that only their own class or module is seen to call. Never edits code |
 | `dead [paths]` | List private declarations that nothing refers to or reads. `--fix` deletes methods and variables among them. See [unused code](#unused-code) |

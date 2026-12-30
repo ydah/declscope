@@ -20,7 +20,7 @@ class IndexTest < Minitest::Test
     sources = files.each_with_index.map do |content, i|
       result = Prism.parse(content)
       assert result.success?, result.errors.map(&:message).join(", ")
-      Source.new("#{i}.rb", content, result, {"uses" => {"callbacks" => ["register"]}})
+      Source.new("#{i}.rb", content, result, {"uses" => {"callbacks" => ["register"], "blocks" => ["expose"]}})
     end
     @index = Declscope::Index.new(sources, excluded: { "view.erb" => possible_names })
   end
@@ -70,6 +70,8 @@ class IndexTest < Minitest::Test
     "class A; set_callback :save, :before, :work, if: :help; end" => { uses: ["A#work symbol", "A#help symbol"] },
     "class A; setup :work; teardown :help; end" => { uses: ["A#work symbol", "A#help symbol"] },
     "class A; within { register(:work) { register :help; before_save :more } }; end" => { uses: ["A#work symbol", "A#help symbol"], possible: %w[more], no: { uses: ["A#more symbol"] } },
+    "class A; expose(:x) { work }; expose :y, if: -> { help }, as: name; expose(proc { more }); end" => { uses: ["A#work block", "A#help block", "A.name", "A#more block"] },
+    "class A; other.expose :x, if: -> { help }; other.expose { work }; end" => { possible: %w[help work], no: { uses: ["A#help block", "A#work block"] } },
     "class A; Class.new { register :work }; end" => { possible: %w[work], no: { uses: ["A#work symbol"] } },
     "class A; def go = within { register :work }; end" => { possible: %w[work], no: { uses: ["A#work symbol"] } },
     "class A; with_options(if: :help) { validate :work }; end" => { uses: ["A#work symbol", "A#help symbol"] },

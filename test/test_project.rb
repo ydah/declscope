@@ -165,7 +165,7 @@ class TestProject < Minitest::Test
         naming:
           public: true
           vocabulary: {Mouse: [wheel], bag: [item]}
-      uses: {callbacks: [my_hook]}
+      uses: {callbacks: [my_hook], blocks: [expose]}
       baseline: current.yml
     YAML
     write "app/.declscope.yml", <<~YAML
@@ -183,7 +183,7 @@ class TestProject < Minitest::Test
     assert_equal "off", config.dig("rules", "surplus")
     assert_equal true, config.dig("rules", "naming", "public")
     assert_equal({ "mouse" => ["wheel"], "bag" => ["object"] }, config.dig("rules", "naming", "vocabulary"))
-    assert_equal %w[my_hook], config.dig("uses", "callbacks")
+    assert_equal({ "callbacks" => %w[my_hook], "blocks" => %w[expose] }, config["uses"])
     assert_equal File.join(@root, "current.yml"), config["baseline"]
     assert_equal "off", project.sources.first.config.dig("rules", "boundary")
   end
