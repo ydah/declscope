@@ -42,12 +42,11 @@ Otherwise, move the helper to the file that uses it.
 
 ## Installation
 
-declscope needs Ruby 3.3 or newer. It is not on RubyGems yet, so take it
-from GitHub.
+declscope needs Ruby 3.3 or newer. Add it to the Gemfile and run `bundle install`.
 
 ```ruby
 group :development do
-  gem "declscope", git: "https://github.com/ydah/declscope.git", require: false
+  gem "declscope", require: false
 end
 ```
 
