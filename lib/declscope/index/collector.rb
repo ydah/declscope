@@ -23,8 +23,8 @@ module Declscope
       ACCESSORS = %w[attr _accessor _reader _writer _internal assigns].freeze
       # What a declaration may be called. Most strings are prose, which a large project has too much of to keep.
       NAME = /\A(?:@{0,2}(?:[a-zA-Z_]|[^\x00-\x7F])(?:\w|[^\x00-\x7F])*[!?=]?|[^\w\s]{1,3})\z/
-      # A name in a string whose text may be code: :name, .name, #name, @name or Name::Name.
-      MENTION = /(?:\W[#:]|\.)([a-z_[^\x00-\x7F]][\w[^\x00-\x7F]]*[!?]?)|(@{1,2}[a-z_[^\x00-\x7F]][\w[^\x00-\x7F]]*)|::([A-Z[^\x00-\x7F]][\w[^\x00-\x7F]]*)/
+      # A name in a string whose text may be code: :name, .name, #name, name(, @name or Name::Name. Prose has file(s).
+      MENTION = /(?:\W[#:]|\.)([a-z_[^\x00-\x7F]][\w[^\x00-\x7F]]*[!?]?)|(@{1,2}[a-z_[^\x00-\x7F]][\w[^\x00-\x7F]]*)|::([A-Z[^\x00-\x7F]][\w[^\x00-\x7F]]*)|(?<![\w[^\x00-\x7F]])([a-z_[^\x00-\x7F]][\w[^\x00-\x7F]]*[!?]?)\((?!e?s\))/
 
       def initialize(facts, file)
         @facts = facts
@@ -277,7 +277,7 @@ module Declscope
         @facts.possible_use(node.unescaped)
       end
 
-      # The whole string may be a name, and its text may be code that has @name, :name or Name::Name, or calls .name.
+      # The whole string may be a name, and its text may be code that has @name, :name or Name::Name, or calls .name or name(.
       # RuboCop's node patterns call methods as in (send #name? _).
       # A # at the start or after a word is a heading such as describe "#name".
       def visit_string_node(node)
@@ -285,7 +285,7 @@ module Declscope
         return unless text.valid_encoding?
 
         @facts.possible_use(text) if text.match?(NAME)
-        return unless text.match?(/[#.@:]/)
+        return unless text.match?(/[#.@:(]/)
 
         text.scan(MENTION) { |names| @facts.possible_use(names.compact.first) }
       end

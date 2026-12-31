@@ -123,6 +123,7 @@ class IndexTest < Minitest::Test
     "class A; run { |one| two = one }; end" => { reserved: %w[one two] },
     "class A; [B, C].each { |mod| work }; end" => { uses: ["A.work"], no: { possible: %w[work] } },
     "module M; private; included do; def go = 1; end; end" => { declared: ["public .M", "public M#go"] },
+    'run("  work(#{x})", "in file(s) or (rest) of box(es) by Order(1)")' => { possible: %w[work], no: { possible: %w[file rest box rder] } },
     "run('work', 'at rest', 'Item.new')" => { possible: %w[work new], no: { possible: %w[rest] } },
     "class A; def go = B::C::D; end" => { uses: %w[A.B::C::D A.B::C A.B], prefixes: %w[B C] },
     "A::B = 1" => { uses: %w[Object.A] },
